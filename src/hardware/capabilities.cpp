@@ -84,7 +84,8 @@ Result<CapabilityReport> discover_capabilities() {
   report.cpu = cpu.value();
   report.backends = {
       {"cpu", true,
-       "Host CPU discovery is available. Workload execution is not implemented in this milestone."},
+       "Host CPU discovery and the CPU matrix-multiplication runtime are "
+       "available."},
       {"gpu", false,
        "No GPU discovery or GPU execution backend is compiled in this build. "
        "No GPU capacity is reported."},
@@ -93,8 +94,8 @@ Result<CapabilityReport> discover_capabilities() {
       "This report contains measured host CPU and host RAM only.",
       "Host RAM is not device VRAM and is never reported as VRAM.",
       "No simulated or virtual capacity is included.",
-      "GPU, memory engine, runtime, profiler and distributed execution are "
-      "not implemented in this milestone.",
+      "GPU, device memory, profiler and distributed execution are not "
+      "implemented in this milestone.",
   };
   return report;
 }

@@ -1,7 +1,8 @@
 # AvanT architecture
 
-**Status:** proposed architecture; only the `core`, `hardware` (Linux CPU/host memory) and
-`scheduler` (advisory feasibility) slices exist in the 0.1.0 foundation.
+**Status:** proposed architecture; the `core`, `hardware` (Linux CPU/host memory),
+`scheduler` (advisory feasibility), `fabric` (measured logical AI pools) and `runtime`
+(CPU matrix multiplication) slices exist in the 0.3.0 foundation.
 
 ## 1. Design goals
 
@@ -20,6 +21,8 @@ flowchart TD
     API --> Profiler
 
     Builder --> Scheduler
+    API --> Fabric
+    Fabric --> Hardware
     Runtime --> Scheduler
     Runtime --> Memory
     Runtime --> Backends
@@ -42,15 +45,16 @@ flowchart TD
 Dependencies point downward. `core` depends on nothing in AvanT. Backends may depend on
 vendor SDKs, but no vendor SDK is exposed through a public AvanT header.
 
-| Module | Responsibility | Depends on | 0.1.0 status |
+| Module | Responsibility | Depends on | 0.3.0 status |
 | --- | --- | --- | --- |
 | `core` | Status, result, IDs, version, time, configuration primitives | Nothing | Implemented (subset) |
 | `hardware` | Physical device model, discovery, topology, capabilities | `core` | Implemented for Linux CPU/RAM |
 | `memory` | Address spaces, allocators, pools, transfers, accounting | `core`, `hardware` | Proposed |
+| `fabric` | Logical AI pools, memory domains, framework adapters, measured provenance | `core`, `hardware` | Implemented as a read-only measured report |
 | `scheduler` | Requirement validation, feasibility, placement, reservations | `core`, `hardware` | Advisory planner only |
-| `runtime` | Sessions, execution lifecycle, cancellation, events | `core`, `hardware`, `memory`, `scheduler`, `backends` | Proposed |
-| `backends` | CPU, CUDA, Vulkan, HIP, SYCL execution adapters | `core`, `hardware`, `memory` | Proposed |
-| `profiler` | Metrics, traces, bottleneck analysis, recommendations | `core`, `runtime`, `hardware` | Proposed |
+| `runtime` | Sessions, execution lifecycle, cancellation, events | `core`, `hardware`, `memory`, `scheduler`, `backends` | CPU execution implemented; cancellation and reservations proposed |
+| `backends` | CPU, CUDA, Vulkan, HIP, SYCL execution adapters | `core`, `hardware`, `memory` | CPU matrix backend implemented; GPU proposed |
+| `profiler` | Metrics, traces, bottleneck analysis, recommendations | `core`, `runtime`, `hardware` | Process-local timing/RSS only; profiler proposed |
 | `builder` | Declarative configuration, validation, plan composition | `core`, `hardware`, `scheduler` | Proposed |
 | `api` / agent | Versioned external surface, CLI, local daemon | `runtime`, `builder` | CLI subset implemented |
 
@@ -183,16 +187,18 @@ The scheduler answers:
 4. What must be reserved, and for how long?
 5. What happens if the reservation cannot be honored?
 
-The 0.1.0 planner only answers questions 1 and 2 for host CPU/RAM. It is advisory and does not
-reserve. GPU and distributed placement are future work.
+The 0.3.0 planner only answers questions 1 and 2 for host CPU/RAM. It is advisory and does not
+reserve. The fabric reports logical pools over the same measured snapshot, and the runtime
+revalidates before execution. GPU, reservation leases and distributed placement are future work.
 
 ## 8. Public surface
 
 The external surface should be versioned and minimal:
 
 - `avant.capabilities/v1` — measured capabilities and limitations.
+- `avant.fabric/v1` — measured physical capacity plus logical AI pools and memory domains.
 - `avant.plan/v1` — request and feasibility decision.
-- `avant.execution/v1alpha1` — proposed execution lifecycle contract.
+- `avant.execution/v1` — implemented CPU execution report.
 - A future C ABI for trusted native embedding.
 - A future local daemon (UDS) for process-isolated integration.
 

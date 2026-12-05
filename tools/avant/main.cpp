@@ -5,14 +5,25 @@
 #include <charconv>
 #include <climits>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <iomanip>
 #include <iostream>
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
+#ifdef _WIN32
+#include <io.h>
+#else
+#include <unistd.h>
+#endif
+
+#include "avant/fabric/fabric.hpp"
 #include "avant/hardware/capabilities.hpp"
+#include "avant/runtime/execution.hpp"
 #include "avant/scheduler/planner.hpp"
 #include "avant/version.hpp"
 
@@ -22,21 +33,277 @@ constexpr int kExitOk = 0;
 constexpr int kExitInfeasible = 2;
 constexpr int kExitUsage = 64;
 constexpr int kExitInternal = 70;
+constexpr int kExitExecutionFailed = 3;
 
-void print_usage() {
+constexpr std::string_view kErrorSchema = "avant.error/v1";
+
+struct GlobalOptions {
+  bool json = false;
+  bool help = false;
+  bool version = false;
+  bool no_color = false;
+};
+
+bool stdout_is_terminal() {
+#ifdef _WIN32
+  return _isatty(_fileno(stdout)) != 0;
+#else
+  return isatty(STDOUT_FILENO) != 0;
+#endif
+}
+
+struct Style {
+  bool color = false;
+
+  std::string paint(std::string_view code, std::string_view text) const {
+    if (!color || code.empty()) {
+      return std::string(text);
+    }
+    return "\x1b[" + std::string(code) + "m" + std::string(text) + "\x1b[0m";
+  }
+
+  std::string bold(std::string_view text) const { return paint("1", text); }
+  std::string dim(std::string_view text) const { return paint("2", text); }
+  std::string title(std::string_view text) const {
+    return paint("1;36", text);
+  }
+
+  static bool is_status(std::string_view value) {
+    return value == "available" || value == "unavailable" ||
+           value == "feasible" || value == "infeasible" ||
+           value == "succeeded" || value == "failed" ||
+           value == "implemented" || value == "proposed";
+  }
+
+  std::string status(std::string_view value) const {
+    if (value == "available" || value == "feasible" ||
+        value == "succeeded" || value == "implemented") {
+      return paint("32", value);
+    }
+    if (value == "unavailable" || value == "infeasible" ||
+        value == "failed") {
+      return paint("31", value);
+    }
+    if (value == "proposed") {
+      return paint("33", value);
+    }
+    return std::string(value);
+  }
+};
+
+Style make_style(const GlobalOptions& global) {
+  bool color = !global.json && !global.no_color && stdout_is_terminal();
+  if (std::getenv("NO_COLOR") != nullptr) {
+    color = false;
+  }
+  if (const char* clicolor = std::getenv("CLICOLOR");
+      clicolor != nullptr && std::string_view(clicolor) == "0") {
+    color = false;
+  }
+  return Style{color};
+}
+
+struct Invocation {
+  GlobalOptions global;
+  std::string command;
+  std::vector<std::string_view> args;
+};
+
+void print_root_help() {
   std::cout
       << "AvanT Compute Framework " << avant::kVersion << "\n\n"
       << "Usage:\n"
-      << "  avant doctor [--json]\n"
-      << "  avant plan --cpu-cores N --ram-gb N [--gpu-count N] [--vram-gb N] "
-         "[--json]\n"
-      << "  avant --version\n\n"
+      << "  avant [--json] <command> [options]\n"
+      << "  avant help [command]\n"
+      << "  avant version\n"
+      << "  avant completion <bash|zsh|fish>\n\n"
       << "Commands:\n"
-      << "  doctor   Report measured host CPU and host memory capabilities.\n"
-      << "  plan     Evaluate a resource request against the measured host.\n\n"
-      << "Execution is not implemented in this milestone. A GPU request is\n"
-      << "reported as infeasible; AvanT never claims unmeasured GPU capacity.\n\n"
-      << "Exit codes: 0 success, 2 infeasible plan, 64 usage, 70 internal.\n";
+      << "  doctor       Report measured host CPU and host memory capabilities.\n"
+      << "  fabric       Report logical AI pools backed by measured physical capacity.\n"
+      << "  plan         Evaluate a resource request against the measured host.\n"
+      << "  run          Execute a real CPU workload and report measured results.\n"
+      << "  completion   Print shell completion for bash, zsh or fish.\n"
+      << "  help         Show help for a command.\n"
+      << "  version      Print the AvanT version.\n\n"
+      << "Global options:\n"
+      << "  --json             Emit machine-readable JSON.\n"
+      << "  --format <text|json>\n"
+      << "                     Select output format. Default: text.\n"
+      << "  --no-color         Disable ANSI color.\n"
+      << "  -h, --help         Show help.\n"
+      << "  -V, --version      Show version.\n\n"
+      << "Examples:\n"
+      << "  avant doctor\n"
+      << "  avant fabric --json\n"
+      << "  avant plan --cpu-cores 4 --ram-gb 16\n"
+      << "  avant plan --cpu-cores 2 --ram-mb 512 --gpu-count 1 --vram-mb 1024\n"
+      << "  avant run --matrix-size 256 --threads 2 --json\n\n"
+      << "The run command supports the deterministic cpu-matmul workload.\n"
+      << "GPU execution is not implemented; AvanT never claims unmeasured GPU\n"
+      << "capacity and never maps an accelerator request to CPU.\n\n"
+      << "Exit codes: 0 success, 2 infeasible or resource-limited, 3 execution\n"
+      << "failed, 64 usage, 70 internal.\n";
+}
+
+void print_command_help(std::string_view command) {
+  if (command == "doctor") {
+    std::cout << "Usage: avant doctor [--json]\n\n"
+              << "Report measured host CPU, host memory and backend availability.\n"
+              << "No GPU capacity is reported unless a backend measures it.\n";
+    return;
+  }
+  if (command == "fabric") {
+    std::cout << "Usage: avant fabric [--json]\n\n"
+              << "Report the artificial compute fabric: logical compute pools,\n"
+              << "host/device memory domains, framework adapters and boundaries.\n"
+              << "Unavailable accelerator and device-memory pools are reported with\n"
+              << "zero capacity rather than omitted or simulated.\n";
+    return;
+  }
+  if (command == "plan") {
+    std::cout
+        << "Usage: avant plan --cpu-cores N (--ram-gb N | --ram-mb N)\n"
+        << "                    [--gpu-count N] [(--vram-gb N | --vram-mb N)] [--json]\n\n"
+        << "Evaluate a resource request against a measured host snapshot. A plan is\n"
+        << "advisory: it creates no reservation. GPU requests are infeasible until a\n"
+        << "real accelerator backend exists.\n\n"
+        << "Exit code 0 means feasible, 2 means infeasible.\n";
+    return;
+  }
+  if (command == "run") {
+    std::cout << "Usage: avant run [--workload cpu-matmul] [--matrix-size N]\n"
+              << "                  [--threads N] [--ram-mb N] [--json]\n\n"
+              << "Execute a real CPU workload and emit a measured report. The only\n"
+              << "implemented workload is deterministic cpu-matmul.\n";
+    return;
+  }
+  if (command == "completion") {
+    std::cout << "Usage: avant completion <bash|zsh|fish>\n\n"
+              << "Print a shell completion script to stdout.\n";
+    return;
+  }
+  if (command == "help" || command == "version") {
+    print_root_help();
+    return;
+  }
+  std::cout << "Unknown command: " << command << "\n\n";
+  print_root_help();
+}
+
+std::string json_escape(std::string_view text) {
+  std::ostringstream out;
+  for (const char ch : text) {
+    switch (ch) {
+      case '"':
+        out << "\\\"";
+        break;
+      case '\\':
+        out << "\\\\";
+        break;
+      case '\b':
+        out << "\\b";
+        break;
+      case '\f':
+        out << "\\f";
+        break;
+      case '\n':
+        out << "\\n";
+        break;
+      case '\r':
+        out << "\\r";
+        break;
+      case '\t':
+        out << "\\t";
+        break;
+      default:
+        if (static_cast<unsigned char>(ch) < 0x20) {
+          out << "\\u" << std::hex << std::setw(4) << std::setfill('0')
+              << static_cast<int>(static_cast<unsigned char>(ch)) << std::dec
+              << std::setfill(' ');
+        } else {
+          out << ch;
+        }
+    }
+  }
+  return out.str();
+}
+
+int fail(std::string_view command, std::string_view code,
+         const std::string& message, const GlobalOptions& global,
+         int exit_code) {
+  if (global.json) {
+    std::cerr << "{\"schema\":\"" << kErrorSchema << "\",\"command\":\""
+              << json_escape(command) << "\",\"code\":\"" << json_escape(code)
+              << "\",\"message\":\"" << json_escape(message) << "\"}\n";
+  } else {
+    const Style style = make_style(global);
+    std::cerr << style.paint("1;31", "error:") << " " << message << "\n";
+    if (code == "usage") {
+      std::cerr << style.dim("hint: run 'avant help " + std::string(command) +
+                             "' for usage.")
+                << "\n";
+    }
+  }
+  return exit_code;
+}
+
+bool parse_format(std::string_view value, bool& json) {
+  if (value == "json") {
+    json = true;
+    return true;
+  }
+  if (value == "text") {
+    json = false;
+    return true;
+  }
+  return false;
+}
+
+bool parse_invocation(int argc, char** argv, Invocation& invocation,
+                      std::string& error) {
+  for (int index = 1; index < argc; ++index) {
+    const std::string_view arg(argv[index]);
+    if (arg == "--json") {
+      invocation.global.json = true;
+      continue;
+    }
+    if (arg == "--no-color") {
+      invocation.global.no_color = true;
+      continue;
+    }
+    if (arg == "--format") {
+      if (index + 1 >= argc) {
+        error = "--format requires text or json";
+        return false;
+      }
+      if (!parse_format(argv[++index], invocation.global.json)) {
+        error = "unsupported format; expected text or json";
+        return false;
+      }
+      continue;
+    }
+    if (arg.starts_with("--format=")) {
+      if (!parse_format(arg.substr(9), invocation.global.json)) {
+        error = "unsupported format; expected text or json";
+        return false;
+      }
+      continue;
+    }
+    if (arg == "--help" || arg == "-h") {
+      invocation.global.help = true;
+      continue;
+    }
+    if (arg == "--version" || arg == "-V") {
+      invocation.global.version = true;
+      continue;
+    }
+    if (invocation.command.empty()) {
+      invocation.command = std::string(arg);
+    } else {
+      invocation.args.push_back(arg);
+    }
+  }
+  return true;
 }
 
 bool parse_uint(std::string_view text, std::uint64_t& value) {
@@ -62,158 +329,527 @@ std::string human_bytes(std::uint64_t bytes) {
   return out.str();
 }
 
-void print_doctor(const avant::CapabilityReport& report) {
-  std::cout << "AvanT " << avant::kVersion << " capability report\n";
-  std::cout << "host: " << report.os << "/" << report.architecture << "\n";
-  std::cout << "CPU: " << report.cpu.logical_cores << " logical cores\n";
-  std::cout << "host RAM: " << human_bytes(report.cpu.host_memory.total_bytes)
-            << " total, " << human_bytes(report.cpu.host_memory.available_bytes)
-            << " available\n";
-  std::cout << "backends:\n";
-  for (const auto& backend : report.backends) {
-    std::cout << "  " << backend.id << ": "
-              << (backend.available ? "available" : "unavailable") << " - "
-              << backend.detail << "\n";
+void print_table(const std::vector<std::string>& headers,
+                 const std::vector<std::vector<std::string>>& rows,
+                 const Style& style) {
+  std::vector<std::size_t> widths(headers.size(), 0);
+  for (std::size_t column = 0; column < headers.size(); ++column) {
+    widths[column] = headers[column].size();
   }
-  std::cout << "limitations:\n";
+  for (const auto& row : rows) {
+    for (std::size_t column = 0; column < row.size() && column < widths.size();
+         ++column) {
+      widths[column] = std::max(widths[column], row[column].size());
+    }
+  }
+  const auto print_row = [&widths, &style](
+                             const std::vector<std::string>& row,
+                             bool header) {
+    for (std::size_t column = 0; column < widths.size(); ++column) {
+      const std::string value = column < row.size() ? row[column] : "";
+      const std::string rendered =
+          header ? style.bold(value)
+                 : (Style::is_status(value) ? style.status(value) : value);
+      std::cout << rendered;
+      const std::size_t padding = widths[column] - value.size();
+      if (column + 1 < widths.size()) {
+        std::cout << std::string(padding, ' ') << "  ";
+      }
+    }
+    std::cout << "\n";
+  };
+  print_row(headers, true);
+  for (const auto& row : rows) {
+    print_row(row, false);
+  }
+}
+
+void print_kv(const std::vector<std::pair<std::string, std::string>>& pairs,
+              const Style& style) {
+  std::size_t width = 0;
+  for (const auto& [key, value] : pairs) {
+    (void)value;
+    width = std::max(width, key.size());
+  }
+  for (const auto& [key, value] : pairs) {
+    std::cout << style.dim(key + std::string(width - key.size(), ' ')) << "  "
+              << value << "\n";
+  }
+}
+
+void print_doctor(const avant::CapabilityReport& report, const Style& style) {
+  std::cout << style.title("AvanT " + std::string(avant::kVersion) +
+                           " capability report")
+            << "\n";
+  print_kv({{"Host", report.os + "/" + report.architecture},
+            {"CPU", std::to_string(report.cpu.logical_cores) + " logical cores"},
+            {"Host RAM", human_bytes(report.cpu.host_memory.total_bytes) +
+                             " total, " +
+                             human_bytes(report.cpu.host_memory.available_bytes) +
+                             " available"}},
+           style);
+  std::cout << "\n" << style.bold("Backends") << "\n";
+  std::vector<std::vector<std::string>> rows;
+  for (const auto& backend : report.backends) {
+    rows.push_back({backend.id, backend.available ? "available" : "unavailable",
+                    backend.detail});
+  }
+  print_table({"BACKEND", "STATUS", "DETAIL"}, rows, style);
+  std::cout << "\n" << style.bold("Limitations") << "\n";
   for (const auto& limitation : report.limitations) {
-    std::cout << "  - " << limitation << "\n";
+    std::cout << "  " << style.dim("-") << " " << limitation << "\n";
+  }
+}
+
+void print_fabric(const avant::FabricReport& report, const Style& style) {
+  std::cout << style.title("AvanT " + std::string(avant::kVersion) +
+                           " artificial compute fabric")
+            << "\n";
+  print_kv({{"Host", report.os + "/" + report.architecture}}, style);
+  std::cout << "\n" << style.bold("Compute pools") << "\n";
+  std::vector<std::vector<std::string>> compute_rows;
+  for (const auto& pool : report.compute_pools) {
+    compute_rows.push_back(
+        {pool.id, pool.kind, pool.unit,
+         pool.available ? "available" : "unavailable",
+         std::to_string(pool.available_units) + " / " +
+             std::to_string(pool.total_units),
+         pool.backend.empty() ? "-" : pool.backend});
+  }
+  print_table({"POOL", "KIND", "UNIT", "STATUS", "AVAILABLE", "BACKEND"},
+              compute_rows, style);
+  std::cout << "\n" << style.bold("Memory pools") << "\n";
+  std::vector<std::vector<std::string>> memory_rows;
+  for (const auto& pool : report.memory_pools) {
+    memory_rows.push_back(
+        {pool.id, pool.domain, pool.available ? "available" : "unavailable",
+         human_bytes(pool.available_bytes) + " / " +
+             human_bytes(pool.total_bytes),
+         pool.virtualized ? "yes" : "no"});
+  }
+  print_table({"POOL", "DOMAIN", "STATUS", "AVAILABLE", "VIRTUAL"},
+              memory_rows, style);
+  std::cout << "\n" << style.bold("Framework adapters") << "\n";
+  std::vector<std::vector<std::string>> adapter_rows;
+  for (const auto& adapter : report.framework_adapters) {
+    adapter_rows.push_back({adapter.id, adapter.status, adapter.detail});
+  }
+  print_table({"ADAPTER", "STATUS", "DETAIL"}, adapter_rows, style);
+  std::cout << "\n" << style.bold("Boundaries") << "\n";
+  print_kv({{"Distributed", report.distributed_execution ? "on" : "off"},
+            {"Reservations", report.reservations ? "on" : "off"},
+            {"Cancellation", report.cancellation ? "on" : "off"}},
+           style);
+  for (const auto& limitation : report.limitations) {
+    std::cout << "  " << style.dim("-") << " " << limitation << "\n";
+  }
+}
+
+void print_execution(const avant::ExecutionReport& report,
+                     const Style& style) {
+  std::ostringstream utilization;
+  utilization << std::fixed << std::setprecision(1)
+              << report.thread_utilization_percent << "%";
+  std::cout << style.title("Execution report") << "\n";
+  std::vector<std::pair<std::string, std::string>> fields = {
+      {"Result", style.status(report.succeeded ? "succeeded" : "failed")},
+      {"Workload", std::string(report.workload)},
+      {"Matrix", std::to_string(report.matrix_size) + " x " +
+                     std::to_string(report.matrix_size)},
+      {"Threads", std::to_string(report.requested_threads) + " of " +
+                      std::to_string(report.logical_cores) + " logical cores"},
+      {"Working set", human_bytes(report.working_set_bytes) + " (estimated)"},
+      {"Checksum", std::to_string(report.checksum)},
+      {"Wall", std::to_string(report.wall_time_us) + " us"},
+      {"CPU", std::to_string(report.cpu_time_us) + " us"},
+      {"Utilization", utilization.str()},
+  };
+  if (report.peak_rss_bytes != 0) {
+    fields.emplace_back("Peak RSS", human_bytes(report.peak_rss_bytes));
+  }
+  print_kv(fields, style);
+  std::cout << "\n" << style.bold("Reasons") << "\n";
+  for (const auto& reason : report.reasons) {
+    std::cout << "  " << style.dim("-") << " " << reason << "\n";
+  }
+  if (!report.warnings.empty()) {
+    std::cout << "\n" << style.bold("Warnings") << "\n";
+    for (const auto& warning : report.warnings) {
+      std::cout << "  " << style.dim("-") << " " << warning << "\n";
+    }
   }
 }
 
 void print_plan(const avant::ResourceRequest& request,
-                const avant::PlanDecision& decision) {
-  std::cout << "plan: " << (decision.feasible ? "feasible" : "infeasible")
-            << "\n";
-  std::cout << "request: " << request.cpu_cores << " CPU cores, "
-            << human_bytes(request.ram_bytes) << " RAM";
+                const avant::PlanDecision& decision, const Style& style) {
+  std::ostringstream request_text;
+  request_text << request.cpu_cores << " CPU cores, "
+               << human_bytes(request.ram_bytes) << " RAM";
   if (request.gpu_count > 0 || request.vram_bytes > 0) {
-    std::cout << ", " << request.gpu_count << " GPU(s), "
-              << human_bytes(request.vram_bytes) << " VRAM";
+    request_text << ", " << request.gpu_count << " GPU(s), "
+                 << human_bytes(request.vram_bytes) << " VRAM";
   }
-  std::cout << "\n";
+  std::cout << style.title("Plan decision") << "\n";
+  std::vector<std::pair<std::string, std::string>> fields = {
+      {"Result", style.status(decision.feasible ? "feasible" : "infeasible")},
+      {"Request", request_text.str()},
+  };
   if (!decision.selected_device.empty()) {
-    std::cout << "selected: " << decision.selected_device << "\n";
+    fields.emplace_back("Selected", decision.selected_device);
   }
-  std::cout << "reasons:\n";
+  print_kv(fields, style);
+  std::cout << "\n" << style.bold("Reasons") << "\n";
   for (const auto& reason : decision.reasons) {
-    std::cout << "  - " << reason << "\n";
+    std::cout << "  " << style.dim("-") << " " << reason << "\n";
   }
   if (!decision.warnings.empty()) {
-    std::cout << "warnings:\n";
+    std::cout << "\n" << style.bold("Warnings") << "\n";
     for (const auto& warning : decision.warnings) {
-      std::cout << "  - " << warning << "\n";
+      std::cout << "  " << style.dim("-") << " " << warning << "\n";
     }
   }
 }
 
-}  // namespace
-
-int main(int argc, char** argv) {
-  const std::vector<std::string_view> args(argv + 1, argv + argc);
-  if (args.empty() || args[0] == "--help" || args[0] == "-h") {
-    print_usage();
-    return kExitOk;
+void print_completion(std::string_view shell) {
+  if (shell == "bash") {
+    std::cout << R"(# bash completion for avant
+_avant() {
+  local cur prev
+  COMPREPLY=()
+  cur="${COMP_WORDS[COMP_CWORD]}"
+  prev="${COMP_WORDS[COMP_CWORD-1]}"
+  if [[ ${COMP_CWORD} -eq 1 ]]; then
+    COMPREPLY=( $(compgen -W "doctor fabric plan run completion help version" -- "${cur}") )
+    return 0
+  fi
+  case "${prev}" in
+    --format) COMPREPLY=( $(compgen -W "text json" -- "${cur}") ); return 0 ;;
+    --workload) COMPREPLY=( $(compgen -W "cpu-matmul" -- "${cur}") ); return 0 ;;
+  esac
+  COMPREPLY=( $(compgen -W "--json --format --no-color --help --version" -- "${cur}") )
+}
+complete -F _avant avant
+)";
+    return;
   }
-  if (args[0] == "--version") {
-    std::cout << "AvanT " << avant::kVersion << "\n";
-    return kExitOk;
+  if (shell == "zsh") {
+    std::cout << R"(#compdef avant
+_avant() {
+  _arguments -C \
+    '1:command:(doctor fabric plan run completion help version)' \
+    '*::arg:->args'
+  case $state in
+    args)
+      case $words[2] in
+        completion) _values 'shell' bash zsh fish ;;
+        plan) _arguments '--cpu-cores=[CPU cores]' '--ram-gb=[RAM GiB]' '--ram-mb=[RAM MiB]' '--gpu-count=[GPU count]' '--vram-gb=[VRAM GiB]' '--vram-mb=[VRAM MiB]' '--json[emit JSON]' '--no-color[disable color]' ;;
+        run) _arguments '--workload=[workload]' '--matrix-size=[matrix size]' '--threads=[threads]' '--ram-mb=[RAM MiB]' '--json[emit JSON]' '--no-color[disable color]' ;;
+        *) _arguments '--json[emit JSON]' '--format=[text or json]' '--no-color[disable color]' ;;
+      esac
+      ;;
+  esac
+}
+_avant "$@"
+)";
+    return;
   }
+  if (shell == "fish") {
+    std::cout << R"(# fish completion for avant
+complete -c avant -f
+complete -c avant -n '__fish_use_subcommand' -a 'doctor fabric plan run completion help version'
+complete -c avant -l json -d 'Emit JSON'
+complete -c avant -l format -r -a 'text json' -d 'Output format'
+complete -c avant -l no-color -d 'Disable color'
+complete -c avant -l help -s h -d 'Show help'
+complete -c avant -l version -s V -d 'Show version'
+complete -c avant -n '__fish_seen_subcommand_from plan' -l cpu-cores -r -d 'CPU cores'
+complete -c avant -n '__fish_seen_subcommand_from plan' -l ram-gb -r -d 'RAM GiB'
+complete -c avant -n '__fish_seen_subcommand_from plan' -l ram-mb -r -d 'RAM MiB'
+complete -c avant -n '__fish_seen_subcommand_from plan' -l gpu-count -r -d 'GPU count'
+complete -c avant -n '__fish_seen_subcommand_from plan' -l vram-gb -r -d 'VRAM GiB'
+complete -c avant -n '__fish_seen_subcommand_from plan' -l vram-mb -r -d 'VRAM MiB'
+complete -c avant -n '__fish_seen_subcommand_from run' -l workload -r -a 'cpu-matmul' -d 'Workload'
+)";
+    return;
+  }
+}
 
-  const bool json = std::find(args.begin(), args.end(), "--json") != args.end();
-  if (args[0] == "doctor") {
-    auto report = avant::discover_capabilities();
-    if (!report.ok()) {
-      std::cerr << "doctor failed: " << report.status().to_string() << "\n";
-      return kExitInternal;
+int command_doctor(const Invocation& invocation) {
+  auto report = avant::discover_capabilities();
+  if (!report.ok()) {
+    return fail("doctor", "internal",
+                "doctor failed: " + report.status().to_string(),
+                invocation.global, kExitInternal);
+  }
+  if (invocation.global.json) {
+    std::cout << avant::to_json(report.value()) << "\n";
+  } else {
+    print_doctor(report.value(), make_style(invocation.global));
+  }
+  return kExitOk;
+}
+
+int command_fabric(const Invocation& invocation) {
+  auto report = avant::discover_fabric();
+  if (!report.ok()) {
+    return fail("fabric", "internal",
+                "fabric failed: " + report.status().to_string(),
+                invocation.global, kExitInternal);
+  }
+  if (invocation.global.json) {
+    std::cout << avant::to_json(report.value()) << "\n";
+  } else {
+    print_fabric(report.value(), make_style(invocation.global));
+  }
+  return kExitOk;
+}
+
+int command_run(const Invocation& invocation) {
+  avant::CpuExecutionRequest request;
+  for (std::size_t index = 0; index < invocation.args.size(); ++index) {
+    const auto arg = invocation.args[index];
+    if (index + 1 >= invocation.args.size()) {
+      return fail("run", "usage", "missing value for " + std::string(arg),
+                  invocation.global, kExitUsage);
     }
-    if (json) {
-      std::cout << avant::to_json(report.value());
+    const auto value_text = invocation.args[++index];
+    if (arg == "--workload") {
+      request.workload = std::string(value_text);
+      continue;
+    }
+    std::uint64_t value = 0;
+    if (!parse_uint(value_text, value)) {
+      return fail("run", "usage",
+                  "invalid value for " + std::string(arg) + ": " +
+                      std::string(value_text),
+                  invocation.global, kExitUsage);
+    }
+    if (arg == "--matrix-size") {
+      if (value < 2 || value > UINT_MAX) {
+        return fail("run", "usage",
+                    "--matrix-size must be between 2 and " +
+                        std::to_string(UINT_MAX),
+                    invocation.global, kExitUsage);
+      }
+      request.matrix_size = static_cast<unsigned>(value);
+    } else if (arg == "--threads") {
+      if (value == 0 || value > UINT_MAX) {
+        return fail("run", "usage",
+                    "--threads must be between 1 and " +
+                        std::to_string(UINT_MAX),
+                    invocation.global, kExitUsage);
+      }
+      request.threads = static_cast<unsigned>(value);
+    } else if (arg == "--ram-mb") {
+      if (value > UINT64_MAX / (1024ULL * 1024ULL)) {
+        return fail("run", "usage", "--ram-mb is too large", invocation.global,
+                    kExitUsage);
+      }
+      request.ram_bytes = value * 1024ULL * 1024ULL;
     } else {
-      print_doctor(report.value());
+      return fail("run", "usage", "unknown option: " + std::string(arg),
+                  invocation.global, kExitUsage);
     }
-    return kExitOk;
   }
 
-  if (args[0] != "plan") {
-    std::cerr << "unknown command: " << args[0] << "\n";
-    print_usage();
-    return kExitUsage;
+  auto runtime = avant::Runtime::create();
+  if (!runtime.ok()) {
+    return fail("run", "internal",
+                "runtime initialization failed: " +
+                    runtime.status().to_string(),
+                invocation.global, kExitInternal);
   }
 
+  auto result = runtime.value().execute(request);
+  if (!result.ok()) {
+    const auto code = result.status().code();
+    const auto message = "execution rejected: " + result.status().to_string();
+    if (code == avant::StatusCode::invalid_argument) {
+      return fail("run", "usage", message, invocation.global, kExitUsage);
+    }
+    if (code == avant::StatusCode::resource_exhausted ||
+        code == avant::StatusCode::unsupported) {
+      return fail("run", "infeasible", message, invocation.global,
+                  kExitInfeasible);
+    }
+    if (code == avant::StatusCode::unavailable) {
+      return fail("run", "execution_failed", message, invocation.global,
+                  kExitExecutionFailed);
+    }
+    return fail("run", "internal", message, invocation.global, kExitInternal);
+  }
+
+  if (invocation.global.json) {
+    std::cout << avant::to_json(result.value()) << "\n";
+  } else {
+    print_execution(result.value(), make_style(invocation.global));
+  }
+  return kExitOk;
+}
+
+int command_plan(const Invocation& invocation) {
   avant::ResourceRequest request;
   bool have_cores = false;
   bool have_ram = false;
-  for (std::size_t index = 1; index < args.size(); ++index) {
-    const auto arg = args[index];
-    if (arg == "--json") {
-      continue;
+  for (std::size_t index = 0; index < invocation.args.size(); ++index) {
+    const auto arg = invocation.args[index];
+    if (index + 1 >= invocation.args.size()) {
+      return fail("plan", "usage", "missing value for " + std::string(arg),
+                  invocation.global, kExitUsage);
     }
-    if (index + 1 >= args.size()) {
-      std::cerr << "missing value for " << arg << "\n";
-      return kExitUsage;
-    }
+    const auto value_text = invocation.args[++index];
     std::uint64_t value = 0;
-    if (!parse_uint(args[index + 1], value)) {
-      std::cerr << "invalid value for " << arg << ": " << args[index + 1]
-                << "\n";
-      return kExitUsage;
+    if (!parse_uint(value_text, value)) {
+      return fail("plan", "usage",
+                  "invalid value for " + std::string(arg) + ": " +
+                      std::string(value_text),
+                  invocation.global, kExitUsage);
     }
-    ++index;
 
     if (arg == "--cpu-cores") {
       if (value == 0 || value > UINT_MAX) {
-        std::cerr << "--cpu-cores must be between 1 and " << UINT_MAX << "\n";
-        return kExitUsage;
+        return fail("plan", "usage",
+                    "--cpu-cores must be between 1 and " +
+                        std::to_string(UINT_MAX),
+                    invocation.global, kExitUsage);
       }
       request.cpu_cores = static_cast<unsigned>(value);
       have_cores = true;
     } else if (arg == "--ram-gb") {
       if (value > UINT64_MAX / (1024ULL * 1024ULL * 1024ULL)) {
-        std::cerr << "--ram-gb is too large\n";
-        return kExitUsage;
+        return fail("plan", "usage", "--ram-gb is too large", invocation.global,
+                    kExitUsage);
       }
       request.ram_bytes = value * 1024ULL * 1024ULL * 1024ULL;
       have_ram = true;
+    } else if (arg == "--ram-mb") {
+      if (value > UINT64_MAX / (1024ULL * 1024ULL)) {
+        return fail("plan", "usage", "--ram-mb is too large", invocation.global,
+                    kExitUsage);
+      }
+      request.ram_bytes = value * 1024ULL * 1024ULL;
+      have_ram = true;
     } else if (arg == "--gpu-count") {
       if (value > UINT_MAX) {
-        std::cerr << "--gpu-count is too large\n";
-        return kExitUsage;
+        return fail("plan", "usage", "--gpu-count is too large",
+                    invocation.global, kExitUsage);
       }
       request.gpu_count = static_cast<unsigned>(value);
     } else if (arg == "--vram-gb") {
       if (value > UINT64_MAX / (1024ULL * 1024ULL * 1024ULL)) {
-        std::cerr << "--vram-gb is too large\n";
-        return kExitUsage;
+        return fail("plan", "usage", "--vram-gb is too large",
+                    invocation.global, kExitUsage);
       }
       request.vram_bytes = value * 1024ULL * 1024ULL * 1024ULL;
+    } else if (arg == "--vram-mb") {
+      if (value > UINT64_MAX / (1024ULL * 1024ULL)) {
+        return fail("plan", "usage", "--vram-mb is too large",
+                    invocation.global, kExitUsage);
+      }
+      request.vram_bytes = value * 1024ULL * 1024ULL;
     } else {
-      std::cerr << "unknown option: " << arg << "\n";
-      return kExitUsage;
+      return fail("plan", "usage", "unknown option: " + std::string(arg),
+                  invocation.global, kExitUsage);
     }
   }
 
   if (!have_cores || !have_ram) {
-    std::cerr << "plan requires --cpu-cores and --ram-gb\n";
-    return kExitUsage;
+    return fail("plan", "usage",
+                "plan requires --cpu-cores and one of --ram-gb or --ram-mb",
+                invocation.global, kExitUsage);
   }
 
   auto cpu = avant::discover_cpu();
   if (!cpu.ok()) {
-    std::cerr << "plan failed: " << cpu.status().to_string() << "\n";
-    return kExitInternal;
+    return fail("plan", "internal",
+                "plan failed: " + cpu.status().to_string(), invocation.global,
+                kExitInternal);
   }
 
   auto decision = avant::plan(request, cpu.value());
   if (!decision.ok()) {
-    std::cerr << "plan failed: " << decision.status().to_string() << "\n";
-    return kExitInternal;
+    return fail("plan", "internal",
+                "plan failed: " + decision.status().to_string(),
+                invocation.global, kExitInternal);
   }
 
-  if (json) {
-    std::cout << avant::to_json(request, decision.value());
+  if (invocation.global.json) {
+    std::cout << avant::to_json(request, decision.value()) << "\n";
   } else {
-    print_plan(request, decision.value());
+    print_plan(request, decision.value(), make_style(invocation.global));
   }
   return decision.value().feasible ? kExitOk : kExitInfeasible;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  Invocation invocation;
+  std::string parse_error;
+  if (!parse_invocation(argc, argv, invocation, parse_error)) {
+    return fail("", "usage", parse_error, invocation.global, kExitUsage);
+  }
+
+  if (invocation.global.version) {
+    std::cout << "AvanT " << avant::kVersion << "\n";
+    return kExitOk;
+  }
+
+  if (invocation.command.empty()) {
+    print_root_help();
+    return kExitOk;
+  }
+
+  if (invocation.global.help) {
+    print_command_help(invocation.command);
+    return kExitOk;
+  }
+
+  if (invocation.command == "version") {
+    std::cout << "AvanT " << avant::kVersion << "\n";
+    return kExitOk;
+  }
+
+  if (invocation.command == "help") {
+    if (invocation.args.empty()) {
+      print_root_help();
+    } else {
+      print_command_help(invocation.args.front());
+    }
+    return kExitOk;
+  }
+
+  if (invocation.command == "completion") {
+    if (invocation.args.size() != 1) {
+      return fail("completion", "usage",
+                  "completion requires one shell: bash, zsh or fish",
+                  invocation.global, kExitUsage);
+    }
+    if (invocation.args.front() != "bash" &&
+        invocation.args.front() != "zsh" &&
+        invocation.args.front() != "fish") {
+      return fail("completion", "usage",
+                  "unsupported shell: " + std::string(invocation.args.front()),
+                  invocation.global, kExitUsage);
+    }
+    print_completion(invocation.args.front());
+    return kExitOk;
+  }
+
+  if (invocation.command == "doctor") {
+    return command_doctor(invocation);
+  }
+  if (invocation.command == "fabric") {
+    return command_fabric(invocation);
+  }
+  if (invocation.command == "run") {
+    return command_run(invocation);
+  }
+  if (invocation.command == "plan") {
+    return command_plan(invocation);
+  }
+
+  return fail(invocation.command, "usage",
+              "unknown command: " + invocation.command, invocation.global,
+              kExitUsage);
 }

@@ -39,3 +39,8 @@ jobs:
 
       - name: Install
         run: cmake --install build/dev --prefix "${RUNNER_TEMP}/avant-install"
+
+      - name: Validate installer
+        run: |
+          sh -n install.sh
+          ./install.sh --dry-run --no-color --prefix "${RUNNER_TEMP}/avant-install"

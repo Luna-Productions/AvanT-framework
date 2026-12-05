@@ -1,0 +1,84 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: ${{ matrix.asset_os }} / ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            asset_os: linux
+            arch: x86_64
+          - runner: macos-15-intel
+            asset_os: macos
+            arch: x86_64
+          - runner: macos-15
+            asset_os: macos
+            arch: arm64
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Build and package
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          mkdir -p dist
+          cmake -S . -B build/release \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DAVANT_BUILD_TESTS=OFF \
+            -DCMAKE_INSTALL_PREFIX="$PWD/stage"
+          cmake --build build/release --parallel
+          cmake --install build/release
+          stable="dist/avant-${{ matrix.asset_os }}-${{ matrix.arch }}.tar.gz"
+          versioned="dist/avant-${version}-${{ matrix.asset_os }}-${{ matrix.arch }}.tar.gz"
+          tar -C stage -czf "$stable" .
+          cp "$stable" "$versioned"
+          if command -v sha256sum >/dev/null 2>&1; then
+            (cd dist && sha256sum "$(basename "$stable")" > "$(basename "$stable").sha256")
+            (cd dist && sha256sum "$(basename "$versioned")" > "$(basename "$versioned").sha256")
+          else
+            (cd dist && shasum -a 256 "$(basename "$stable")" > "$(basename "$stable").sha256")
+            (cd dist && shasum -a 256 "$(basename "$versioned")" > "$(basename "$versioned").sha256")
+          fi
+
+      - name: Upload package
+        uses: actions/upload-artifact@v4
+        with:
+          name: avant-${{ matrix.asset_os }}-${{ matrix.arch }}
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download packages
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Write combined checksums
+        run: |
+          cd dist
+          sha256sum *.tar.gz > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: dist/*

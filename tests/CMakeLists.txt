@@ -1,8 +1,53 @@
 add_executable(avant_tests test_main.cpp)
-target_link_libraries(avant_tests PRIVATE avant_scheduler)
+target_link_libraries(avant_tests PRIVATE avant_scheduler avant_runtime avant_fabric)
 
 add_test(NAME avant_tests COMMAND avant_tests)
 add_test(NAME avant_doctor_json COMMAND avant doctor --json)
 set_tests_properties(avant_doctor_json PROPERTIES
   PASS_REGULAR_EXPRESSION "avant.capabilities/v1"
+)
+add_test(NAME avant_fabric_json COMMAND avant fabric --json)
+set_tests_properties(avant_fabric_json PROPERTIES
+  PASS_REGULAR_EXPRESSION "avant.fabric/v1"
+)
+add_test(NAME avant_plan_json COMMAND avant plan --cpu-cores 1 --ram-mb 64 --json)
+set_tests_properties(avant_plan_json PROPERTIES
+  PASS_REGULAR_EXPRESSION "avant.plan/v1"
+)
+add_test(NAME avant_run_json COMMAND avant run --matrix-size 32 --threads 1 --json)
+set_tests_properties(avant_run_json PROPERTIES
+  PASS_REGULAR_EXPRESSION "avant.execution/v1"
+)
+add_test(NAME avant_help COMMAND avant help plan)
+set_tests_properties(avant_help PROPERTIES
+  PASS_REGULAR_EXPRESSION "Usage: avant plan"
+)
+add_test(NAME avant_version COMMAND avant version)
+set_tests_properties(avant_version PROPERTIES
+  PASS_REGULAR_EXPRESSION "AvanT 0.3.0"
+)
+add_test(NAME avant_completion_bash COMMAND avant completion bash)
+set_tests_properties(avant_completion_bash PROPERTIES
+  PASS_REGULAR_EXPRESSION "_avant"
+)
+add_test(NAME avant_plan_gpu_rejected COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=plan,--cpu-cores,1,--ram-mb,64,--gpu-count,1,--vram-mb,1024
+  -DEXPECTED_EXIT=2
+  -DEXPECTED_REGEX=infeasible
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
+add_test(NAME avant_plan_usage_error COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=plan,--cpu-cores,1,--json
+  -DEXPECTED_EXIT=64
+  -DEXPECTED_REGEX=avant.error/v1
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
+add_test(NAME avant_no_color COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=plan,--cpu-cores,1,--ram-mb,64,--no-color
+  -DEXPECTED_REGEX=Plan decision
+  -DEXPECTED_ABSENT=36m
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
 )

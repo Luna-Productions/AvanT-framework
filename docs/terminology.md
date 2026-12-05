@@ -92,6 +92,35 @@ A value observed from a real execution or probe, with hardware, software and met
 A value derived from a model rather than measured execution. It **MUST** carry
 `provenance = simulated` or `provenance = estimated`.
 
+### Artificial compute fabric
+
+A measured, versioned view of the logical compute and memory pools that a host can schedule,
+together with their physical sources, available workloads, framework adapters and limitations.
+The fabric is a contract, not a new computer.
+
+### Logical AI pool
+
+A named schedulable pool over physical capacity, for example `cpu-ai` over host CPU or a future
+accelerator pool over a GPU backend. A logical pool **MUST** name its physical source. It
+**MUST NOT** increase the capacity of that source.
+
+### Artificial accelerator unit
+
+A scheduling unit in a logical accelerator pool. It is not a physical GPU, a CUDA device, a
+FLOP guarantee or a VRAM allocation. A backend **MUST** define what one unit means before the
+unit is exposed. If no accelerator backend exists, the pool **MUST** report zero capacity and
+`available: false`.
+
+### Host-backed AI memory
+
+A logical memory pool whose domain is `host_ram`. It **MUST** be labelled host-backed and
+**MUST NOT** be presented as device VRAM.
+
+### Planning decision
+
+A durable `feasible` or `rejected` result produced from a resource request and a measured
+snapshot. A planning decision is not a reservation, allocation or execution.
+
 ## 3. Memory terms
 
 ### Host RAM

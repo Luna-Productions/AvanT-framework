@@ -1,9 +1,10 @@
 cmake_minimum_required(VERSION 3.20...4.5)
 
-project(AvanT VERSION 0.1.0 LANGUAGES CXX)
+project(AvanT VERSION 0.3.0 LANGUAGES CXX)
 
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
+find_package(Threads REQUIRED)
 
 option(AVANT_BUILD_TESTS "Build AvanT foundation tests" ON)
 option(AVANT_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
@@ -22,6 +23,7 @@ function(avant_set_warnings target)
   endif()
 endfunction()
 
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
@@ -56,9 +58,25 @@ set_target_properties(avant_scheduler PROPERTIES EXPORT_NAME scheduler)
 target_link_libraries(avant_scheduler PUBLIC avant_hardware)
 avant_set_warnings(avant_scheduler)
 
+add_library(avant_runtime
+  src/runtime/execution.cpp
+)
+add_library(AvanT::runtime ALIAS avant_runtime)
+set_target_properties(avant_runtime PROPERTIES EXPORT_NAME runtime)
+target_link_libraries(avant_runtime PUBLIC avant_hardware Threads::Threads)
+avant_set_warnings(avant_runtime)
+
+add_library(avant_fabric
+  src/fabric/fabric.cpp
+)
+add_library(AvanT::fabric ALIAS avant_fabric)
+set_target_properties(avant_fabric PROPERTIES EXPORT_NAME fabric)
+target_link_libraries(avant_fabric PUBLIC avant_hardware)
+avant_set_warnings(avant_fabric)
+
 add_executable(avant tools/avant/main.cpp)
 set_target_properties(avant PROPERTIES EXPORT_NAME cli)
-target_link_libraries(avant PRIVATE avant_scheduler)
+target_link_libraries(avant PRIVATE avant_scheduler avant_runtime avant_fabric)
 avant_set_warnings(avant)
 
 if(AVANT_BUILD_TESTS)
@@ -66,7 +84,7 @@ if(AVANT_BUILD_TESTS)
   add_subdirectory(tests)
 endif()
 
-install(TARGETS avant_core avant_hardware avant_scheduler avant
+install(TARGETS avant_core avant_hardware avant_scheduler avant_runtime avant_fabric avant
   EXPORT AvanTTargets
   RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
   LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
@@ -87,7 +105,7 @@ configure_package_config_file(
 write_basic_package_version_file(
   ${CMAKE_CURRENT_BINARY_DIR}/AvanTConfigVersion.cmake
   VERSION ${PROJECT_VERSION}
-  COMPATIBILITY SameMajorVersion
+  COMPATIBILITY SameMinorVersion
 )
 install(FILES
   ${CMAKE_CURRENT_BINARY_DIR}/AvanTConfig.cmake

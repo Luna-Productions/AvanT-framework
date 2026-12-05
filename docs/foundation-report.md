@@ -20,10 +20,11 @@ not a system that manufactures CPUs or GPUs. It is a system that:
 5. executes through backends that target real hardware; and
 6. reports measured results with provenance.
 
-The proposed architecture is modular, but the initial repository deliberately implements
-only the smallest useful slice: **capability discovery and feasibility planning for host CPU
-and host RAM**. GPU discovery, execution, memory pooling, profiling, the compute builder, the
-C ABI, a daemon and ZipCloud integration are proposed or research work, not implemented.
+The proposed architecture is modular, but the repository deliberately implements only the
+smallest useful slices: **capability discovery, feasibility planning for host CPU and host RAM,
+and a measured CPU matrix-multiplication runtime**. GPU discovery, device memory, cancellation,
+reservation leases, memory pooling, profiling, the compute builder, the C ABI, a daemon and
+ZipCloud execution integration are proposed or research work, not implemented.
 
 The most important engineering decision is to keep the abstraction boundary honest:
 
@@ -161,7 +162,7 @@ Details and sources are in [technology-evaluation.md](technology-evaluation.md).
 | GPU/VRAM request rejection | **Verified and implemented** | Fails closed with explanation |
 | Windows/macOS CPU discovery | **Proposed** | Current code returns `unsupported` |
 | GPU discovery | **Proposed** | Requires backend-specific probe |
-| CPU execution runtime | **Proposed** | No artifact loader or thread executor yet |
+| CPU execution runtime | **Implemented (built-in workload)** | `avant run`, `avant.execution/v1`; no artifact loader yet |
 | Memory engine and pools | **Proposed** | No allocator or transfer path yet |
 | Scheduler reservations | **Partially implemented** | Feasibility only; no lease/reservation |
 | Profiler | **Proposed** | Needs runtime metrics |

@@ -2,8 +2,13 @@
 
 | Document | Purpose |
 | --- | --- |
+| [Install](install.md) | Release and source bootstrap without cloning |
 | [Foundation report](foundation-report.md) | Scope, feasibility, architecture summary, milestone, risks |
+| [CLI](cli.md) | Commands, color, JSON errors, exit codes and shell completion |
 | [Architecture](architecture.md) | Modules, resource model, lifecycle, backend contract |
+| [CPU runtime](runtime.md) | Execution request, measured report, limits |
+| [Artificial compute fabric](fabric.md) | Logical AI pools, memory domains, provenance rules |
+| [Ecosystem audit](ecosystem-audit-2026-12-05.md) | Verified baseline, findings, disposition, acceptance gates |
 | [Terminology](terminology.md) | Normative definitions and capacity rules |
 | [Technology evaluation](technology-evaluation.md) | Primary-source evaluation of C++, CUDA, Vulkan, HIP, SYCL, LLVM, TVM, IREE |
 | [ZipCloud integration](integration-zipcloud.md) | Responsibility matrix, boundary, workflow, security, performance, roadmap |

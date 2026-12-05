@@ -1,7 +1,9 @@
 # AvanT roadmap
 
-**Status:** the 0.1.0 foundation is implemented. Later phases are proposed and require the
-decisions in [integration-zipcloud.md](integration-zipcloud.md#13-decisions-requiring-approval).
+**Status:** the 0.3.0 artificial compute fabric is implemented. Phase 1 is partially
+implemented; Phase 2 has a working planning handshake. Later phases are proposed and require
+the decisions in
+[integration-zipcloud.md](integration-zipcloud.md#13-decisions-requiring-approval).
 
 ## 1. Sequencing principles
 
@@ -36,21 +38,28 @@ decisions in [integration-zipcloud.md](integration-zipcloud.md#13-decisions-requ
 
 - Execution, GPU, memory engine, profiler, builder, daemon, ZipCloud integration.
 
-## 3. Phase 1 — CPU execution runtime
+## 3. Phase 1 — CPU execution runtime (partial)
 
 **Goal:** execute a real, versioned test artifact on the host CPU with explicit lifecycle,
 cancellation and measured timing.
 
-**Deliverables**
+**Implemented in 0.2.0**
 
-- A minimal `runtime` with session state machine.
-- A CPU backend that executes a versioned artifact (for example a small vector-add or
-  matrix-multiply test kernel) from a documented format.
-- Explicit reservation of CPU cores and host memory.
-- Cancellation and timeout.
-- Measured wall time and memory high-water mark.
-- CLI `avant run` with a plan-first mode.
-- Tests for success, cancellation, invalid artifact and resource exhaustion.
+- [x] Minimal `runtime` with create/execute/shutdown.
+- [x] Built-in deterministic `cpu-matmul` workload with a correctness checksum.
+- [x] Threaded row-partitioned execution.
+- [x] Measured wall time, process CPU time, normalized thread utilization and peak RSS.
+- [x] `avant run` with JSON output and resource rejection.
+- [x] Tests for success, determinism, invalid workload, thread over-request, RAM under-request
+  and shutdown.
+
+**Still open**
+
+- [ ] Versioned artifact format and loader.
+- [ ] Explicit reservation of CPU cores and host memory.
+- [ ] Cancellation and timeout with a documented bound.
+- [ ] A session state machine with queued/starting/running/cancelling states.
+- [ ] A test that proves reservations are released after failure.
 
 **Acceptance criteria**
 
@@ -64,10 +73,18 @@ cancellation and measured timing.
 
 - GPU, distributed execution, model compilation, autotuning.
 
-## 4. Phase 2 — Planning-only ZipCloud handshake
+## 4. Phase 2 — Planning-only ZipCloud handshake (implemented contract, partial UI)
 
 **Goal:** integrate the versioned capability and plan contracts with ZipCloud without executing
 workloads.
+
+**Implemented**
+
+- `avant.fabric/v1` measured fabric contract and `avant fabric` command.
+- ZipCloud `AvanTComputeProbe` that runs `avant fabric`/`avant plan` and parses the contracts.
+- Durable `compute_plans` records with feasible/rejected decisions and reasons.
+- ZipCloud `/compute/contracts`, `/compute/capacity` and `/compute/plans` endpoints.
+- Dashboard Compute page that displays measured pools and submits planning requests.
 
 **Deliverables**
 

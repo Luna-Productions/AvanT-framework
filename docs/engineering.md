@@ -5,12 +5,18 @@
 - CMake 3.20 or newer.
 - A C++20 compiler: GCC 12+, Clang 15+, or MSVC 19.30+.
 - Ninja recommended.
-- Linux is the only platform with CPU discovery in 0.1.0.
+- Linux is the only platform with CPU discovery and peak-RSS reporting in 0.2.0.
 
 ```bash
 cmake --preset dev
 cmake --build --preset dev
 ctest --preset dev
+```
+
+Runtime test:
+
+```bash
+./build/dev/avant run --matrix-size 64 --threads 2 --json
 ```
 
 Release:

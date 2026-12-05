@@ -20,8 +20,9 @@ Maintained by **Neko AI**.
 
 ## Status
 
-This repository is at the **0.1.0 foundation** milestone. It contains a small, tested
-capability-discovery and feasibility core, not a complete compute runtime.
+This repository is at the **0.3.0 artificial compute fabric** milestone. It contains a tested
+capability-discovery, feasibility, logical-fabric and CPU execution core, not a complete
+compute runtime.
 
 | Area | Status | Current evidence |
 | --- | --- | --- |
@@ -30,9 +31,11 @@ capability-discovery and feasibility core, not a complete compute runtime.
 | Linux host CPU and host RAM discovery | **Verified and implemented** | `src/hardware/cpu.cpp`, tests |
 | Versioned capability report (JSON) | **Verified and implemented** | `avant doctor --json`, tests |
 | CPU/RAM feasibility planning | **Verified and implemented** | `avant plan`, tests |
+| CPU matrix-multiply execution | **Verified and implemented** | `avant run`, `avant.execution/v1`, tests |
+| Measured artificial compute fabric | **Verified and implemented** | `avant fabric`, `avant.fabric/v1`, tests |
 | GPU discovery and GPU execution | **Proposed** | Not present in this build |
-| Memory engine, runtime, scheduler reservations | **Proposed** | Interfaces only in documentation |
-| Profiler and compute builder | **Proposed** | Not present in this build |
+| Memory engine, scheduler reservations, cancellation | **Proposed** | Not present in this build |
+| Profiler and compute builder | **Proposed** | Process-local timing only; no profiler |
 | C ABI and local daemon | **Proposed** | Contract sketch in `docs/api-contracts.md` |
 | Distributed execution | **Research required** | No implementation |
 | Creating physical compute capacity | **Not feasible under the project assumptions** | Explicitly out of scope |
@@ -40,7 +43,19 @@ capability-discovery and feasibility core, not a complete compute runtime.
 The capability report names the GPU backend as unavailable. A GPU request is rejected
 with an explanation rather than being silently accepted.
 
-## Quick start
+## Install without cloning
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/g3stavo73/AvanT-framework/main/install.sh | sh
+```
+
+The installer prefers a published release archive and falls back to a source
+tarball with a Release CMake build. It installs to `$HOME/.local` by default.
+Pin a version with `| sh -s -- --version 0.3.0` or build explicitly with
+`--from-source`. See [docs/install.md](docs/install.md) for options, release
+assets and checksum verification.
+
+## Quick start from a checkout
 
 Requirements: a C++20 compiler and CMake 3.20 or newer. Ninja is recommended.
 
@@ -57,6 +72,15 @@ Run the measured capability report:
 ./build/dev/avant doctor --json
 ```
 
+See [docs/cli.md](docs/cli.md) for command help, JSON errors, exit codes and shell completion.
+
+Inspect the logical AI fabric backed by measured physical capacity:
+
+```bash
+./build/dev/avant fabric
+./build/dev/avant fabric --json
+```
+
 Evaluate a CPU/RAM request against the current host:
 
 ```bash
@@ -69,17 +93,29 @@ A request that asks for a GPU is reported as infeasible in this milestone:
 ./build/dev/avant plan --cpu-cores 4 --ram-gb 16 --gpu-count 1 --vram-gb 24
 ```
 
-Exit codes: `0` success/feasible, `2` infeasible plan, `64` usage error, `70` internal error.
+Execute a real CPU workload and report measured results:
+
+```bash
+./build/dev/avant run --matrix-size 256 --threads 2
+./build/dev/avant run --matrix-size 256 --threads 2 --json
+```
+
+Exit codes: `0` success/feasible, `2` infeasible or resource-limited, `3` execution failed,
+`64` usage error, `70` internal error.
 
 ## What the current code does
 
 - Discovers online logical CPU cores and host memory from Linux `/proc/meminfo`, with a
   `sysinfo` fallback.
 - Produces a versioned `avant.capabilities/v1` JSON report.
+- Produces a versioned `avant.fabric/v1` report of logical AI compute and memory pools, with
+  explicit physical provenance and unavailable accelerator/device-memory pools at zero capacity.
 - Evaluates CPU cores and host RAM against a snapshot of measured availability.
+- Executes a deterministic, threaded CPU matrix multiplication and reports a checksum,
+  wall/CPU time, thread utilization and peak RSS.
 - Rejects GPU/VRAM requests because no GPU backend is compiled.
-- Does **not** launch workloads, reserve resources, allocate device memory, profile models,
-  or integrate with ZipCloud yet.
+- Does **not** reserve capacity, allocate device memory, cancel running work, profile models,
+  run distributed work, or claim CUDA/PyTorch compatibility.
 
 ## Repository map
 
@@ -88,9 +124,11 @@ AvanT-framework/
 ├── include/avant/          Public headers
 │   ├── core/               Status, Result, time
 │   ├── hardware/           Host CPU and capability discovery
+│   ├── runtime/            CPU execution and measured report
 │   └── scheduler/          Feasibility planning
 ├── src/                    Implementations for the public modules
 ├── tools/avant/            `avant` command-line entry point
+├── install.sh              Release/source installer, no git required
 ├── tests/                  CTest unit and CLI tests
 ├── docs/                   Architecture, research, integration and decisions
 ├── examples/               CLI usage notes
@@ -116,8 +154,14 @@ AvanT-framework/
 
 ## Documentation
 
+- [Install](docs/install.md) — bootstrap from a release or source tarball without cloning.
+- [CLI](docs/cli.md) — commands, output, JSON errors, exit codes and completion.
 - [Foundation report](docs/foundation-report.md) — scope, feasibility, architecture summary,
   milestone and risks.
+- [CPU runtime](docs/runtime.md) — request, lifecycle, measured metrics and limits.
+- [Artificial compute fabric](docs/fabric.md) — logical pools, memory domains and capacity rules.
+- [Ecosystem audit](docs/ecosystem-audit-2026-12-05.md) — verified baseline, findings,
+  disposition and next acceptance gates.
 - [Architecture](docs/architecture.md) — modules, resource model, execution lifecycle.
 - [Terminology](docs/terminology.md) — normative definitions and accounting rules.
 - [Technology evaluation](docs/technology-evaluation.md) — C++, CUDA, Vulkan, HIP, SYCL,
@@ -136,8 +180,10 @@ AvanT and ZipCloud are separate products. AvanT must remain usable on a laptop, 
 cluster, another cloud, or through ZipCloud. ZipCloud may use AvanT as one compute
 technology; it must not become a mandatory dependency of AvanT.
 
-The proposed first integration boundary is a versioned local process/agent contract, not a
-C#/C++ in-process ABI. See [docs/integration-zipcloud.md](docs/integration-zipcloud.md).
+The first integration boundary is a versioned local process/agent contract, not a C#/C++ in-process
+ABI. ZipCloud has an opt-in `AvanTRunner`/`JobExecutor` path that invokes `avant run --json`, and a
+planning handshake that reads `avant fabric --json` and `avant plan --json`.
+See [docs/integration-zipcloud.md](docs/integration-zipcloud.md).
 
 ## License
 

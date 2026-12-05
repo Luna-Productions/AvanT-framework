@@ -1,10 +1,12 @@
 # AvanT × ZipCloud integration architecture
 
-**Status:** architectural proposal. No integration code exists. This document does not merge
-the repositories or make ZipCloud a dependency of AvanT.
+**Status:** architectural proposal plus verified fabric, planning and CPU execution contracts
+with a working ZipCloud process adapter. This document does not merge the repositories or make
+ZipCloud a dependency of AvanT.
 
-- **Inspected ZipCloud baseline:** `dbc516f` on `main` (2026-12-05).
-- **Inspected AvanT baseline:** `aa2e770` plus the 0.1.0 foundation commit.
+- **Inspected ZipCloud baseline:** 0.5.0 working tree (2026-12-05).
+- **Inspected AvanT baseline:** 0.3.0 artificial compute fabric (`avant fabric`,
+  `avant.fabric/v1`, `avant plan`, `avant run`).
 
 ## 1. Strategic relationship
 
@@ -33,7 +35,7 @@ The following was verified in the ZipCloud repository at `dbc516f`.
 | Provider health and failover | **Implemented** | `ProviderRegistry`, `ProviderReconciler` |
 | Durable allocations and jobs in SQLite | **Implemented** | `control/src/Store.cs` |
 | Job execution / scheduler / node agent | **Not implemented** | Jobs are persisted queue records; no executor |
-| Usage reporting | **Partially implemented** | Derived from running allocations and job records |
+| Usage reporting | **Partially implemented** | Allocation-interval history for 14 days; no invoicing ledger |
 | Dataset/checkpoint/object storage | **Not implemented** | No storage service in the control plane |
 | Platform monitoring | **Partially implemented** | Provider health only |
 | Network/tenant isolation | **Not implemented** | No network-layer isolation; single tenant scope |
@@ -55,12 +57,17 @@ Consequences:
 | Linux CPU and host RAM discovery | **Implemented** |
 | Capability JSON report | **Implemented** |
 | CPU/RAM feasibility plan | **Implemented, advisory only** |
+| CPU matrix-multiplication runtime | **Implemented** |
+| Logical AI fabric (`avant.fabric/v1`) | **Implemented, read-only** |
 | GPU discovery or execution | **Not implemented** |
-| Memory engine, runtime, scheduler reservations | **Not implemented** |
+| Distributed execution, reservations, cancellation, memory engine | **Not implemented** |
 | Profiler, builder, C ABI, daemon | **Not implemented** |
 
-The integration cannot execute a workload yet. The first integration that can be built
-honestly is a **planning and capability handshake**.
+The integration can read measured fabric and plan decisions and execute a bounded CPU workload
+through the CLI. ZipCloud's opt-in `AvanTRunner`/`JobExecutor` path and its
+`AvanTComputeProbe`/`ComputePlanner` planning path have been verified against a real AvanT
+binary. It cannot execute GPU workloads, cancel running work, reserve capacity or provide
+device telemetry.
 
 ## 4. Responsibility matrix
 
@@ -103,7 +110,7 @@ flowchart TD
     AG --> CAP["AvanT capability report"]
     ZIL -->|"execution request"| AG
     AG --> PLAN["AvanT planner"]
-    PLAN --> RT["AvanT runtime (future)"]
+    PLAN --> RT["AvanT CPU runtime"]
     RT --> CPU["CPU backend"]
     RT --> GPU["GPU backend (future)"]
     CPU --> HW["Physical CPU / host RAM"]
@@ -150,7 +157,7 @@ The full sketches are in [api-contracts.md](api-contracts.md). The integration u
 
 - `avant.capabilities/v1` — measured capability report.
 - `avant.plan/v1` — request and feasibility decision.
-- `avant.execution/v1alpha1` — proposed execution request, status and cancellation.
+- `avant.execution/v1` — implemented CPU execution report; richer request/cancellation proposed.
 - A future C ABI with `avant_client_*` opaque handles.
 
 Contract rules:
@@ -164,14 +171,14 @@ Contract rules:
 
 ## 8. Resource allocation and execution workflow
 
-### 8.1 Planning-only workflow (buildable now)
+### 8.1 Planning-only workflow (implemented)
 
 1. ZipCloud creates or selects an allocation and provisions a machine.
 2. ZipCloud starts the AvanT agent with a capability request.
-3. AvanT probes the local machine and returns `avant.capabilities/v1`.
+3. AvanT probes the local machine and returns `avant.fabric/v1`.
 4. ZipCloud submits workload requirements and the available inventory.
 5. AvanT returns `avant.plan/v1` with `feasible`, selected device, reasons and warnings.
-6. ZipCloud records the plan and either accepts it or asks the user to change the request.
+6. ZipCloud records the decision in `compute_plans` and returns it to the dashboard.
 7. No execution occurs; the plan is advisory.
 
 ### 8.2 Execution workflow (after AvanT runtime and ZipCloud storage exist)
@@ -261,7 +268,7 @@ No performance claim is valid without:
 
 - AvanT uses semantic versions for the binary and schema versions for contracts.
 - `avant.capabilities/v1` and `avant.plan/v1` are stable within major version 1.
-- `avant.execution/v1alpha1` is experimental and may change.
+- `avant.execution/v1` is implemented for the built-in CPU workload and is additive within v1.
 - Additive fields are allowed within a major version; receivers ignore unknown fields.
 - Removing or changing the meaning of a field requires a major version.
 - Capability negotiation reports supported schemas, backends and features.
@@ -274,10 +281,10 @@ No performance claim is valid without:
 | Phase | Deliverable | Acceptance |
 | --- | --- | --- |
 | 0 | Foundation docs and capability core | Current repository: build, tests, honest report |
-| 1 | AvanT CPU execution runtime | Runs a versioned test artifact on Linux CPU with cancellation and metrics |
-| 2 | Planning-only ZipCloud handshake | ZipCloud can request a plan and receive feasible/infeasible |
+| 1 | AvanT CPU execution runtime | **Partial:** CPU matrix workload and measured metrics; artifact and cancellation open |
+| 2 | Planning-only ZipCloud handshake | **Implemented:** fabric, plan, durable decision and Compute page |
 | 3 | First GPU backend (CUDA proposed) | Real GPU discovery and a tested kernel; no MIG capacity inflation |
-| 4 | ZipCloud execution integration | Job runs inside an allocation; status/metrics/checkpoints persist |
+| 4 | ZipCloud execution integration | **CPU path opt-in:** job runs inside a local allocation and the report persists; GPU, metrics and checkpoints open |
 | 5 | Memory engine and profiler | Pools, transfers, measured bottlenecks; no simulated claims |
 | 6 | Builder and declarative plans | Versioned config compiles to a plan |
 | 7 | Distributed execution | Only after single-node runtime and transport are proven |

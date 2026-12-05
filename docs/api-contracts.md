@@ -1,7 +1,8 @@
 # AvanT API contracts
 
-**Status:** `avant.capabilities/v1` and `avant.plan/v1` are implemented as CLI JSON output.
-`avant.execution/v1alpha1` and the C ABI are proposed and not implemented.
+**Status:** `avant.capabilities/v1`, `avant.fabric/v1`, `avant.plan/v1` and
+`avant.execution/v1` are implemented as CLI JSON output. A richer execution request envelope
+and the C ABI are proposed and not implemented.
 
 ## 1. Versioning rules
 
@@ -35,7 +36,7 @@
     {
       "id": "cpu",
       "available": true,
-      "detail": "Host CPU discovery is available. Workload execution is not implemented in this milestone."
+      "detail": "Host CPU discovery and the CPU matrix-multiplication runtime are available."
     },
     {
       "id": "gpu",
@@ -47,7 +48,7 @@
     "This report contains measured host CPU and host RAM only.",
     "Host RAM is not device VRAM and is never reported as VRAM.",
     "No simulated or virtual capacity is included.",
-    "GPU, memory engine, runtime, profiler and distributed execution are not implemented in this milestone."
+    "GPU, device memory, profiler and distributed execution are not implemented in this milestone."
   ]
 }
 ```
@@ -70,9 +71,79 @@
 
 A report with `gpu.available = true` is invalid until a real GPU backend exists.
 
-## 3. `avant.plan/v1`
+## 3. `avant.fabric/v1`
 
-### 3.1 Current CLI JSON example
+The fabric is the logical AI view over measured physical capacity. Full field rules and examples
+are in [fabric.md](fabric.md).
+
+```json
+{
+  "schema": "avant.fabric/v1",
+  "generated_at": "2026-12-05T18:00:00Z",
+  "host": { "os": "linux", "architecture": "x86_64" },
+  "cpu": {
+    "logical_cores": 4,
+    "host_memory": { "total_bytes": 16777216000, "available_bytes": 13958643712 }
+  },
+  "compute_pools": [
+    {
+      "id": "cpu-ai",
+      "kind": "ai-compute",
+      "unit": "worker-thread",
+      "backend": "cpu-matmul",
+      "source": "physical",
+      "physical_source": "cpu",
+      "total_units": 4,
+      "available_units": 4,
+      "available": true,
+      "workloads": ["cpu-matmul"],
+      "framework_adapters": ["native-cli"],
+      "detail": "Logical AI compute over measured host CPU."
+    }
+  ],
+  "memory_pools": [
+    {
+      "id": "host-ai-memory",
+      "domain": "host_ram",
+      "source": "physical",
+      "total_bytes": 16777216000,
+      "available_bytes": 13958643712,
+      "available": true,
+      "virtualized": false,
+      "detail": "Host-backed memory, not device VRAM."
+    }
+  ],
+  "framework_adapters": [
+    { "id": "native-cli", "status": "implemented", "detail": "Versioned JSON contracts." }
+  ],
+  "capabilities": {
+    "workloads": ["cpu-matmul"],
+    "distributed_execution": false,
+    "reservations": false,
+    "cancellation": false,
+    "telemetry": "process-local"
+  },
+  "allocation": {
+    "reservation_supported": false,
+    "oversubscription": false,
+    "capacity_basis": "measured_snapshot"
+  },
+  "limitations": ["Logical pools do not add physical capacity."]
+}
+```
+
+Rules:
+
+- `compute_pools[].source` is `physical`, `virtualized` or `simulated`.
+- A logical pool never increases the sum of physical capacity in its domain.
+- `accelerator-ai` and `device-ai-memory` are present with zero capacity and
+  `available: false` when no backend exists.
+- `framework_adapters[].status` is `implemented`, `proposed`, `experimental` or `blocked`.
+- Capacity is a snapshot; no reservation is implied.
+
+## 4. `avant.plan/v1`
+
+### 5.1 Current CLI JSON example
 
 ```json
 {
@@ -97,7 +168,7 @@ A report with `gpu.available = true` is invalid until a real GPU backend exists.
 A GPU request produces `feasible: false`, `selected_device: null`, and a reason that names the
 missing backend. It never substitutes host RAM for VRAM.
 
-### 3.2 Proposed reservation fields (not implemented)
+### 4.2 Proposed reservation fields (not implemented)
 
 The following fields are proposed for a future `avant.plan/v1` additive update:
 
@@ -131,94 +202,73 @@ The following fields are proposed for a future `avant.plan/v1` additive update:
 `source` must be `physical`, `virtual` or `simulated`. A simulated reservation cannot satisfy a
 physical requirement.
 
-## 4. `avant.execution/v1alpha1` (proposed)
+## 5. `avant.execution/v1` (implemented for CPU)
 
-### 4.1 Execution request
-
-```json
-{
-  "schema": "avant.execution/v1alpha1",
-  "request_id": "req-01",
-  "tenant_id": "tenant-01",
-  "workload": {
-    "id": "workload-01",
-    "kind": "inference",
-    "artifact": {
-      "uri": "zipcloud://artifacts/abc123",
-      "digest": "sha256:...",
-      "format": "opaque"
-    },
-    "entrypoint": "main",
-    "args": [],
-    "environment": {}
-  },
-  "resources": {
-    "cpu_cores": 4,
-    "ram_bytes": 8589934592,
-    "gpu_count": 1,
-    "vram_bytes": 25769803776,
-    "storage_bytes": 107374182400
-  },
-  "constraints": {
-    "backends": ["cuda"],
-    "isolation": "container",
-    "max_duration_seconds": 3600
-  },
-  "checkpoint": {
-    "uri": "zipcloud://checkpoints/abc123",
-    "interval_seconds": 300
-  },
-  "telemetry": {
-    "endpoint": "zipcloud://jobs/job-01/telemetry"
-  }
-}
-```
-
-Rules:
-
-- `artifact.uri` and `checkpoint.uri` are opaque to AvanT. AvanT must not interpret cloud
-  credentials or storage internals.
-- `artifact.digest` is verified before execution when the backend supports it.
-- `constraints.backends` is an allowlist, not a promise that every listed backend exists.
-- `isolation` is a requested minimum; the platform must enforce it.
-- Secrets are not placed in `environment` in plain text. Use a secret reference.
-
-### 4.2 Execution status
+### 5.1 Current CLI JSON example
 
 ```json
 {
-  "schema": "avant.execution/v1alpha1",
-  "request_id": "req-01",
-  "state": "running",
-  "progress": 0.42,
+  "schema": "avant.execution/v1",
+  "workload": "cpu-matmul",
+  "succeeded": true,
   "started_at": "2026-12-05T17:00:00Z",
-  "metrics": {
-    "cpu_utilization": 0.81,
-    "host_memory_bytes": 4294967296,
-    "device_memory_bytes": 0,
-    "provenance": "measured"
-  },
-  "error": null
+  "finished_at": "2026-12-05T17:00:01Z",
+  "requested_threads": 2,
+  "logical_cores": 4,
+  "matrix_size": 256,
+  "working_set_bytes": 1572864,
+  "checksum": 18374620822,
+  "wall_time_us": 84213,
+  "cpu_time_us": 160112,
+  "thread_utilization_percent": 95.06,
+  "peak_rss_bytes": 7340032,
+  "reasons": [
+    "CPU matrix multiplication completed and produced a deterministic checksum."
+  ],
+  "warnings": [
+    "Execution is checked against a host capability snapshot; no capacity reservation is created.",
+    "Working set is estimated as three uint64 matrices plus vector overhead.",
+    "Thread utilization is measured for this process only; it is not a hardware telemetry feed."
+  ]
 }
 ```
 
-States: `queued`, `validating`, `planned`, `reserving`, `starting`, `running`, `succeeded`,
-`failed`, `cancelling`, `cancelled`.
+### 5.2 Field rules
 
-`metrics.provenance` must be `measured`, `estimated` or `simulated`. A simulated metric must
-not be used for billing or performance claims.
+| Field | Required | Meaning |
+| --- | --- | --- |
+| `schema` | Yes | Must be `avant.execution/v1` |
+| `workload` | Yes | `cpu-matmul` in this release |
+| `succeeded` | Yes | True only after the computation and checksum completed |
+| `started_at` / `finished_at` | Yes | UTC RFC 3339 timestamps |
+| `requested_threads` | Yes | Worker threads requested |
+| `logical_cores` | Yes | Measured logical cores at runtime creation |
+| `matrix_size` | Yes | Square matrix dimension |
+| `working_set_bytes` | Yes | Estimated three-matrix working set |
+| `checksum` | Yes | Deterministic result checksum |
+| `wall_time_us` | Yes | Monotonic elapsed time |
+| `cpu_time_us` | Yes | Process CPU time |
+| `thread_utilization_percent` | Yes | Normalized 0..100, not device telemetry |
+| `peak_rss_bytes` | Yes | Linux peak RSS; `0` when unavailable |
+| `reasons` / `warnings` | Yes | Must state measurement and reservation boundaries |
 
-### 4.3 Cancellation
+A report must not be used to claim GPU, VRAM, device-memory or host-wide telemetry. Those
+fields do not exist in this contract.
 
-```json
-{
-  "schema": "avant.execution/v1alpha1",
-  "request_id": "req-01",
-  "reason": "user requested cancellation"
-}
-```
+### 5.3 Proposed richer request envelope
 
-## 5. Error model
+A future additive contract should carry artifacts, resources, constraints, checkpoints and a
+telemetry endpoint. The current CLI accepts only a built-in workload, matrix size, thread count
+and optional RAM bound. Do not send cloud credentials or plain-text secrets in a future
+`environment` map; use a secret reference.
+
+### 5.4 Cancellation (proposed)
+
+Cancellation is not implemented in 0.3.0. A future request/response pair must define a bounded
+cancellation guarantee and the state after cancellation. Until then, callers must treat
+execution as non-cancellable.
+
+## 6. Error model
 
 All contracts use a stable error object:
 
@@ -249,7 +299,7 @@ All contracts use a stable error object:
 | `avant.timeout` | Deadline exceeded | Maybe |
 | `avant.internal` | Unexpected implementation failure | Maybe |
 
-## 6. C ABI sketch (proposed, not implemented)
+## 7. C ABI sketch (proposed, not implemented)
 
 The C ABI is for trusted native embedding. It must not expose C++ types.
 
@@ -292,16 +342,17 @@ Rules:
 - The client owns no caller memory beyond the call.
 - The ABI is versioned independently of JSON schemas.
 
-## 7. Compatibility matrix
+## 8. Compatibility matrix
 
 | Contract | Status | Compatibility |
 | --- | --- | --- |
 | `avant.capabilities/v1` | Implemented | Additive fields allowed; major bump for breaking |
+| `avant.fabric/v1` | Implemented | Additive fields allowed; major bump for breaking |
 | `avant.plan/v1` | Implemented | Additive fields allowed; major bump for breaking |
-| `avant.execution/v1alpha1` | Proposed | May change without notice |
+| `avant.execution/v1` | Implemented (CPU) | Additive fields allowed; major bump for breaking |
 | C ABI | Proposed | `abi_version` + `struct_size` negotiation |
 
-## 8. Security rules for contracts
+## 9. Security rules for contracts
 
 - Never include provider credentials, access tokens or private keys.
 - Secret references are opaque identifiers resolved by the platform.

@@ -1,0 +1,95 @@
+# AvanT CLI
+
+The `avant` binary is the supported command-line surface for measured capability discovery,
+logical fabric inspection, planning and CPU execution.
+
+## Install
+
+Install without cloning the repository:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/g3stavo73/AvanT-framework/main/install.sh | sh
+```
+
+The installer prefers a prebuilt release and falls back to a source tarball with a
+Release CMake build. See [install.md](install.md) for version pinning, prefixes,
+release assets and checksums.
+
+Build from a checkout with CMake:
+
+```bash
+cmake --preset dev
+cmake --build --preset dev
+./build/dev/avant --help
+```
+
+Add `build/dev` to `PATH`, or install with `cmake --install build/dev --prefix /usr/local`.
+
+## Commands
+
+| Command | Purpose |
+| --- | --- |
+| `avant doctor` | Report measured host CPU, host RAM and backend availability. |
+| `avant fabric` | Report logical AI pools, memory domains, adapters and boundaries. |
+| `avant plan` | Evaluate a CPU/RAM/GPU request against a measured host snapshot. |
+| `avant run` | Execute the deterministic `cpu-matmul` workload and report measurements. |
+| `avant completion` | Print bash, zsh or fish completion. |
+| `avant help [command]` | Show command help. |
+| `avant version` | Print the framework version. |
+
+Every command accepts `--json` or `--format json`. Text output is the default.
+Text mode uses ANSI color only on a terminal. Disable it with `--no-color`,
+`NO_COLOR=1`, or `CLICOLOR=0`. JSON output never contains ANSI color.
+
+## Examples
+
+```bash
+avant doctor
+avant doctor --no-color
+avant fabric --json | jq .schema
+avant plan --cpu-cores 4 --ram-gb 16
+avant plan --cpu-cores 2 --ram-mb 512 --json
+avant plan --cpu-cores 2 --ram-mb 512 --gpu-count 1 --vram-mb 1024
+avant run --matrix-size 256 --threads 2 --json
+avant completion bash > /etc/bash_completion.d/avant
+```
+
+`plan` exits `0` for a feasible request and `2` for an infeasible request. A GPU request is
+infeasible in this milestone because no accelerator backend is compiled in. It is never silently
+mapped to CPU.
+
+## Machine-readable errors
+
+With `--json`, failures are written to stderr as `avant.error/v1`:
+
+```json
+{
+  "schema": "avant.error/v1",
+  "command": "plan",
+  "code": "usage",
+  "message": "plan requires --cpu-cores and one of --ram-gb or --ram-mb"
+}
+```
+
+Successful JSON payloads retain their existing contracts:
+
+- `avant.capabilities/v1` from `doctor`
+- `avant.fabric/v1` from `fabric`
+- `avant.plan/v1` from `plan`
+- `avant.execution/v1` from `run`
+
+## Exit codes
+
+| Code | Meaning |
+| --- | --- |
+| `0` | Success; a plan is feasible. |
+| `2` | Infeasible or resource-limited; no reservation was created. |
+| `3` | Execution failed. |
+| `64` | Invalid usage. |
+| `70` | Internal failure. |
+
+## Boundaries
+
+The CLI reports what the build measures. It does not create physical capacity, invent GPU or VRAM
+values, or claim framework compatibility that is not implemented. A feasible plan is an advisory
+decision over a snapshot; it is not a reservation or a running workload.
