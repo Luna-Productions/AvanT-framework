@@ -9,6 +9,7 @@
 #include <limits>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace avant::json {
 namespace {
@@ -84,7 +85,8 @@ class Parser {
       if (!member.ok()) {
         return member.status();
       }
-      value.object.emplace_back(std::move(key.value()), std::move(member.value()));
+      value.object.push_back(
+          Value::Member{std::move(key.value()), std::move(member.value())});
       skip_whitespace();
       if (consume('}')) {
         return value;
@@ -305,9 +307,9 @@ class Parser {
 }  // namespace
 
 const Value* Value::find(std::string_view key) const noexcept {
-  for (const auto& [name, value] : object) {
-    if (name == key) {
-      return &value;
+  for (const auto& member : object) {
+    if (member.key == key) {
+      return &member.value;
     }
   }
   return nullptr;

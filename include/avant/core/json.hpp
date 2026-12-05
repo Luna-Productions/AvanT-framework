@@ -6,7 +6,6 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
-#include <utility>
 #include <vector>
 
 #include "avant/core/result.hpp"
@@ -19,12 +18,15 @@ enum class Type { null, boolean, number, string, array, object };
 // contract tests. It is not a general-purpose DOM and has no external
 // dependency. Unknown object members are retained for additive compatibility.
 struct Value {
+  struct Member;
+
+  Value();
   Type type = Type::null;
   bool boolean = false;
   double number = 0.0;
   std::string string;
   std::vector<Value> array;
-  std::vector<std::pair<std::string, Value>> object;
+  std::vector<Member> object;
 
   [[nodiscard]] const Value* find(std::string_view key) const noexcept;
   [[nodiscard]] bool is_null() const noexcept { return type == Type::null; }
@@ -34,6 +36,13 @@ struct Value {
   [[nodiscard]] bool is_array() const noexcept { return type == Type::array; }
   [[nodiscard]] bool is_object() const noexcept { return type == Type::object; }
 };
+
+struct Value::Member {
+  std::string key;
+  Value value;
+};
+
+inline Value::Value() = default;
 
 [[nodiscard]] Result<Value> parse(std::string_view text);
 [[nodiscard]] std::string escape(std::string_view text);
