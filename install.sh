@@ -26,27 +26,9 @@ RELEASE_ONLY=0
 DRY_RUN=0
 ALLOW_UNVERIFIED="${AVANT_ALLOW_UNVERIFIED:-0}"
 
-if [ -t 1 ] && [ "${NO_COLOR:-}" = "" ]; then
-  BOLD="$(printf '\033[1m')"
-  DIM="$(printf '\033[2m')"
-  BLUE="$(printf '\033[1;36m')"
-  GREEN="$(printf '\033[32m')"
-  YELLOW="$(printf '\033[33m')"
-  RED="$(printf '\033[1;31m')"
-  RESET="$(printf '\033[0m')"
-else
-  BOLD=""
-  DIM=""
-  BLUE=""
-  GREEN=""
-  YELLOW=""
-  RED=""
-  RESET=""
-fi
-
 usage() {
   cat <<EOF
-${BOLD}AvanT installer${RESET}
+AvanT installer
 
 Usage:
   install.sh [options]
@@ -59,14 +41,14 @@ Options:
   --allow-unverified Explicitly allow a release without a usable checksum.
                      This is insecure and must be opted into.
   --dry-run          Print the selected URLs and install path only.
-  --no-color         Disable ANSI color.
+  --no-color         Accepted for compatibility; output is monochrome.
   -h, --help         Show this help.
 
 Environment:
   AVANT_PREFIX, AVANT_VERSION, AVANT_REPO
   AVANT_RELEASE_BASE_URL, AVANT_SOURCE_BASE_URL
   AVANT_TARBALL_URL, AVANT_SOURCE_URL
-  NO_COLOR, AVANT_JOBS
+  NO_COLOR (accepted; output is monochrome), AVANT_JOBS
 
 Examples:
   curl -fsSL https://raw.githubusercontent.com/$REPO/main/install.sh | sh
@@ -76,19 +58,19 @@ EOF
 }
 
 info() {
-  printf '%s %s\n' "${BLUE}==>${RESET}" "$*"
+  printf '%s %s\n' "==>" "$*"
 }
 
 ok() {
-  printf '%s %s\n' "${GREEN}ok:${RESET}" "$*"
+  printf '%s %s\n' "ok:" "$*"
 }
 
 warn() {
-  printf '%s %s\n' "${YELLOW}warning:${RESET}" "$*" >&2
+  printf '%s %s\n' "warning:" "$*" >&2
 }
 
 die() {
-  printf '%s %s\n' "${RED}error:${RESET}" "$*" >&2
+  printf '%s %s\n' "error:" "$*" >&2
   exit 1
 }
 
@@ -129,13 +111,7 @@ while [ "$#" -gt 0 ]; do
       shift
       ;;
     --no-color)
-      BOLD=""
-      DIM=""
-      BLUE=""
-      GREEN=""
-      YELLOW=""
-      RED=""
-      RESET=""
+      # The installer is monochrome; keep the flag for script compatibility.
       shift
       ;;
     -h|--help)
@@ -175,7 +151,7 @@ download() {
     info "would download $url"
     return 0
   fi
-  curl -fL --retry 3 --connect-timeout 10 --max-time 300 -o "$destination" "$url"
+  curl -fsSL --retry 3 --connect-timeout 10 --max-time 300 -o "$destination" "$url"
 }
 
 sha256_of() {
@@ -353,9 +329,9 @@ try_source() {
   build_from_source "$archive"
 }
 
-printf '%s\n' "${BOLD}AvanT installer${RESET}"
-printf '%s\n' "${DIM}repo:   $REPO${RESET}"
-printf '%s\n' "${DIM}target: $PREFIX${RESET}"
+printf '%s\n' "AvanT installer"
+printf '%s\n' "repo:   $REPO"
+printf '%s\n' "target: $PREFIX"
 
 if [ "$FROM_SOURCE" = 1 ]; then
   try_source
@@ -373,10 +349,13 @@ fi
 if [ "$DRY_RUN" = 0 ]; then
   if [ -x "$PREFIX/bin/avant" ]; then
     printf '%s\n' ""
+    if [ -t 1 ]; then
+      "$PREFIX/bin/avant" --logo || true
+    fi
     "$PREFIX/bin/avant" version || true
     case ":$PATH:" in
       *":$PREFIX/bin:"*) ;;
-      *) printf '%s\n' "${DIM}Add $PREFIX/bin to PATH to run 'avant' directly.${RESET}" ;;
+      *) printf '%s\n' "Add $PREFIX/bin to PATH to run 'avant' directly." ;;
     esac
   fi
 fi

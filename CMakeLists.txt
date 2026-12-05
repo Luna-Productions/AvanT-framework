@@ -80,9 +80,17 @@ set_target_properties(avant_fabric PROPERTIES EXPORT_NAME fabric)
 target_link_libraries(avant_fabric PUBLIC avant_hardware avant_scheduler)
 avant_set_warnings(avant_fabric)
 
+add_library(avant_cli_logo STATIC tools/avant/logo.cpp)
+target_include_directories(avant_cli_logo
+  PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/tools/avant
+)
+target_link_libraries(avant_cli_logo PUBLIC avant_core)
+avant_set_warnings(avant_cli_logo)
+
 add_executable(avant tools/avant/main.cpp)
 set_target_properties(avant PROPERTIES EXPORT_NAME cli)
-target_link_libraries(avant PRIVATE avant_scheduler avant_runtime avant_fabric)
+target_link_libraries(avant PRIVATE avant_scheduler avant_runtime avant_fabric
+  avant_cli_logo)
 avant_set_warnings(avant)
 
 if(AVANT_BUILD_TESTS)

@@ -1,5 +1,5 @@
 add_executable(avant_tests test_main.cpp)
-target_link_libraries(avant_tests PRIVATE avant_scheduler avant_runtime avant_fabric)
+target_link_libraries(avant_tests PRIVATE avant_scheduler avant_runtime avant_fabric avant_cli_logo)
 
 add_test(NAME avant_tests COMMAND avant_tests)
 add_test(NAME avant_doctor_json COMMAND avant doctor --json)
@@ -57,6 +57,49 @@ add_test(NAME avant_plan_framework_json COMMAND ${CMAKE_COMMAND}
   -DEXPECTED_REGEX=native-cli
   -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
 )
+add_test(NAME avant_root_help_piped COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=
+  -DEXPECTED_REGEX=AvanT Compute Framework
+  -DEXPECTED_ABSENT=____>
+  -DEXPECTED_NO_ANSI=1
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
+
+add_test(NAME avant_logo COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=--logo
+  -DEXPECTED_REGEX=____>
+  -DEXPECTED_NO_ANSI=1
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
+add_test(NAME avant_logo_compact COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=--logo
+  -DEXPECTED_REGEX=___>
+  -DEXPECTED_NO_ANSI=1
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
+set_tests_properties(avant_logo_compact PROPERTIES ENVIRONMENT "COLUMNS=40")
+
+add_test(NAME avant_logo_json_rejected COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=--logo,--json
+  -DEXPECTED_EXIT=64
+  -DEXPECTED_REGEX=cannot be combined
+  -DEXPECTED_ABSENT=____>
+  -DEXPECTED_NO_ANSI=1
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
+
+add_test(NAME avant_default_monochrome COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=plan,--cpu-cores,1,--ram-mb,64
+  -DEXPECTED_REGEX=Plan decision
+  -DEXPECTED_NO_ANSI=1
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
+
 add_test(NAME avant_no_color COMMAND ${CMAKE_COMMAND}
   -DCLI=$<TARGET_FILE:avant>
   -DARGS=plan,--cpu-cores,1,--ram-mb,64,--no-color

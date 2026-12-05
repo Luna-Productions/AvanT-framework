@@ -17,12 +17,18 @@
 #include <vector>
 
 #ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <io.h>
+#include <windows.h>
 #else
+#include <sys/ioctl.h>
 #include <unistd.h>
 #endif
 
 #include "avant/core/json.hpp"
+#include "logo.hpp"
 #include "avant/fabric/fabric.hpp"
 #include "avant/hardware/capabilities.hpp"
 #include "avant/runtime/execution.hpp"
@@ -45,6 +51,7 @@ struct GlobalOptions {
   bool help = false;
   bool version = false;
   bool no_color = false;
+  bool logo = false;
 };
 
 bool stdout_is_terminal() {
@@ -95,15 +102,44 @@ struct Style {
 };
 
 Style make_style(const GlobalOptions& global) {
-  bool color = !global.json && !global.no_color && stdout_is_terminal();
-  if (std::getenv("NO_COLOR") != nullptr) {
-    color = false;
+  (void)global;
+  // The CLI is intentionally monochrome. Keeping the style object makes the
+  // formatting call sites stable while guaranteeing no ANSI sequences escape.
+  return Style{false};
+}
+
+unsigned terminal_width() {
+  if (const char* columns = std::getenv("COLUMNS"); columns != nullptr) {
+    std::uint64_t value = 0;
+    const std::string_view text(columns);
+    const auto result = std::from_chars(text.data(), text.data() + text.size(),
+                                        value);
+    if (result.ec == std::errc{} && result.ptr == text.data() + text.size() &&
+        value > 0 && value <= UINT_MAX) {
+      return static_cast<unsigned>(value);
+    }
   }
-  if (const char* clicolor = std::getenv("CLICOLOR");
-      clicolor != nullptr && std::string_view(clicolor) == "0") {
-    color = false;
+#ifdef _WIN32
+  CONSOLE_SCREEN_BUFFER_INFO info{};
+  if (GetConsoleScreenBufferInfo(GetStdHandle(STD_OUTPUT_HANDLE), &info)) {
+    const auto width = static_cast<unsigned>(info.srWindow.Right -
+                                             info.srWindow.Left + 1);
+    if (width > 0) {
+      return width;
+    }
   }
-  return Style{color};
+#else
+  winsize size{};
+  if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &size) == 0 && size.ws_col > 0) {
+    return size.ws_col;
+  }
+#endif
+  return 80;
+}
+
+void print_logo() {
+  const auto logo = avant::cli::logo_for_columns(terminal_width());
+  std::cout << logo.text << "\n";
 }
 
 struct Invocation {
@@ -132,7 +168,8 @@ void print_root_help() {
       << "  --json             Emit machine-readable JSON.\n"
       << "  --format <text|json>\n"
       << "                     Select output format. Default: text.\n"
-      << "  --no-color         Disable ANSI color.\n"
+      << "  --no-color         Accepted for compatibility; output is monochrome.\n"
+      << "  --logo             Print the AvanT ASCII logo and exit.\n"
       << "  -h, --help         Show help.\n"
       << "  -V, --version      Show version.\n\n"
       << "Examples:\n"
@@ -244,6 +281,10 @@ bool parse_invocation(int argc, char** argv, Invocation& invocation,
     }
     if (arg == "--no-color") {
       invocation.global.no_color = true;
+      continue;
+    }
+    if (arg == "--logo") {
+      invocation.global.logo = true;
       continue;
     }
     if (arg == "--format") {
@@ -504,10 +545,11 @@ _avant() {
   fi
   case "${prev}" in
     --format) COMPREPLY=( $(compgen -W "text json" -- "${cur}") ); return 0 ;;
+    --logo) COMPREPLY=(); return 0 ;;
     --workload) COMPREPLY=( $(compgen -W "cpu-matmul" -- "${cur}") ); return 0 ;;
     --framework) COMPREPLY=( $(compgen -W "native-cli" -- "${cur}") ); return 0 ;;
   esac
-  COMPREPLY=( $(compgen -W "--json --format --no-color --help --version --request --timeout-ms --matrix-size --threads --ram-mb --cpu-cores --ram-gb --gpu-count --vram-gb --vram-mb --workload --framework" -- "${cur}") )
+  COMPREPLY=( $(compgen -W "--json --format --no-color --logo --help --version --request --timeout-ms --matrix-size --threads --ram-mb --cpu-cores --ram-gb --gpu-count --vram-gb --vram-mb --workload --framework" -- "${cur}") )
 }
 complete -F _avant avant
 )";
@@ -525,7 +567,7 @@ _avant() {
         completion) _values 'shell' bash zsh fish ;;
         plan) _arguments '--workload=[workload]' '--framework=[framework]' '--cpu-cores=[CPU cores]' '--ram-gb=[RAM GiB]' '--ram-mb=[RAM MiB]' '--gpu-count=[GPU count]' '--vram-gb=[VRAM GiB]' '--vram-mb=[VRAM MiB]' '--request=[request JSON]' '--json[emit JSON]' '--no-color[disable color]' ;;
         run) _arguments '--workload=[workload]' '--matrix-size=[matrix size]' '--threads=[threads]' '--ram-mb=[RAM MiB]' '--timeout-ms=[timeout]' '--json[emit JSON]' '--no-color[disable color]' ;;
-        *) _arguments '--json[emit JSON]' '--format=[text or json]' '--no-color[disable color]' ;;
+        *) _arguments '--json[emit JSON]' '--format=[text or json]' '--no-color[accepted; output is monochrome]' '--logo[print ASCII logo]' ;;
       esac
       ;;
   esac
@@ -540,7 +582,8 @@ complete -c avant -f
 complete -c avant -n '__fish_use_subcommand' -a 'doctor fabric plan run completion help version'
 complete -c avant -l json -d 'Emit JSON'
 complete -c avant -l format -r -a 'text json' -d 'Output format'
-complete -c avant -l no-color -d 'Disable color'
+complete -c avant -l no-color -d 'Accepted; output is monochrome'
+complete -c avant -l logo -d 'Print ASCII logo'
 complete -c avant -l help -s h -d 'Show help'
 complete -c avant -l version -s V -d 'Show version'
 complete -c avant -n '__fish_seen_subcommand_from plan' -l workload -r -a 'cpu-matmul' -d 'Workload'
@@ -825,12 +868,24 @@ int main(int argc, char** argv) {
     return fail("", "usage", parse_error, invocation.global, kExitUsage);
   }
 
+  if (invocation.global.logo) {
+    if (invocation.global.json) {
+      return fail("", "usage", "--logo cannot be combined with --json",
+                  invocation.global, kExitUsage);
+    }
+    print_logo();
+    return kExitOk;
+  }
+
   if (invocation.global.version) {
     std::cout << "AvanT " << avant::kVersion << "\n";
     return kExitOk;
   }
 
   if (invocation.command.empty()) {
+    if (!invocation.global.json && stdout_is_terminal()) {
+      print_logo();
+    }
     print_root_help();
     return kExitOk;
   }

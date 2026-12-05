@@ -11,6 +11,8 @@ compute resources for AI workloads.
 
 Maintained by **Neko AI**.
 
+<img src="docs/brand/avant-logo.svg" alt="AvanT logo" width="120" height="120" />
+
 </div>
 
 > **Capacity boundary:** AvanT does not create CPUs, GPUs, RAM or VRAM through software.
@@ -114,6 +116,37 @@ Plan from a versioned request document:
 
 Exit codes: `0` success/feasible, `2` infeasible or resource-limited, `3` execution failed,
 `64` usage error, `70` internal error.
+
+## Terminal identity
+
+The CLI uses a monochrome ASCII mark: a triangular A with a triangular negative
+space and a crossbar that ends in an arrow. It is printed at the interactive entry
+point and after a successful install. JSON, pipes and automated command execution
+never receive the mark.
+
+```text
+                         /\
+                       //  \\
+                      //    \\
+                     //      \\
+                    //        \\
+                   //          \\
+                  //            \\
+                 //              \\
+                //                \\
+               //                  \\
+                ______________________________________>
+                -------------------------------------->
+            //                        \\
+           //                          \\
+          //                            \\
+         //                              \\
+        //                                \\
+```
+
+Narrow terminals automatically receive a 9-line compact variant. The reference
+artwork is [docs/brand/avant-logo.svg](docs/brand/avant-logo.svg); see
+[docs/brand/README.md](docs/brand/README.md) for the monochrome policy.
 
 ## What the current code does
 

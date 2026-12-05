@@ -4,7 +4,7 @@
 | --- | --- |
 | [Install](install.md) | Release and source bootstrap without cloning |
 | [Foundation report](foundation-report.md) | Scope, feasibility, architecture summary, milestone, risks |
-| [CLI](cli.md) | Commands, color, JSON errors, exit codes and shell completion |
+| [CLI](cli.md) | Commands, monochrome logo, JSON errors, exit codes and shell completion |
 | [Architecture](architecture.md) | Modules, resource model, lifecycle, backend contract |
 | [Hardware discovery](hardware-discovery.md) | Host versus effective CPU/memory, cgroups, affinity, platform status |
 | [CPU runtime](runtime.md) | Lifecycle, cancellation, timeout, reservations and measured report |
@@ -17,6 +17,7 @@
 | [API contracts](api-contracts.md) | Current and proposed versioned JSON/C ABI contracts |
 | [Roadmap](roadmap.md) | Phased milestones and acceptance criteria |
 | [Engineering guide](engineering.md) | Build, style, testing, security and review |
+| [Brand](brand/README.md) | Monochrome mark, ASCII variants and reference artwork |
 | [Decisions](decisions/) | Architecture decision records |
 
 Status labels used throughout: **Verified and implemented**, **Partially implemented**,

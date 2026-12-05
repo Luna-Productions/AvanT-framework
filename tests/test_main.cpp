@@ -24,6 +24,7 @@
 #include "avant/scheduler/registry.hpp"
 #include "avant/scheduler/request.hpp"
 #include "avant/version.hpp"
+#include "logo.hpp"
 
 namespace {
 int failures = 0;
@@ -519,6 +520,55 @@ void test_plan() {
   }
 }
 
+void test_logo() {
+  const auto check_logo = [](const avant::cli::Logo& logo,
+                             std::string_view name) {
+    expect(!logo.text.empty(), std::string(name) + " logo is non-empty");
+    expect(logo.width > 0 && logo.height > 0,
+           std::string(name) + " logo declares dimensions");
+    std::size_t lines = 0;
+    std::size_t max_width = 0;
+    std::size_t line_width = 0;
+    for (const char ch : logo.text) {
+      if (ch == '\n') {
+        ++lines;
+        max_width = std::max(max_width, line_width);
+        line_width = 0;
+        continue;
+      }
+      expect(static_cast<unsigned char>(ch) >= 0x20 &&
+                 static_cast<unsigned char>(ch) <= 0x7e,
+             std::string(name) + " logo is printable ASCII");
+      ++line_width;
+    }
+    max_width = std::max(max_width, line_width);
+    ++lines;
+    expect(lines == logo.height, std::string(name) + " logo line count");
+    expect(max_width <= logo.width, std::string(name) + " logo line width");
+    expect(logo.text.find('\x1b') == std::string_view::npos,
+           std::string(name) + " logo contains no ANSI escapes");
+    expect(logo.text.find('/') != std::string_view::npos &&
+               logo.text.find('\\') != std::string_view::npos &&
+               logo.text.find('_') != std::string_view::npos &&
+               logo.text.find('-') != std::string_view::npos &&
+               logo.text.find('>') != std::string_view::npos,
+           std::string(name) + " logo uses the expected ASCII vocabulary");
+  };
+
+  const auto standard = avant::cli::logo(avant::cli::LogoVariant::standard);
+  const auto compact = avant::cli::logo(avant::cli::LogoVariant::compact);
+  check_logo(standard, "standard");
+  check_logo(compact, "compact");
+  expect(avant::cli::logo_for_columns(80).text == standard.text,
+         "wide terminals select the standard logo");
+  expect(avant::cli::logo_for_columns(56).text == standard.text,
+         "the standard logo is selected at its minimum width");
+  expect(avant::cli::logo_for_columns(55).text == compact.text,
+         "narrow terminals select the compact logo");
+  expect(avant::cli::logo_for_columns(30).text == compact.text,
+         "compact logo covers narrow terminals");
+}
+
 void test_requests() {
   const std::string document = R"({
     "schema": "avant.request/v1",
@@ -580,6 +630,7 @@ int main() {
   test_runtime();
   test_plan();
   test_requests();
+  test_logo();
 
   if (failures != 0) {
     std::cerr << failures << " test(s) failed\n";

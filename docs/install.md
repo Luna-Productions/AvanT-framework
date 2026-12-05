@@ -2,7 +2,9 @@
 
 AvanT can be installed without cloning the repository. The installer downloads a
 prebuilt release archive when one is available. If no archive exists for the host,
-it downloads the source tarball and builds a Release install with CMake.
+it downloads the source tarball and builds a Release install with CMake. After a successful
+interactive install it prints the monochrome AvanT ASCII mark. The installer never emits ANSI
+color, including in errors and warnings.
 
 ## Quick install
 
@@ -48,7 +50,7 @@ and a working `tar`.
 --release-only     Fail if a prebuilt release archive is unavailable.
 --allow-unverified Explicitly allow a release without a usable checksum.
 --dry-run          Print the selected URLs and install path only.
---no-color         Disable ANSI color.
+--no-color         Accepted for compatibility; output is monochrome.
 ```
 
 Environment overrides:
@@ -64,7 +66,7 @@ Environment overrides:
 | `AVANT_SOURCE_URL` | Direct source archive URL |
 | `AVANT_JOBS` | Parallel build jobs for a source install |
 | `AVANT_ALLOW_UNVERIFIED` | Set to `1` to opt into an unverified release |
-| `NO_COLOR` | Disable ANSI color |
+| `NO_COLOR` | Accepted for compatibility; output is monochrome |
 
 ## What gets installed
 
@@ -87,10 +89,11 @@ target_link_libraries(my_app PRIVATE AvanT::runtime AvanT::fabric)
 ## Verify the install
 
 ```bash
+avant --logo
 avant version
-avant doctor --no-color
-avant fabric --no-color
-avant plan --cpu-cores 2 --ram-mb 256 --no-color
+avant doctor
+avant fabric
+avant plan --cpu-cores 2 --ram-mb 256
 ```
 
 A GPU request is intentionally infeasible in this milestone:

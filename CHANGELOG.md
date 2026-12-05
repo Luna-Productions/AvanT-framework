@@ -7,6 +7,9 @@ project uses semantic versioning.
 
 ### Added
 
+- Monochrome ASCII AvanT mark with standard and compact renderings, shown at the
+  interactive CLI entry point, after a successful install, and via `avant --logo`.
+- Brand reference artwork in `docs/brand/`.
 - Effective hardware discovery: host capacity is separate from affinity, cgroup v1/v2 CPU
   quotas and cgroup memory limits. Fractional quotas are represented as `double`.
 - Native macOS and Windows discovery branches. They are implemented but have not been verified
@@ -30,6 +33,8 @@ project uses semantic versioning.
 - `docs/hardware-discovery.md` and `docs/memory-engine.md`.
 
 ### Changed
+
+- CLI and installer output are monochrome; `--no-color` and `NO_COLOR` remain accepted for compatibility.
 
 - Planner decisions use effective CPU and memory capacity rather than host capacity alone.
 - `avant.plan/v1` includes a `capacity` object; `avant.execution/v1` includes `state`,

@@ -33,19 +33,28 @@ Add `build/dev` to `PATH`, or install with `cmake --install build/dev --prefix /
 | `avant fabric` | Report logical AI pools, memory domains, adapters and boundaries. |
 | `avant plan` | Evaluate a workload, framework and CPU/RAM/GPU request, or a `avant.request/v1` document. |
 | `avant run` | Execute the deterministic `cpu-matmul` workload with optional timeout and report measurements. |
+| `avant --logo` | Print the monochrome ASCII AvanT mark and exit. |
 | `avant completion` | Print bash, zsh or fish completion. |
 | `avant help [command]` | Show command help. |
 | `avant version` | Print the framework version. |
 
 Every command accepts `--json` or `--format json`. Text output is the default.
-Text mode uses ANSI color only on a terminal. Disable it with `--no-color`,
-`NO_COLOR=1`, or `CLICOLOR=0`. JSON output never contains ANSI color.
+All CLI output is monochrome: headings, status values, tables and errors use no
+ANSI color. `--no-color` and `NO_COLOR` remain accepted for compatibility. JSON
+output never contains ANSI color.
+
+The interactive entry point (`avant` with no command) prints the AvanT ASCII mark
+when stdout is a terminal. The mark is also available explicitly with `avant
+--logo`; it is never printed for subcommands, JSON output, pipes or automated
+execution. The standard mark is 17 lines and the compact mark is 9 lines for
+narrow terminals.
 
 ## Examples
 
 ```bash
+avant
+avant --logo
 avant doctor
-avant doctor --no-color
 avant fabric --json | jq .schema
 avant plan --cpu-cores 4 --ram-gb 16
 avant plan --cpu-cores 2 --ram-mb 512 --workload cpu-matmul --framework native-cli
