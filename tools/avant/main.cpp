@@ -29,6 +29,7 @@
 
 #include "avant/core/json.hpp"
 #include "logo.hpp"
+#include "avant/device/device.hpp"
 #include "avant/fabric/fabric.hpp"
 #include "avant/hardware/capabilities.hpp"
 #include "avant/runtime/execution.hpp"
@@ -145,6 +146,7 @@ void print_root_help() {
       << "Commands:\n"
       << "  doctor       Report measured host CPU and host memory capabilities.\n"
       << "  fabric       Report or create logical AI pools backed by measured capacity.\n"
+      << "  hardware     Inspect artificial devices, memory domains and hardware profiles.\n"
       << "  plan         Evaluate a resource request against the measured host.\n"
       << "  run          Execute a real CPU workload and report measured results.\n"
       << "  completion   Print shell completion for bash, zsh or fish.\n"
@@ -162,6 +164,9 @@ void print_root_help() {
       << "  avant doctor\n"
       << "  avant fabric --json\n"
       << "  avant fabric create --spec hardware.json --json\n"
+      << "  avant hardware --json\n"
+      << "  avant hardware profiles --json\n"
+      << "  avant hardware build --profile inference --json\n"
       << "  avant plan --cpu-cores 4 --ram-gb 16\n"
       << "  avant plan --cpu-cores 2 --ram-mb 512 --workload cpu-matmul\n"
       << "  avant plan --cpu-cores 2 --ram-mb 512 --gpu-count 1 --vram-mb 1024\n"
@@ -196,17 +201,40 @@ bool print_command_help(std::string_view command) {
               << "unavailable; they never satisfy physical requests.\n";
     return true;
   }
+  if (command == "hardware") {
+    std::cout
+        << "Usage: avant hardware [--json]\n"
+        << "       avant hardware --spec FILE|- [--json]\n"
+        << "       avant hardware profiles [--json]\n"
+        << "       avant hardware build --profile ID [--json]\n"
+        << "       avant hardware build --profile-file FILE|- [--json]\n"
+        << "              [--cpu-cores N] [--ram-gb N | --ram-mb N]\n"
+        << "              [--gpu-count N] [--vram-gb N | --vram-mb N]\n"
+        << "              [--operation ID] [--dtype NAME]\n\n"
+        << "A custom profile document uses avant.profile/v1 and contains one\n"
+        << "\"profile\" object with id, category and requirements.\n\n"
+        << "Inspect artificial devices backed by measured physical capacity, or\n"
+        << "validate a declarative hardware profile. --spec applies an\n"
+        << "avant.hardware/v1 definition and shows its logical/simulated devices.\n"
+        << "The GPU device is present\n"
+        << "with zero capacity and executable=false until a real backend exists.\n"
+        << "A build is a configuration, not a reservation or an execution.\n\n"
+        << "Profiles: general, inference, training, fine-tuning. Training and\n"
+        << "fine-tuning are rejected until a real accelerator backend exists.\n";
+    return true;
+  }
   if (command == "plan") {
     std::cout
         << "Usage: avant plan --cpu-cores N (--ram-gb N | --ram-mb N)\n"
-        << "                    [--workload ID] [--framework ID]\n"
+        << "                    [--workload ID] [--operation ID] [--framework ID]\n"
         << "                    [--gpu-count N] [(--vram-gb N | --vram-mb N)] [--json]\n"
         << "       avant plan --request FILE|- [--json]\n"
         << "       avant plan --request=FILE [--json]\n\n"
         << "Evaluate a workload and resource request against a measured host\n"
         << "snapshot. A plan is advisory: it creates no reservation. Supported\n"
-        << "workloads and frameworks are cpu-matmul and native-cli. GPU requests\n"
-        << "are infeasible until a real accelerator backend exists.\n\n"
+        << "workloads and frameworks are cpu-matmul and native-cli. Only the\n"
+        << "matmul operation is executable; other operations are proposed. GPU\n"
+        << "requests are infeasible until a real accelerator backend exists.\n\n"
         << "Exit code 0 means feasible, 2 means infeasible.\n";
     return true;
   }
@@ -362,6 +390,16 @@ bool read_text_input(std::string_view path, std::string& contents,
   return true;
 }
 
+std::string format_units(double units) {
+  std::ostringstream out;
+  if (units == static_cast<double>(static_cast<std::int64_t>(units))) {
+    out << static_cast<std::int64_t>(units);
+  } else {
+    out << std::fixed << std::setprecision(2) << units;
+  }
+  return out.str();
+}
+
 std::string human_bytes(std::uint64_t bytes) {
   constexpr double kGiB = 1024.0 * 1024.0 * 1024.0;
   constexpr double kMiB = 1024.0 * 1024.0;
@@ -504,6 +542,139 @@ void print_fabric(const avant::FabricReport& report, const Style& style) {
   }
 }
 
+void print_hardware(const avant::DeviceReport& report, const Style& style) {
+  std::cout << style.title("AvanT " + std::string(avant::kVersion) +
+                           " artificial hardware")
+            << "\n";
+  print_kv({{"Host", report.os + "/" + report.architecture},
+            {"Devices", std::to_string(report.devices.size())},
+            {"Operations", std::to_string(report.operations.size())}},
+           style);
+  std::cout << "\n" << style.bold("Devices") << "\n";
+  std::vector<std::vector<std::string>> device_rows;
+  for (const auto& device : report.devices) {
+    device_rows.push_back(
+        {device.id, device.type, device.provenance,
+         avant::device_state_name(device.state),
+         device.executable ? "yes" : "no",
+         device.backend.empty() ? "-" : device.backend,
+         format_units(device.logical_units) + " " + device.unit,
+         device.available_memory_bytes == 0
+             ? "-"
+             : human_bytes(device.available_memory_bytes),
+         std::to_string(device.operations.size())});
+  }
+  print_table({"DEVICE", "TYPE", "PROVENANCE", "STATE", "EXEC", "BACKEND",
+               "LOGICAL", "MEMORY", "OPS"},
+              device_rows, style);
+  std::cout << "\n" << style.bold("Memory domains") << "\n";
+  std::vector<std::vector<std::string>> memory_rows;
+  for (const auto& memory : report.memory_domains) {
+    memory_rows.push_back(
+        {memory.domain, memory.available ? "available" : "unavailable",
+         memory.local ? "local" : "remote",
+         memory.total_bytes == 0 ? "-" : human_bytes(memory.total_bytes),
+         memory.allocator.empty() ? "-" : memory.allocator,
+         memory.device_id.empty() ? "-" : memory.device_id});
+  }
+  print_table({"DOMAIN", "STATUS", "LOCALITY", "TOTAL", "ALLOCATOR", "DEVICE"},
+              memory_rows, style);
+  std::cout << "\n" << style.bold("Backends") << "\n";
+  std::vector<std::vector<std::string>> backend_rows;
+  for (const auto& backend : report.backends) {
+    std::string operations;
+    for (const auto& operation : backend.operations) {
+      if (!operations.empty()) {
+        operations += ",";
+      }
+      operations += operation;
+    }
+    backend_rows.push_back({backend.id, backend.status,
+                            operations.empty() ? "-" : operations,
+                            backend.detail});
+  }
+  print_table({"BACKEND", "STATUS", "OPS", "DETAIL"}, backend_rows, style);
+  std::cout << "\n" << style.bold("Operations") << "\n";
+  std::vector<std::vector<std::string>> operation_rows;
+  for (const auto& operation : report.operations) {
+    std::string dtypes;
+    for (const auto& dtype : operation.dtypes) {
+      if (!dtypes.empty()) {
+        dtypes += ",";
+      }
+      dtypes += dtype;
+    }
+    operation_rows.push_back(
+        {operation.id, operation.category, operation.status,
+         dtypes.empty() ? "-" : dtypes,
+         operation.backend.empty() ? "-" : operation.backend});
+  }
+  print_table({"OPERATION", "CATEGORY", "STATUS", "DTYPES", "BACKEND"},
+              operation_rows, style);
+  std::cout << "\n" << style.bold("Limitations") << "\n";
+  for (const auto& limitation : report.limitations) {
+    std::cout << "  " << style.dim("-") << " " << limitation << "\n";
+  }
+}
+
+void print_profiles(const avant::HardwareProfileReport& report,
+                    const Style& style) {
+  std::cout << style.title("AvanT hardware profiles") << "\n";
+  std::vector<std::vector<std::string>> rows;
+  for (const auto& profile : report.profiles) {
+    const auto& requirements = profile.requirements;
+    std::string operations;
+    for (const auto& operation : requirements.operations) {
+      if (!operations.empty()) {
+        operations += ",";
+      }
+      operations += operation;
+    }
+    rows.push_back({profile.id, profile.category,
+                    std::to_string(requirements.cpu_cores),
+                    requirements.ram_bytes == 0
+                        ? "-"
+                        : human_bytes(requirements.ram_bytes),
+                    std::to_string(requirements.gpu_count),
+                    requirements.vram_bytes == 0
+                        ? "-"
+                        : human_bytes(requirements.vram_bytes),
+                    operations,
+                    requirements.accelerator_required ? "required"
+                                                      : "not required"});
+  }
+  print_table({"PROFILE", "CATEGORY", "CPU", "RAM", "GPU", "VRAM", "OPS",
+               "ACCELERATOR"},
+              rows, style);
+  std::cout << "\n" << style.bold("Limitations") << "\n";
+  for (const auto& limitation : report.limitations) {
+    std::cout << "  " << style.dim("-") << " " << limitation << "\n";
+  }
+}
+
+void print_build(const avant::HardwareBuildResult& result, const Style& style) {
+  std::cout << style.title("Artificial hardware build") << "\n";
+  std::vector<std::pair<std::string, std::string>> fields = {
+      {"Result", style.status(result.feasible ? "feasible" : "infeasible")},
+      {"Profile", result.profile_id},
+      {"Category", result.profile_category},
+      {"Selected", result.selected_device.empty() ? "-" : result.selected_device},
+      {"Backend",
+       result.selected_backend.empty() ? "-" : result.selected_backend},
+  };
+  print_kv(fields, style);
+  std::cout << "\n" << style.bold("Reasons") << "\n";
+  for (const auto& reason : result.reasons) {
+    std::cout << "  " << style.dim("-") << " " << reason << "\n";
+  }
+  if (!result.warnings.empty()) {
+    std::cout << "\n" << style.bold("Warnings") << "\n";
+    for (const auto& warning : result.warnings) {
+      std::cout << "  " << style.dim("-") << " " << warning << "\n";
+    }
+  }
+}
+
 void print_execution(const avant::ExecutionReport& report,
                      const Style& style) {
   std::ostringstream utilization;
@@ -513,6 +684,8 @@ void print_execution(const avant::ExecutionReport& report,
   std::vector<std::pair<std::string, std::string>> fields = {
       {"Result", style.status(report.succeeded ? "succeeded" : "failed")},
       {"Workload", std::string(report.workload)},
+      {"Device", report.device_id.empty() ? "-" : report.device_id},
+      {"Backend", report.backend.empty() ? "-" : report.backend},
       {"Matrix", std::to_string(report.matrix_size) + " x " +
                      std::to_string(report.matrix_size)},
       {"Threads", std::to_string(report.requested_threads) + " of " +
@@ -552,6 +725,7 @@ void print_plan(const avant::ResourceRequest& request,
   std::vector<std::pair<std::string, std::string>> fields = {
       {"Result", style.status(decision.feasible ? "feasible" : "infeasible")},
       {"Workload", request.workload},
+      {"Operation", request.operation},
       {"Framework", request.framework},
       {"Request", request_text.str()},
   };
@@ -583,17 +757,21 @@ _avant() {
   cur="${COMP_WORDS[COMP_CWORD]}"
   prev="${COMP_WORDS[COMP_CWORD-1]}"
   if [[ ${COMP_CWORD} -eq 1 ]]; then
-    COMPREPLY=( $(compgen -W "doctor fabric plan run completion help version" -- "${cur}") )
+    COMPREPLY=( $(compgen -W "doctor fabric hardware plan run completion help version" -- "${cur}") )
     return 0
   fi
   case "${prev}" in
     --format) COMPREPLY=( $(compgen -W "text json" -- "${cur}") ); return 0 ;;
     --logo) COMPREPLY=(); return 0 ;;
     --workload) COMPREPLY=( $(compgen -W "cpu-matmul" -- "${cur}") ); return 0 ;;
+    --operation) COMPREPLY=( $(compgen -W "matmul elementwise reduction attention" -- "${cur}") ); return 0 ;;
+    --profile) COMPREPLY=( $(compgen -W "general inference training fine-tuning" -- "${cur}") ); return 0 ;;
+    --profile-file) COMPREPLY=( $(compgen -f -- "${cur}") ); return 0 ;;
+    --dtype) COMPREPLY=( $(compgen -W "uint64 float32 float16 bfloat16" -- "${cur}") ); return 0 ;;
     --framework) COMPREPLY=( $(compgen -W "native-cli" -- "${cur}") ); return 0 ;;
     --spec) COMPREPLY=( $(compgen -f -- "${cur}") ); return 0 ;;
   esac
-  COMPREPLY=( $(compgen -W "--json --format --no-color --logo --help --version --request --timeout-ms --matrix-size --threads --ram-mb --cpu-cores --ram-gb --gpu-count --vram-gb --vram-mb --workload --framework" -- "${cur}") )
+  COMPREPLY=( $(compgen -W "--json --format --no-color --logo --help --version --request --timeout-ms --matrix-size --threads --ram-mb --cpu-cores --ram-gb --gpu-count --vram-gb --vram-mb --workload --operation --profile --profile-file --dtype --framework" -- "${cur}") )
 }
 complete -F _avant avant
 )";
@@ -603,14 +781,15 @@ complete -F _avant avant
     std::cout << R"(#compdef avant
 _avant() {
   _arguments -C \
-    '1:command:(doctor fabric plan run completion help version)' \
+    '1:command:(doctor fabric hardware plan run completion help version)' \
     '*::arg:->args'
   case $state in
     args)
       case $words[2] in
         completion) _values 'shell' bash zsh fish ;;
-        plan) _arguments '--workload=[workload]' '--framework=[framework]' '--cpu-cores=[CPU cores]' '--ram-gb=[RAM GiB]' '--ram-mb=[RAM MiB]' '--gpu-count=[GPU count]' '--vram-gb=[VRAM GiB]' '--vram-mb=[VRAM MiB]' '--request=[request JSON]' '--json[emit JSON]' '--no-color[accepted; output is monochrome]' ;;
+        plan) _arguments '--workload=[workload]' '--operation=[operation]' '--framework=[framework]' '--cpu-cores=[CPU cores]' '--ram-gb=[RAM GiB]' '--ram-mb=[RAM MiB]' '--gpu-count=[GPU count]' '--vram-gb=[VRAM GiB]' '--vram-mb=[VRAM MiB]' '--request=[request JSON]' '--json[emit JSON]' '--no-color[accepted; output is monochrome]' ;;
         fabric) _arguments 'create[create artificial hardware]' '--spec=[hardware definition]' '--json[emit JSON]' '--no-color[accepted; output is monochrome]' ;;
+        hardware) _arguments 'profiles[list hardware profiles]' 'build[validate a hardware profile]' '--spec=[hardware definition]' '--profile=[profile]' '--profile-file=[profile JSON]' '--cpu-cores=[CPU cores]' '--ram-gb=[RAM GiB]' '--ram-mb=[RAM MiB]' '--gpu-count=[GPU count]' '--vram-gb=[VRAM GiB]' '--vram-mb=[VRAM MiB]' '--operation=[operation]' '--dtype=[dtype]' '--json[emit JSON]' '--no-color[accepted; output is monochrome]' ;;
         run) _arguments '--workload=[workload]' '--matrix-size=[matrix size]' '--threads=[threads]' '--ram-mb=[RAM MiB]' '--timeout-ms=[timeout]' '--json[emit JSON]' '--no-color[accepted; output is monochrome]' ;;
         *) _arguments '--json[emit JSON]' '--format=[text or json]' '--no-color[accepted; output is monochrome]' '--logo[print ASCII logo]' ;;
       esac
@@ -624,7 +803,7 @@ _avant "$@"
   if (shell == "fish") {
     std::cout << R"(# fish completion for avant
 complete -c avant -f
-complete -c avant -n '__fish_use_subcommand' -a 'doctor fabric plan run completion help version'
+complete -c avant -n '__fish_use_subcommand' -a 'doctor fabric hardware plan run completion help version'
 complete -c avant -l json -d 'Emit JSON'
 complete -c avant -l format -r -a 'text json' -d 'Output format'
 complete -c avant -l no-color -d 'Accepted; output is monochrome'
@@ -641,6 +820,12 @@ complete -c avant -n '__fish_seen_subcommand_from plan' -l vram-gb -r -d 'VRAM G
 complete -c avant -n '__fish_seen_subcommand_from plan' -l vram-mb -r -d 'VRAM MiB'
 complete -c avant -n '__fish_seen_subcommand_from plan' -l request -r -d 'Request JSON'
 complete -c avant -n '__fish_seen_subcommand_from fabric' -l spec -r -d 'Hardware definition'
+complete -c avant -n '__fish_seen_subcommand_from hardware' -a 'profiles build' -d 'Hardware subcommand'
+complete -c avant -n '__fish_seen_subcommand_from hardware' -l spec -r -d 'Hardware definition'
+complete -c avant -n '__fish_seen_subcommand_from hardware' -l profile -r -a 'general inference training fine-tuning' -d 'Hardware profile'
+complete -c avant -n '__fish_seen_subcommand_from hardware' -l profile-file -r -d 'Profile JSON'
+complete -c avant -n '__fish_seen_subcommand_from hardware' -l operation -r -d 'AI operation'
+complete -c avant -n '__fish_seen_subcommand_from hardware' -l dtype -r -d 'Data type'
 complete -c avant -n '__fish_seen_subcommand_from run' -l workload -r -a 'cpu-matmul' -d 'Workload'
 complete -c avant -n '__fish_seen_subcommand_from run' -l timeout-ms -r -d 'Timeout milliseconds'
 )";
@@ -755,6 +940,295 @@ int command_fabric(const Invocation& invocation) {
                 invocation.global, kExitUsage);
   }
   return emit(avant::create_fabric(definition.value()));
+}
+
+int command_hardware(const Invocation& invocation) {
+  const auto emit_devices = [&invocation](
+                                const avant::Result<avant::DeviceReport>&
+                                    report) {
+    if (!report.ok()) {
+      return fail("hardware", "internal",
+                  "hardware discovery failed: " +
+                      report.status().to_string(),
+                  invocation.global, kExitInternal);
+    }
+    if (invocation.global.json) {
+      std::cout << avant::to_json(report.value()) << "\n";
+    } else {
+      print_hardware(report.value(), make_style(invocation.global));
+    }
+    return kExitOk;
+  };
+
+  if (invocation.args.empty()) {
+    return emit_devices(avant::discover_devices());
+  }
+
+  if (invocation.args.front() == "--spec" ||
+      invocation.args.front().starts_with("--spec=")) {
+    if (invocation.args.size() > 2) {
+      return fail("hardware", "usage",
+                  "hardware --spec accepts exactly one definition",
+                  invocation.global, kExitUsage);
+    }
+    std::string spec_path;
+    if (invocation.args.front() == "--spec") {
+      if (invocation.args.size() != 2) {
+        return fail("hardware", "usage", "missing value for --spec",
+                    invocation.global, kExitUsage);
+      }
+      spec_path = std::string(invocation.args[1]);
+    } else {
+      spec_path = std::string(invocation.args.front().substr(7));
+    }
+    if (spec_path.empty()) {
+      return fail("hardware", "usage", "--spec requires a file path",
+                  invocation.global, kExitUsage);
+    }
+    std::string contents;
+    std::string read_error;
+    if (!read_text_input(spec_path, contents, read_error)) {
+      return fail("hardware", "usage",
+                  "cannot read hardware definition: " + read_error,
+                  invocation.global, kExitUsage);
+    }
+    auto definition = avant::parse_hardware_definition(contents);
+    if (!definition.ok()) {
+      return fail("hardware", "usage",
+                  "invalid hardware definition: " +
+                      definition.status().to_string(),
+                  invocation.global, kExitUsage);
+    }
+    auto fabric = avant::create_fabric(definition.value());
+    if (!fabric.ok()) {
+      if (fabric.status().code() == avant::StatusCode::resource_exhausted) {
+        return fail("hardware", "infeasible",
+                    "hardware definition exceeds measured capacity: " +
+                        fabric.status().to_string(),
+                    invocation.global, kExitInfeasible);
+      }
+      return fail("hardware", "internal",
+                  "fabric creation failed: " + fabric.status().to_string(),
+                  invocation.global, kExitInternal);
+    }
+    return emit_devices(avant::discover_devices(fabric.value()));
+  }
+
+  const std::string_view subcommand = invocation.args.front();
+  if (subcommand == "profiles") {
+    if (invocation.args.size() != 1) {
+      return fail("hardware", "usage",
+                  "hardware profiles does not accept extra arguments",
+                  invocation.global, kExitUsage);
+    }
+    avant::HardwareProfileReport report;
+    report.schema = std::string(avant::kProfileSchema);
+    report.profiles = avant::hardware_profiles();
+    report.limitations = {
+        "Profiles describe desired configurations, not physical capacity.",
+        "Training and fine-tuning require an accelerator backend and are "
+        "currently rejected.",
+        "Inference is configured on the CPU reference backend only; no GPU "
+        "acceleration is claimed.",
+    };
+    if (invocation.global.json) {
+      std::cout << avant::to_json(report) << "\n";
+    } else {
+      print_profiles(report, make_style(invocation.global));
+    }
+    return kExitOk;
+  }
+
+  if (subcommand != "build") {
+    return fail("hardware", "usage",
+                "unknown hardware subcommand: " + std::string(subcommand),
+                invocation.global, kExitUsage);
+  }
+
+  avant::HardwareBuildRequest request;
+  bool have_profile = false;
+  bool have_profile_file = false;
+  std::string profile_file;
+  bool have_cores = false;
+  bool have_ram = false;
+  bool have_gpu = false;
+  bool have_vram = false;
+  for (std::size_t index = 1; index < invocation.args.size(); ++index) {
+    const auto arg = invocation.args[index];
+    if (!arg.starts_with("--")) {
+      return fail("hardware", "usage",
+                  "unexpected hardware argument: " + std::string(arg),
+                  invocation.global, kExitUsage);
+    }
+    if (arg != "--profile" && arg != "--profile-file" &&
+        arg != "--cpu-cores" && arg != "--ram-gb" &&
+        arg != "--ram-mb" && arg != "--gpu-count" && arg != "--vram-gb" &&
+        arg != "--vram-mb" && arg != "--operation" && arg != "--dtype") {
+      return fail("hardware", "usage", "unknown option: " + std::string(arg),
+                  invocation.global, kExitUsage);
+    }
+    if (index + 1 >= invocation.args.size()) {
+      return fail("hardware", "usage", "missing value for " + std::string(arg),
+                  invocation.global, kExitUsage);
+    }
+    const auto value_text = invocation.args[++index];
+    if (arg == "--profile") {
+      if (have_profile) {
+        return fail("hardware", "usage",
+                    "--profile may only be specified once", invocation.global,
+                    kExitUsage);
+      }
+      if (value_text.empty()) {
+        return fail("hardware", "usage",
+                    "--profile requires a non-empty value", invocation.global,
+                    kExitUsage);
+      }
+      request.profile_id = std::string(value_text);
+      have_profile = true;
+      continue;
+    }
+    if (arg == "--profile-file") {
+      if (have_profile_file) {
+        return fail("hardware", "usage",
+                    "--profile-file may only be specified once",
+                    invocation.global, kExitUsage);
+      }
+      if (value_text.empty()) {
+        return fail("hardware", "usage",
+                    "--profile-file requires a file path", invocation.global,
+                    kExitUsage);
+      }
+      profile_file = std::string(value_text);
+      have_profile_file = true;
+      continue;
+    }
+    if (arg == "--operation") {
+      if (value_text.empty()) {
+        return fail("hardware", "usage",
+                    "--operation requires a non-empty value", invocation.global,
+                    kExitUsage);
+      }
+      request.operations.emplace_back(value_text);
+      continue;
+    }
+    if (arg == "--dtype") {
+      if (value_text.empty()) {
+        return fail("hardware", "usage",
+                    "--dtype requires a non-empty value", invocation.global,
+                    kExitUsage);
+      }
+      request.dtypes.emplace_back(value_text);
+      continue;
+    }
+    std::uint64_t value = 0;
+    if (!parse_uint(value_text, value)) {
+      return fail("hardware", "usage",
+                  "invalid value for " + std::string(arg) + ": " +
+                      std::string(value_text),
+                  invocation.global, kExitUsage);
+    }
+    if (arg == "--cpu-cores") {
+      if (have_cores) {
+        return fail("hardware", "usage",
+                    "--cpu-cores may only be specified once", invocation.global,
+                    kExitUsage);
+      }
+      if (value == 0 || value > UINT_MAX) {
+        return fail("hardware", "usage",
+                    "--cpu-cores must be between 1 and " +
+                        std::to_string(UINT_MAX),
+                    invocation.global, kExitUsage);
+      }
+      request.cpu_cores = static_cast<unsigned>(value);
+      have_cores = true;
+    } else if (arg == "--ram-gb" || arg == "--ram-mb") {
+      if (have_ram) {
+        return fail("hardware", "usage",
+                    "only one of --ram-gb or --ram-mb may be specified",
+                    invocation.global, kExitUsage);
+      }
+      const std::uint64_t unit =
+          arg == "--ram-gb" ? 1024ULL * 1024ULL * 1024ULL : 1024ULL * 1024ULL;
+      if (value == 0) {
+        return fail("hardware", "usage",
+                    std::string(arg) + " must be greater than zero",
+                    invocation.global, kExitUsage);
+      }
+      if (value > UINT64_MAX / unit) {
+        return fail("hardware", "usage", std::string(arg) + " is too large",
+                    invocation.global, kExitUsage);
+      }
+      request.ram_bytes = value * unit;
+      have_ram = true;
+    } else if (arg == "--gpu-count") {
+      if (have_gpu) {
+        return fail("hardware", "usage",
+                    "--gpu-count may only be specified once", invocation.global,
+                    kExitUsage);
+      }
+      if (value > UINT_MAX) {
+        return fail("hardware", "usage", "--gpu-count is too large",
+                    invocation.global, kExitUsage);
+      }
+      request.gpu_count = static_cast<unsigned>(value);
+      have_gpu = true;
+    } else if (arg == "--vram-gb" || arg == "--vram-mb") {
+      if (have_vram) {
+        return fail("hardware", "usage",
+                    "only one of --vram-gb or --vram-mb may be specified",
+                    invocation.global, kExitUsage);
+      }
+      const std::uint64_t unit =
+          arg == "--vram-gb" ? 1024ULL * 1024ULL * 1024ULL : 1024ULL * 1024ULL;
+      if (value > UINT64_MAX / unit) {
+        return fail("hardware", "usage", std::string(arg) + " is too large",
+                    invocation.global, kExitUsage);
+      }
+      request.vram_bytes = value * unit;
+      have_vram = true;
+    }
+  }
+
+  if (have_profile && have_profile_file) {
+    return fail("hardware", "usage",
+                "--profile and --profile-file cannot be combined",
+                invocation.global, kExitUsage);
+  }
+  if (have_profile_file) {
+    std::string contents;
+    std::string read_error;
+    if (!read_text_input(profile_file, contents, read_error)) {
+      return fail("hardware", "usage",
+                  "cannot read profile document: " + read_error,
+                  invocation.global, kExitUsage);
+    }
+    auto profile = avant::parse_hardware_profile(contents);
+    if (!profile.ok()) {
+      return fail("hardware", "usage",
+                  "invalid profile document: " +
+                      profile.status().to_string(),
+                  invocation.global, kExitUsage);
+    }
+    request.profile = std::move(profile.value());
+  }
+
+  auto built = avant::build_hardware(request);
+  if (!built.ok()) {
+    if (built.status().code() == avant::StatusCode::invalid_argument) {
+      return fail("hardware", "usage",
+                  "invalid hardware build: " + built.status().to_string(),
+                  invocation.global, kExitUsage);
+    }
+    return fail("hardware", "internal",
+                "hardware build failed: " + built.status().to_string(),
+                invocation.global, kExitInternal);
+  }
+  if (invocation.global.json) {
+    std::cout << avant::to_json(built.value()) << "\n";
+  } else {
+    print_build(built.value(), make_style(invocation.global));
+  }
+  return built.value().feasible ? kExitOk : kExitInfeasible;
 }
 
 int command_run(const Invocation& invocation) {
@@ -895,6 +1369,7 @@ int command_plan(const Invocation& invocation) {
   bool have_request = false;
   bool have_explicit_options = false;
   bool have_workload = false;
+  bool have_operation = false;
   bool have_framework = false;
   bool have_gpu_count = false;
   bool have_vram = false;
@@ -942,7 +1417,7 @@ int command_plan(const Invocation& invocation) {
       continue;
     }
 
-    if (arg == "--workload" || arg == "--framework") {
+    if (arg == "--workload" || arg == "--operation" || arg == "--framework") {
       if (index + 1 >= invocation.args.size()) {
         return fail("plan", "usage", "missing value for " + std::string(arg),
                     invocation.global, kExitUsage);
@@ -960,6 +1435,13 @@ int command_plan(const Invocation& invocation) {
         }
         request.workload = std::string(value_text);
         have_workload = true;
+      } else if (arg == "--operation") {
+        if (have_operation) {
+          return fail("plan", "usage", "--operation may only be specified once",
+                      invocation.global, kExitUsage);
+        }
+        request.operation = std::string(value_text);
+        have_operation = true;
       } else {
         if (have_framework) {
           return fail("plan", "usage", "--framework may only be specified once",
@@ -1225,6 +1707,9 @@ int main(int argc, char** argv) {
   }
   if (invocation.command == "fabric") {
     return command_fabric(invocation);
+  }
+  if (invocation.command == "hardware") {
+    return command_hardware(invocation);
   }
 
   if (invocation.command == "run") {

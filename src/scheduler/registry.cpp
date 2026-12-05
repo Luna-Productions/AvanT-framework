@@ -7,12 +7,68 @@
 
 namespace avant {
 
+const std::vector<OperationDescriptor>& operations() {
+  static const std::vector<OperationDescriptor> registry = {
+      {
+          .id = "matmul",
+          .category = "tensor",
+          .status = "implemented",
+          .backend = "cpu-matmul",
+          .dtypes = {"uint64"},
+          .detail =
+              "Deterministic CPU matrix multiplication over uint64 values. "
+              "This is the only operation with a real execution path in this "
+              "build.",
+      },
+      {
+          .id = "elementwise",
+          .category = "tensor",
+          .status = "proposed",
+          .backend = "",
+          .dtypes = {},
+          .detail = "No element-wise kernel or backend is implemented.",
+      },
+      {
+          .id = "reduction",
+          .category = "tensor",
+          .status = "proposed",
+          .backend = "",
+          .dtypes = {},
+          .detail = "No reduction kernel or backend is implemented.",
+      },
+      {
+          .id = "attention",
+          .category = "transformer",
+          .status = "proposed",
+          .backend = "",
+          .dtypes = {},
+          .detail = "No attention kernel or backend is implemented.",
+      },
+  };
+  return registry;
+}
+
+const OperationDescriptor* find_operation(std::string_view id) {
+  const auto& registry = operations();
+  const auto match = std::find_if(
+      registry.begin(), registry.end(),
+      [id](const OperationDescriptor& item) { return item.id == id; });
+  return match == registry.end() ? nullptr : &*match;
+}
+
+bool operation_is_executable(std::string_view id) {
+  const OperationDescriptor* operation = find_operation(id);
+  return operation != nullptr && operation->status == "implemented" &&
+         !operation->backend.empty();
+}
+
 const std::vector<WorkloadDescriptor>& workloads() {
   static const std::vector<WorkloadDescriptor> registry = {
       {
           .id = std::string(kCpuMatmulWorkload),
           .backend = "cpu-matmul",
           .memory_domain = "host_ram",
+          .operations = {"matmul"},
           .framework_adapters = {std::string(kNativeCliFramework)},
           .detail =
               "Deterministic CPU matrix multiplication with a measured "

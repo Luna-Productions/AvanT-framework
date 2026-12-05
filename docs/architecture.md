@@ -1,9 +1,10 @@
 # AvanT architecture
 
 **Status:** the `core`, `hardware` (Linux effective CPU/memory), `memory` (host domain),
-`scheduler` (registry, request documents and advisory feasibility), `fabric` and `runtime`
-(CPU lifecycle, cancellation, timeout and process-local reservations) slices exist. GPU,
-profiler, builder, daemon and distributed execution remain proposed or research work.
+`scheduler` (operation/workload registry, request documents and advisory feasibility),
+`fabric`, `device` (artificial device model, profiles and builder) and `runtime` (CPU
+lifecycle, cancellation, timeout and process-local reservations) slices exist. A real GPU
+backend, profiler, daemon and distributed execution remain proposed or research work.
 
 ## 1. Design goals
 
@@ -23,7 +24,10 @@ flowchart TD
 
     Builder --> Scheduler
     API --> Fabric
+    API --> Device
     Fabric --> Hardware
+    Device --> Fabric
+    Device --> Scheduler
     Runtime --> Scheduler
     Runtime --> Memory
     Runtime --> Backends
@@ -40,6 +44,7 @@ flowchart TD
     Backends --> Core
     Runtime --> Core
     Builder --> Core
+    Device --> Core
     Profiler --> Core
 ```
 
@@ -52,11 +57,12 @@ vendor SDKs, but no vendor SDK is exposed through a public AvanT header.
 | `hardware` | Physical device model, discovery, topology, capabilities | `core` | Implemented for Linux CPU/RAM |
 | `memory` | Address spaces, allocators, pools, transfers, accounting | `core`, `hardware` | Host allocator and accounting implemented; other domains unavailable |
 | `fabric` | Logical AI pools, memory domains, framework adapters, measured provenance | `core`, `hardware` | Implemented as a measured report plus bounded `avant.hardware/v1` artificial-pool creation |
-| `scheduler` | Requirement validation, feasibility, placement, reservations | `core`, `hardware` | Registry, request validation and advisory planner; process-local reservations live in runtime |
+| `scheduler` | Requirement validation, operations, feasibility, placement, reservations | `core`, `hardware` | Operation/workload registry, request validation and advisory planner; process-local reservations live in runtime |
+| `device` | Artificial device model, capabilities, profiles, builder | `core`, `hardware`, `fabric`, `scheduler` | CPU device report, profile registry and CPU-valid builder implemented; GPU device is unavailable |
 | `runtime` | Sessions, execution lifecycle, cancellation, events | `core`, `hardware`, `memory`, `scheduler`, `backends` | CPU lifecycle, cancellation, timeout and process-local reservations implemented |
 | `backends` | CPU, CUDA, Vulkan, HIP, SYCL execution adapters | `core`, `hardware`, `memory` | CPU matrix backend implemented; GPU proposed |
 | `profiler` | Metrics, traces, bottleneck analysis, recommendations | `core`, `runtime`, `hardware` | Process-local timing/RSS only; profiler proposed |
-| `builder` | Declarative configuration, validation, plan composition | `core`, `hardware`, `scheduler` | Proposed |
+| `builder` | Declarative configuration, validation, plan composition | `core`, `hardware`, `scheduler`, `device` | CPU-valid profile builds implemented in `device`; GPU composition proposed |
 | `api` / agent | Versioned external surface, CLI, local daemon | `runtime`, `builder` | CLI subset implemented |
 
 ### Why `hardware` and `backends` are separate
@@ -91,6 +97,9 @@ The model uses explicit provenance and ownership.
 | `Reservation` | A lease over capacity for a workload | Permanent ownership |
 | `Allocation` | A concrete resource assignment made from a reservation | That the OS/driver will never fail a later operation |
 | `Workload` | The thing to execute, with requirements and artifacts | That any backend can run it |
+| `ArtificialDevice` | A software-defined device backed by measured capacity, with lifecycle, mappings and operations | Additional physical capacity |
+| `HardwareProfile` | A versioned desired configuration for a workload category | A promise that unavailable hardware exists |
+| `BuildResult` | A validated device/profile configuration | A reservation or execution |
 | `ExecutionPlan` | A selected backend, devices, memory placement and constraints | That the plan has executed |
 | `Measurement` | A real observation with method and provenance | A guarantee for other hardware |
 
@@ -188,10 +197,12 @@ The scheduler answers:
 4. What must be reserved, and for how long?
 5. What happens if the reservation cannot be honored?
 
-The planner answers questions 1 and 2 for host CPU/RAM. It is advisory and does not reserve. The
-fabric reports logical pools over the same measured snapshot. The runtime revalidates and then
-acquires a process-local reservation lease before execution. GPU placement, machine-wide leases
-and distributed placement are future work.
+The planner answers questions 1 and 2 for host CPU/RAM and validates the requested AI operation
+against the executable operation registry. It is advisory and does not reserve. The fabric reports
+logical pools over the same measured snapshot. The device module exposes logical devices, memory
+domains and backend availability; the builder validates profile requirements against those
+devices. The runtime revalidates and then acquires a process-local reservation lease before
+execution. GPU placement, machine-wide leases and distributed placement are future work.
 
 ## 8. Public surface
 
@@ -199,8 +210,11 @@ The external surface should be versioned and minimal:
 
 - `avant.capabilities/v1` — measured capabilities and limitations.
 - `avant.fabric/v1` — measured physical capacity plus logical AI pools and memory domains.
-- `avant.plan/v1` — request and feasibility decision.
-- `avant.execution/v1` — implemented CPU execution report.
+- `avant.device/v1` — artificial devices, operations, memory domains and backends.
+- `avant.profile/v1` — declarative hardware profiles.
+- `avant.build/v1` — validated profile/device configuration.
+- `avant.plan/v1` — request, operation and feasibility decision.
+- `avant.execution/v1` — implemented CPU execution report with device/backend identity.
 - A future C ABI for trusted native embedding.
 - A future local daemon (UDS) for process-isolated integration.
 

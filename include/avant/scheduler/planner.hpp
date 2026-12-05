@@ -14,6 +14,7 @@ namespace avant {
 
 struct ResourceRequest {
   std::string workload = "cpu-matmul";
+  std::string operation = "matmul";
   std::string framework = "native-cli";
   unsigned cpu_cores = 1;
   std::uint64_t ram_bytes = 0;

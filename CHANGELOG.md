@@ -15,6 +15,19 @@ project uses semantic versioning.
 - Declarative `avant.hardware/v1` artificial-hardware definitions and
   `avant fabric create --spec FILE|-`, with bounded logical CPU/host-memory slices
   and explicitly simulated accelerator/device-memory pools.
+- `avant.device/v1` artificial device report with lifecycle, provenance, resource mappings,
+  operations, memory domains, backend status and limits. `cpu:0` is executable; `gpu:0` is
+  present and unavailable with zero capacity.
+- AI operation registry: `matmul` implemented on CPU; element-wise, reduction and attention
+  proposed and rejected by the planner and builder.
+- `avant.profile/v1` hardware profiles for general compute, inference, training and fine-tuning.
+- `avant.build/v1` builder validation for CPU-valid profiles, with explicit rejection of GPU,
+  VRAM, accelerator-required, proposed-operation, unsupported-dtype and over-capacity requests.
+- `avant hardware`, `avant hardware profiles` and `avant hardware build` CLI commands, including
+  declarative `--profile-file FILE|-` documents.
+- `avant plan --operation ID` and additive `request.operation` in `avant.plan/v1`.
+- `avant.execution/v1` reports `device_id`, `backend` and `provenance`.
+- `docs/artificial-hardware.md`.
 - Monochrome ASCII AvanT mark with standard and compact renderings, shown at the
   interactive CLI entry point, after a successful install, and via `avant --logo`.
 - Brand reference artwork in `docs/brand/`.
@@ -56,8 +69,9 @@ project uses semantic versioning.
 ### Notes
 
 - Reservations are process-local. They are not machine-wide, distributed or a node-daemon lease.
-- GPU execution, device memory, pinned memory, unified memory, peer memory, profiler, builder,
-  daemon and distributed execution remain proposed or research work.
+- GPU execution, device memory, pinned memory, unified memory, peer memory, profiler, daemon,
+  distributed execution and optional Python bindings remain proposed or research work. The
+  builder is implemented for CPU-valid profiles only.
 - macOS and Windows results must be reported from their CI runners; local Linux success is not
   evidence for those platforms.
 

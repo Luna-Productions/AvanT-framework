@@ -66,6 +66,14 @@ Result<ResourceRequest> parse_request(std::string_view text) {
     }
     request.workload = workload->string;
   }
+  if (const json::Value* operation = root.find("operation");
+      operation != nullptr) {
+    if (!operation->is_string() || operation->string.empty()) {
+      return Status(StatusCode::invalid_argument,
+                    "operation must be a non-empty string");
+    }
+    request.operation = operation->string;
+  }
   if (const json::Value* framework = root.find("framework");
       framework != nullptr) {
     if (!framework->is_string() || framework->string.empty()) {
@@ -200,6 +208,7 @@ std::string to_json(const ResourceRequest& request) {
   out << "{\n";
   out << "  \"schema\": " << json::quote(kRequestSchema) << ",\n";
   out << "  \"workload\": " << json::quote(request.workload) << ",\n";
+  out << "  \"operation\": " << json::quote(request.operation) << ",\n";
   out << "  \"framework\": " << json::quote(request.framework) << ",\n";
   out << "  \"resources\": {\n";
   out << "    \"cpu_cores\": " << request.cpu_cores << ",\n";

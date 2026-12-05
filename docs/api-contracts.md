@@ -1,8 +1,9 @@
 # AvanT API contracts
 
 **Status:** `avant.capabilities/v1`, `avant.fabric/v1`, `avant.hardware/v1`,
-`avant.plan/v1`, `avant.execution/v1`, `avant.request/v1` and `avant.version/v1` are
-implemented. The C ABI and a daemon API are proposed and not implemented.
+`avant.device/v1`, `avant.profile/v1`, `avant.build/v1`, `avant.plan/v1`,
+`avant.execution/v1`, `avant.request/v1` and `avant.version/v1` are implemented. The C ABI,
+Python bindings and a daemon API are proposed and not implemented.
 
 ## 1. Versioning rules
 
@@ -169,13 +170,15 @@ Rules:
 
 `avant plan --request FILE` reads a versioned request document. Unknown additive members are
 retained for compatibility. `--request` cannot be combined with explicit plan options such as
-`--workload`, `--framework`, CPU/RAM/GPU flags. JSON object keys must be unique; the parser
+`--workload`, `--operation`, `--framework`, CPU/RAM/GPU flags. `operation` is optional and
+defaults to `matmul`. JSON object keys must be unique; the parser
 rejects duplicates rather than choosing one silently.
 
 ```json
 {
   "schema": "avant.request/v1",
   "workload": "cpu-matmul",
+  "operation": "matmul",
   "framework": "native-cli",
   "resources": {
     "cpu_cores": 2,
@@ -230,6 +233,149 @@ Rules:
 - Invalid definitions exit `64`; capacity overcommit exits `2`. Output is always a complete
   `avant.fabric/v1` report with the built-in measured pools retained.
 
+## 4.2 `avant.device/v1`
+
+`avant hardware --json` reports artificial devices, memory domains, backends and the operation
+registry. `avant hardware --spec FILE|-` applies an `avant.hardware/v1` definition first and shows
+its logical and simulated devices. A device is a logical view over measured capacity, not
+additional physical capacity.
+
+```json
+{
+  "schema": "avant.device/v1",
+  "devices": [
+    {
+      "id": "cpu:0",
+      "type": "cpu",
+      "backend": "cpu-matmul",
+      "provenance": "physical",
+      "state": "available",
+      "executable": true,
+      "parent_id": null,
+      "logical": { "units": 4, "unit": "worker-thread", "effective_units": 4, "declared_units": 0 },
+      "memory": { "total_bytes": 16767213568, "available_bytes": 14207901696, "domains": ["host_ram"] },
+      "mappings": [{ "resource": "cpu", "domain": "cpu", "provenance": "physical", "source": "sched_getaffinity", "units": 4, "bytes": 0 }],
+      "operations": [{ "id": "matmul", "status": "implemented", "backend": "cpu-matmul", "dtypes": ["uint64"] }]
+    },
+    {
+      "id": "gpu:0",
+      "type": "gpu",
+      "backend": null,
+      "provenance": "physical",
+      "state": "unavailable",
+      "executable": false,
+      "logical": { "units": 0, "unit": "accelerator", "effective_units": 0, "declared_units": 0 },
+      "memory": { "total_bytes": 0, "available_bytes": 0, "domains": [] },
+      "operations": []
+    }
+  ],
+  "memory_domains": [
+    { "id": "host-ai-memory", "domain": "host_ram", "available": true, "local": true, "allocator": "HostMemoryEngine", "device_id": "cpu:0" },
+    { "id": "device-ai-memory", "domain": "device_memory", "available": false, "local": true, "allocator": "none", "device_id": "gpu:0" },
+    { "id": "remote-memory", "domain": "remote_memory", "available": false, "local": false, "allocator": "none", "device_id": null }
+  ],
+  "backends": [
+    { "id": "cpu", "status": "available", "available": true, "operations": ["matmul"], "memory_domains": ["host_ram"] },
+    { "id": "gpu", "status": "unavailable", "available": false, "operations": [], "memory_domains": [] }
+  ],
+  "operations": [
+    { "id": "matmul", "status": "implemented", "backend": "cpu-matmul", "dtypes": ["uint64"] },
+    { "id": "attention", "status": "proposed", "backend": null, "dtypes": [] }
+  ]
+}
+```
+
+Rules:
+
+- `state` is `defined`, `configured`, `available`, `reserved`, `busy`, `unavailable`, `failed`
+  or `retired`.
+- `provenance` is `physical`, `logical` or `simulated`.
+- `executable` is true only when a real backend can execute at least one declared operation.
+- `gpu:0` is present with zero capacity and `executable: false`; it is never replaced by CPU.
+- `host_ram` and `device_memory` remain separate domains. `remote_memory` is a boundary with no
+  transport.
+- The operation registry marks an operation `implemented` only when a real kernel exists.
+
+## 4.3 `avant.profile/v1`
+
+`avant hardware profiles --json` lists declarative hardware profiles. Profiles describe desired
+configurations and constraints, not physical promises. `avant hardware build --profile-file FILE|-`
+accepts one `avant.profile/v1` document with a top-level `profile` object.
+
+```json
+{
+  "schema": "avant.profile/v1",
+  "profiles": [
+    {
+      "id": "inference",
+      "category": "inference",
+      "requirements": {
+        "cpu_cores": 2,
+        "ram_bytes": 2147483648,
+        "gpu_count": 0,
+        "vram_bytes": 0,
+        "operations": ["matmul"],
+        "dtypes": ["uint64"],
+        "accelerator_required": false
+      }
+    },
+    {
+      "id": "training",
+      "category": "training",
+      "requirements": {
+        "cpu_cores": 4,
+        "ram_bytes": 8589934592,
+        "gpu_count": 1,
+        "vram_bytes": 17179869184,
+        "operations": ["matmul"],
+        "dtypes": ["float32"],
+        "accelerator_required": true
+      }
+    }
+  ]
+}
+```
+
+Profiles are `general`, `inference`, `training` and `fine-tuning`. Training and fine-tuning are
+rejected in this build because no GPU backend or device-memory allocator exists. A profile never
+modifies model weights or performs fine-tuning.
+
+## 4.4 `avant.build/v1`
+
+`avant hardware build --profile ID` validates a profile and optional overrides into a device
+configuration. It emits `feasible`, `selected_device`, `selected_backend`, devices, memory domains,
+reasons and warnings.
+
+```json
+{
+  "schema": "avant.build/v1",
+  "profile": { "id": "inference", "category": "inference" },
+  "feasible": true,
+  "selected_device": "cpu:0",
+  "selected_backend": "cpu-matmul",
+  "devices": [
+    {
+      "id": "cpu:0",
+      "type": "cpu",
+      "state": "configured",
+      "executable": true,
+      "profile_id": "inference",
+      "logical": { "units": 2, "unit": "worker-thread", "effective_units": 2, "declared_units": 0 }
+    }
+  ],
+  "reasons": ["Profile 'inference' fits within measured effective CPU and host-memory capacity."],
+  "warnings": ["A build result is a configuration, not a reservation."]
+}
+```
+
+Rules:
+
+- Unknown profiles exit `64`.
+- GPU, VRAM or accelerator-required requests are infeasible while no GPU backend exists.
+- Proposed operations and unsupported dtypes are infeasible.
+- CPU and RAM requests must fit measured effective capacity.
+- A successful build is not a reservation and does not execute a workload.
+
 ## 5. `avant.plan/v1`
 
 ### 5.1 Current CLI JSON example
@@ -263,9 +409,10 @@ Rules:
 ```
 
 A GPU request produces `feasible: false`, `selected_device: null`, and a reason that names the
-missing backend. It never substitutes host RAM for VRAM. An unsupported workload or framework also
-produces `feasible: false` with an explicit reason. The `workload`, `framework` and
-`selected_backend` fields are additive within `avant.plan/v1`.
+missing backend. It never substitutes host RAM for VRAM. An unsupported workload, operation or
+framework also produces `feasible: false` with an explicit reason. `operation` defaults to
+`matmul`; proposed operations such as `attention` are rejected. The `workload`, `operation`,
+`framework` and `selected_backend` fields are additive within `avant.plan/v1`.
 
 ### 5.2 Proposed distributed reservation fields (not implemented)
 
@@ -309,6 +456,9 @@ physical requirement.
 {
   "schema": "avant.execution/v1",
   "workload": "cpu-matmul",
+  "device_id": "cpu:0",
+  "backend": "cpu-matmul",
+  "provenance": "physical",
   "succeeded": true,
   "state": "completed",
   "termination_reason": "completed",
@@ -340,6 +490,7 @@ physical requirement.
 | --- | --- | --- |
 | `schema` | Yes | Must be `avant.execution/v1` |
 | `workload` | Yes | `cpu-matmul` in this release |
+| `device_id` / `backend` / `provenance` | Additive | Artificial device and real backend that produced the report |
 | `succeeded` | Yes | True only after the computation and checksum completed |
 | `started_at` / `finished_at` | Yes | UTC RFC 3339 timestamps |
 | `requested_threads` | Yes | Worker threads requested |
@@ -457,6 +608,9 @@ Rules:
 | --- | --- | --- |
 | `avant.capabilities/v1` | Implemented | Additive fields allowed; major bump for breaking |
 | `avant.fabric/v1` | Implemented | Additive fields allowed; major bump for breaking |
+| `avant.device/v1` | Implemented (CPU device) | Additive fields allowed; major bump for breaking |
+| `avant.profile/v1` | Implemented | Additive fields allowed; major bump for breaking |
+| `avant.build/v1` | Implemented (CPU-valid profiles) | Additive fields allowed; major bump for breaking |
 | `avant.plan/v1` | Implemented | Additive fields allowed; major bump for breaking |
 | `avant.execution/v1` | Implemented (CPU) | Additive fields allowed; major bump for breaking |
 | C ABI | Proposed | `abi_version` + `struct_size` negotiation |

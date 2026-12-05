@@ -116,6 +116,24 @@ host-memory entry **MUST** name a measured parent and is bounded by that parent'
 capacity. An accelerator or non-host memory entry **MUST** be tagged `simulated`, **MUST** remain
 unavailable, and **MUST NOT** satisfy a physical request.
 
+### Artificial device
+
+A software-defined computational resource with an identifier, type, architecture, backend,
+lifecycle state, logical configuration, physical mappings, available operations, memory domains,
+limits and provenance. An artificial device **MUST** be backed by a real execution mechanism before
+it is reported as executable. It **MUST NOT** be described as additional physical capacity.
+
+### Hardware profile
+
+A versioned declarative description of desired CPU, memory, accelerator, operation and precision
+requirements for a workload category. A profile **MUST NOT** promise unavailable hardware and
+**MUST NOT** modify model weights or perform training itself.
+
+### Hardware build result
+
+A validated configuration produced by the builder. It is not a reservation and it **MUST NOT** be
+reported as an execution.
+
 ### Logical AI pool
 
 A named schedulable pool over physical capacity, for example `cpu-ai` over host CPU or a future

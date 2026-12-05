@@ -66,6 +66,9 @@ Consequences:
 | Process-local CPU/RAM reservations | **Implemented; not machine-wide** |
 | Host-memory engine | **Implemented for host RAM** |
 | Logical AI fabric (`avant.fabric/v1`) | **Implemented, read-only** |
+| Artificial device model (`avant.device/v1`) | **Implemented for CPU; GPU unavailable** |
+| AI operation registry | **Implemented; matmul executable, other kernels proposed** |
+| Hardware profiles and builder (`avant.profile/v1`, `avant.build/v1`) | **Implemented for CPU-valid profiles** |
 | GPU discovery or execution | **Not implemented** |
 | Pinned, device, unified and peer memory | **Not implemented** |
 | Distributed execution | **Not implemented** |
@@ -168,8 +171,12 @@ The full sketches are in [api-contracts.md](api-contracts.md). The integration u
 - `avant.plan/v1` — workload, framework and resource request plus feasibility decision and
   selected backend.
 - `avant.request/v1` — implemented versioned planning request document.
-- `avant.execution/v1` — implemented CPU report with additive lifecycle, reservation and memory
-  fields. Cancellation and timeout are implemented in-process; distributed cancellation is not.
+- `avant.execution/v1` — implemented CPU report with additive lifecycle, reservation, memory and
+  device/backend identity fields. Cancellation and timeout are implemented in-process; distributed
+  cancellation is not.
+- `avant.device/v1` — implemented artificial device, memory-domain and backend report.
+- `avant.profile/v1` — implemented declarative hardware profiles.
+- `avant.build/v1` — implemented CPU-valid profile/device configuration result.
 - A future C ABI with `avant_client_*` opaque handles.
 
 Contract rules:
@@ -187,7 +194,8 @@ Contract rules:
 
 1. ZipCloud creates or selects an allocation and provisions a machine.
 2. ZipCloud starts the AvanT agent with a capability request.
-3. AvanT probes the local machine and returns `avant.fabric/v1`.
+3. AvanT probes the local machine and returns `avant.fabric/v1` and optionally
+   `avant.device/v1`.
 4. ZipCloud submits workload and framework identity plus the available inventory.
 5. AvanT returns `avant.plan/v1` with `feasible`, selected device, selected backend, reasons and
    warnings.

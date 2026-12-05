@@ -1,5 +1,6 @@
 add_executable(avant_tests test_main.cpp)
-target_link_libraries(avant_tests PRIVATE avant_scheduler avant_runtime avant_fabric avant_cli_logo)
+target_link_libraries(avant_tests PRIVATE avant_scheduler avant_runtime avant_fabric
+  avant_device avant_cli_logo)
 
 add_test(NAME avant_tests COMMAND avant_tests)
 add_test(NAME avant_doctor_json COMMAND avant doctor --json)
@@ -304,5 +305,95 @@ add_test(NAME avant_fabric_create_stdin COMMAND ${CMAKE_COMMAND}
   -DARGS=fabric,create,--spec,-,--json
   -DSTDIN_FILE=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/hardware-v1.json
   -DEXPECTED_REGEX=avant.hardware/v1
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
+
+add_test(NAME avant_hardware_json COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=hardware,--json
+  -DEXPECTED_REGEX=avant.device/v1
+  -DEXPECTED_NO_ANSI=1
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
+add_test(NAME avant_hardware_profiles_json COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=hardware,profiles,--json
+  -DEXPECTED_REGEX=avant.profile/v1
+  -DEXPECTED_NO_ANSI=1
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
+add_test(NAME avant_hardware_build_json COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=hardware,build,--profile,inference,--cpu-cores,1,--ram-mb,64,--json
+  -DEXPECTED_REGEX=avant.build/v1
+  -DEXPECTED_NO_ANSI=1
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
+add_test(NAME avant_hardware_training_rejected COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=hardware,build,--profile,training,--json
+  -DEXPECTED_EXIT=2
+  "-DEXPECTED_REGEX=accelerator"
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
+add_test(NAME avant_hardware_gpu_rejected COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=hardware,build,--profile,general,--gpu-count,1,--json
+  -DEXPECTED_EXIT=2
+  "-DEXPECTED_REGEX=no GPU backend"
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
+add_test(NAME avant_hardware_invalid_profile COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=hardware,build,--profile,missing,--json
+  -DEXPECTED_EXIT=64
+  -DEXPECTED_REGEX=avant.error/v1
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
+add_test(NAME avant_hardware_unknown_subcommand COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=hardware,unknown
+  -DEXPECTED_EXIT=64
+  "-DEXPECTED_REGEX=unknown hardware subcommand"
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
+add_test(NAME avant_plan_operation_rejected COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=plan,--cpu-cores,1,--ram-mb,64,--operation,attention,--json
+  -DEXPECTED_EXIT=2
+  "-DEXPECTED_REGEX=proposed"
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
+add_test(NAME avant_hardware_custom_profile COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=hardware,build,--profile-file,${CMAKE_CURRENT_SOURCE_DIR}/fixtures/profile-v1.json,--json
+  -DEXPECTED_REGEX=custom-inference
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
+add_test(NAME avant_hardware_custom_profile_stdin COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=hardware,build,--profile-file,-,--json
+  -DSTDIN_FILE=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/profile-v1.json
+  -DEXPECTED_REGEX=avant.build/v1
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
+add_test(NAME avant_hardware_profile_conflict COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=hardware,build,--profile,general,--profile-file,${CMAKE_CURRENT_SOURCE_DIR}/fixtures/profile-v1.json
+  -DEXPECTED_EXIT=64
+  -DEXPECTED_REGEX=cannot be combined
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
+add_test(NAME avant_hardware_spec_json COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=hardware,--spec,${CMAKE_CURRENT_SOURCE_DIR}/fixtures/hardware-v1.json,--json
+  -DEXPECTED_REGEX=cpu-slice-small
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
+add_test(NAME avant_hardware_spec_overcommit COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=hardware,--spec,${CMAKE_CURRENT_SOURCE_DIR}/fixtures/hardware-overcommit.json,--json
+  -DEXPECTED_EXIT=2
+  -DEXPECTED_REGEX=avant.error/v1
   -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
 )

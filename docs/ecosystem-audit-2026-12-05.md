@@ -37,7 +37,7 @@ between measured capability and claims.
 | P1 | No GPU discovery or execution. | `capabilities.cpp` reports `gpu: false`. | Correctly fail-closed. Do not add a backend until it discovers and executes a test kernel. |
 | P1 | No logical AI fabric contract; clients could confuse logical units with physical capacity. | No fabric module existed. | **Implemented** `avant.fabric/v1` with physical provenance, zero-capacity unavailable pools, framework adapter status and explicit limitations. |
 | P2 | `avant plan` accepted RAM/VRAM only in whole gigabytes, so a 512 MB request became 1 GB. | `main.cpp` parsed `--ram-gb`/`--vram-gb`. | **Fixed** with additive `--ram-mb`/`--vram-mb`; ZipCloud sends exact megabytes. |
-| P1 | No profiler, memory engine, builder or distributed scheduler. | Architecture marks them proposed. | Host memory engine implemented; profiler, builder and distributed scheduler remain open. |
+| P1 | No profiler, memory engine, builder or distributed scheduler. | Architecture marks them proposed. | Host memory engine and CPU-valid profile builder implemented; profiler, GPU builder and distributed scheduler remain open. |
 | P2 | JSON escaping was duplicated in three modules. | `capabilities.cpp`, `planner.cpp`, `execution.cpp`. | **Fixed:** shared `avant::json` parser/serializer. |
 | P2 | Pre-1.0 package compatibility used `SameMajorVersion`, which treats all 0.x versions as compatible. | `CMakeLists.txt`. | Changed to `SameMinorVersion` for the 0.2.0 package. |
 | P2 | CI runs only Linux/GCC. | `.github/workflows/ci.yml`. | **Expanded:** GCC, Clang, ASan/UBSan, macOS, Windows and installed-package consumer. |
@@ -122,7 +122,8 @@ This is deliberately a process boundary, not an in-process C#/C++ ABI.
 | Installer skipped missing checksums | **Fixed** | fail-closed verification; `--allow-unverified` is explicit |
 | CI was Linux/GCC only | **Expanded** | Linux GCC/Clang, ASan/UBSan, macOS and Windows jobs plus installed-package consumer |
 | GPU support | **Still proposed** | No real GPU backend, hardware or test. Not claimed. |
-| Profiler, builder, daemon, distributed execution | **Still proposed/research** | No implementation. Not claimed. |
+| Profiler, daemon, distributed execution | **Still proposed/research** | No implementation. Not claimed. |
+| Builder | **Implemented for CPU-valid profiles** | `avant.profile/v1`, `avant.build/v1`, `avant hardware build`; GPU composition proposed. |
 
 Verification in this increment:
 

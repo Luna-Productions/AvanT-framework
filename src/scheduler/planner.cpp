@@ -3,6 +3,7 @@
 
 #include "avant/scheduler/planner.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <sstream>
 #include <string>
@@ -66,6 +67,20 @@ Result<PlanDecision> plan(const ResourceRequest& request, const CpuInfo& cpu) {
       "Feasibility is evaluated against a snapshot of measured host and "
       "effective process/container capacity; no reservation is created.");
 
+  const OperationDescriptor* operation = find_operation(request.operation);
+  if (operation == nullptr) {
+    feasible = false;
+    decision.reasons.push_back(
+        "Operation '" + request.operation +
+        "' is not registered; only implemented operations can be scheduled.");
+  } else if (operation->status != "implemented" ||
+             operation->backend.empty()) {
+    feasible = false;
+    decision.reasons.push_back(
+        "Operation '" + request.operation + "' is " + operation->status +
+        ", not executable in this build.");
+  }
+
   const WorkloadDescriptor* workload = find_workload(request.workload);
   if (workload == nullptr) {
     feasible = false;
@@ -95,6 +110,15 @@ Result<PlanDecision> plan(const ResourceRequest& request, const CpuInfo& cpu) {
     decision.reasons.push_back(
         "Workload '" + request.workload + "' does not support framework '" +
         request.framework + "'.");
+  }
+
+  if (workload != nullptr && operation != nullptr &&
+      std::find(workload->operations.begin(), workload->operations.end(),
+                request.operation) == workload->operations.end()) {
+    feasible = false;
+    decision.reasons.push_back(
+        "Workload '" + request.workload + "' does not declare operation '" +
+        request.operation + "'.");
   }
 
   if (workload != nullptr && workload->memory_domain != "host_ram") {
@@ -180,6 +204,7 @@ std::string to_json(const ResourceRequest& request,
   out << "  \"schema\": " << json::quote(kPlanSchema) << ",\n";
   out << "  \"request\": {\n";
   out << "    \"workload\": " << json::quote(request.workload) << ",\n";
+  out << "    \"operation\": " << json::quote(request.operation) << ",\n";
   out << "    \"framework\": " << json::quote(request.framework) << ",\n";
   out << "    \"cpu_cores\": " << request.cpu_cores << ",\n";
   out << "    \"ram_bytes\": " << request.ram_bytes << ",\n";

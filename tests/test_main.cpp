@@ -13,6 +13,7 @@
 #include "avant/core/json.hpp"
 #include "avant/core/status.hpp"
 #include "avant/core/time.hpp"
+#include "avant/device/device.hpp"
 #include "avant/fabric/fabric.hpp"
 #include "avant/hardware/capabilities.hpp"
 #include "avant/hardware/cgroup.hpp"
@@ -517,6 +518,9 @@ void test_runtime() {
            "execution JSON contains lifecycle state");
     expect(json.find("\"scope\": \"process-local\"") != std::string::npos,
            "execution JSON contains reservation scope");
+    expect(json.find("\"device_id\": \"cpu:0\"") != std::string::npos &&
+               json.find("\"backend\": \"cpu-matmul\"") != std::string::npos,
+           "execution JSON names the artificial device and backend");
   }
   auto second = runtime.value().execute(request);
   expect(second.ok(), "repeated CPU execution succeeds");
@@ -604,6 +608,9 @@ void test_plan() {
   expect(avant::workload_supports_framework("cpu-matmul", "native-cli") &&
              !avant::workload_supports_framework("cpu-matmul", "pytorch"),
          "registry validates framework support");
+  expect(avant::operation_is_executable("matmul") &&
+             !avant::operation_is_executable("attention"),
+         "operation registry distinguishes implemented and proposed kernels");
 
   avant::ResourceRequest feasible;
   feasible.cpu_cores = 1;
@@ -633,6 +640,17 @@ void test_plan() {
                workload_decision.value().reasons.front().find("not registered") !=
                    std::string::npos,
            "unsupported workload explains the missing registry entry");
+  }
+
+  auto unsupported_operation = feasible;
+  unsupported_operation.operation = "attention";
+  auto operation_decision = avant::plan(unsupported_operation, cpu.value());
+  expect(operation_decision.ok() && !operation_decision.value().feasible,
+         "proposed operation is infeasible");
+  if (operation_decision.ok()) {
+    expect(operation_decision.value().reasons.front().find("proposed") !=
+               std::string::npos,
+           "operation rejection explains that the kernel is proposed");
   }
 
   auto unsupported_framework = feasible;
@@ -701,6 +719,232 @@ void test_plan() {
   }
 }
 
+void test_artificial_devices() {
+  auto report = avant::discover_devices();
+  expect(report.ok(), "artificial device discovery succeeds");
+  if (!report.ok()) {
+    return;
+  }
+  const auto& value = report.value();
+  expect(value.schema == avant::kDeviceSchema,
+         "device report uses avant.device/v1");
+  const avant::ArtificialDevice* cpu = nullptr;
+  const avant::ArtificialDevice* gpu = nullptr;
+  for (const auto& device : value.devices) {
+    if (device.id == "cpu:0") {
+      cpu = &device;
+    }
+    if (device.id == "gpu:0") {
+      gpu = &device;
+    }
+  }
+  expect(cpu != nullptr && cpu->type == "cpu" && cpu->executable &&
+             cpu->state == avant::DeviceState::available,
+         "cpu:0 is an executable available artificial CPU");
+  if (cpu != nullptr) {
+    expect(cpu->backend == "cpu-matmul",
+           "cpu:0 uses the implemented cpu-matmul backend");
+    expect(cpu->provenance == "physical",
+           "cpu:0 preserves physical provenance");
+    expect(!cpu->operations.empty() && cpu->operations.front().id == "matmul",
+           "cpu:0 advertises only the implemented matmul operation");
+    expect(cpu->logical_units > 0.0 && cpu->effective_units > 0.0,
+           "cpu:0 reports logical and effective units separately");
+  }
+  expect(gpu != nullptr && gpu->type == "gpu" && !gpu->executable &&
+             gpu->state == avant::DeviceState::unavailable,
+         "gpu:0 is present and explicitly unavailable");
+  if (gpu != nullptr) {
+    expect(gpu->backend.empty() && gpu->declared_units == 0,
+           "gpu:0 advertises no backend and no fabricated capacity");
+  }
+  bool host_memory = false;
+  bool device_memory = false;
+  bool remote_memory = false;
+  for (const auto& memory : value.memory_domains) {
+    if (memory.domain == "host_ram") {
+      host_memory = memory.available;
+    }
+    if (memory.domain == "device_memory") {
+      device_memory = memory.available;
+    }
+    if (memory.domain == "remote_memory") {
+      remote_memory = !memory.available && !memory.local;
+    }
+  }
+  expect(host_memory, "host RAM domain is available");
+  expect(!device_memory, "device-memory domain is unavailable");
+  expect(remote_memory, "remote memory is a non-local unavailable boundary");
+  const std::string json = avant::to_json(value);
+  expect(json.find("\"avant.device/v1\"") != std::string::npos,
+         "device JSON contains its schema");
+  expect(json.find("\"gpu:0\"") != std::string::npos,
+         "device JSON includes the unavailable GPU");
+  expect(avant::json::parse(json).ok(), "device JSON parses as valid JSON");
+
+  const std::string definition_text = R"({
+    "schema": "avant.hardware/v1",
+    "pools": [
+      {"id": "cpu-slice-test", "kind": "cpu", "parent": "cpu-ai", "units": 1},
+      {"id": "sim-accelerator-test", "kind": "accelerator", "source": "simulated", "units": 2}
+    ]
+  })";
+  auto definition = avant::parse_hardware_definition(definition_text);
+  expect(definition.ok(), "test hardware definition parses");
+  if (definition.ok()) {
+    auto fabric = avant::create_fabric(definition.value());
+    expect(fabric.ok(), "test hardware definition creates a fabric");
+    if (fabric.ok()) {
+      auto logical = avant::discover_devices(fabric.value());
+      expect(logical.ok(), "created fabric produces a device view");
+      if (logical.ok()) {
+        const avant::ArtificialDevice* slice = nullptr;
+        const avant::ArtificialDevice* simulated = nullptr;
+        for (const auto& device : logical.value().devices) {
+          if (device.id == "cpu-slice-test") {
+            slice = &device;
+          }
+          if (device.id == "sim-accelerator-test") {
+            simulated = &device;
+          }
+        }
+        expect(slice != nullptr && slice->provenance == "logical" &&
+                   slice->executable && slice->total_memory_bytes == 0,
+               "logical CPU slice is executable without attached host memory");
+        expect(simulated != nullptr && simulated->provenance == "simulated" &&
+                   !simulated->executable,
+               "simulated accelerator stays unavailable");
+      }
+    }
+  }
+}
+
+void test_profiles_and_builder() {
+  const auto& profiles = avant::hardware_profiles();
+  expect(profiles.size() >= 4, "hardware profile registry has four profiles");
+  expect(avant::find_hardware_profile("general") != nullptr,
+         "general profile is registered");
+  expect(avant::find_hardware_profile("training") != nullptr,
+         "training profile is registered");
+  expect(avant::find_hardware_profile("missing") == nullptr,
+         "unknown profile is not found");
+
+  avant::HardwareProfileReport profile_report;
+  profile_report.schema = std::string(avant::kProfileSchema);
+  profile_report.profiles = profiles;
+  const std::string profile_json = avant::to_json(profile_report);
+  expect(profile_json.find("\"avant.profile/v1\"") != std::string::npos,
+         "profile JSON contains its schema");
+  expect(avant::json::parse(profile_json).ok(),
+         "profile JSON parses as valid JSON");
+
+  const std::string custom_document = R"({
+    "schema": "avant.profile/v1",
+    "profile": {
+      "id": "custom-inference",
+      "category": "inference",
+      "requirements": {
+        "cpu_cores": 1,
+        "ram_bytes": 67108864,
+        "operations": ["matmul"],
+        "dtypes": ["uint64"]
+      }
+    }
+  })";
+  auto custom = avant::parse_hardware_profile(custom_document);
+  expect(custom.ok() && custom.value().id == "custom-inference",
+         "declarative profile document parses");
+  expect(!avant::parse_hardware_profile(
+              R"({"schema":"avant.profile/v2","profile":{}})")
+              .ok(),
+         "unknown profile schema is rejected");
+  expect(!avant::parse_hardware_profile(
+              R"({"schema":"avant.profile/v1","profile":{"id":"x","category":"inference"}})")
+              .ok(),
+         "profile without requirements is rejected");
+
+  avant::HardwareBuildRequest general;
+  auto built = avant::build_hardware(general);
+  expect(built.ok(), "general build returns a result");
+  if (built.ok()) {
+    expect(built.value().feasible &&
+               built.value().selected_device == "cpu:0" &&
+               built.value().selected_backend == "cpu-matmul",
+           "general profile builds a CPU configuration");
+    bool configured = false;
+    bool gpu_unavailable = false;
+    for (const auto& device : built.value().devices) {
+      if (device.id == "cpu:0") {
+        configured = device.state == avant::DeviceState::configured &&
+                     device.profile_id == "general";
+      }
+      if (device.id == "gpu:0") {
+        gpu_unavailable = !device.executable;
+      }
+    }
+    expect(configured, "builder marks cpu:0 configured for the profile");
+    expect(gpu_unavailable, "builder keeps gpu:0 unavailable");
+    const std::string build_json = avant::to_json(built.value());
+    expect(build_json.find("\"avant.build/v1\"") != std::string::npos,
+           "build JSON contains its schema");
+    expect(avant::json::parse(build_json).ok(),
+           "build JSON parses as valid JSON");
+  }
+
+  avant::HardwareBuildRequest training;
+  training.profile_id = "training";
+  auto rejected = avant::build_hardware(training);
+  expect(rejected.ok() && !rejected.value().feasible,
+         "training profile is rejected without a GPU backend");
+  if (rejected.ok()) {
+    bool explains_gpu = false;
+    bool explains_vram = false;
+    for (const auto& reason : rejected.value().reasons) {
+      if (reason.find("GPU") != std::string::npos) {
+        explains_gpu = true;
+      }
+      if (reason.find("VRAM") != std::string::npos) {
+        explains_vram = true;
+      }
+    }
+    expect(explains_gpu && explains_vram,
+           "training rejection explains GPU and VRAM limits");
+  }
+
+  avant::HardwareBuildRequest gpu;
+  gpu.gpu_count = 1;
+  auto gpu_result = avant::build_hardware(gpu);
+  expect(gpu_result.ok() && !gpu_result.value().feasible,
+         "explicit GPU build is rejected");
+
+  avant::HardwareBuildRequest unsupported_operation;
+  unsupported_operation.operations = {"attention"};
+  auto operation_result = avant::build_hardware(unsupported_operation);
+  expect(operation_result.ok() && !operation_result.value().feasible,
+         "unimplemented operation is rejected");
+
+  avant::HardwareBuildRequest unsupported_dtype;
+  unsupported_dtype.dtypes = {"float32"};
+  auto dtype_result = avant::build_hardware(unsupported_dtype);
+  expect(dtype_result.ok() && !dtype_result.value().feasible,
+         "unsupported dtype is rejected");
+
+  avant::HardwareBuildRequest custom_request;
+  custom_request.profile = custom.value();
+  auto custom_built = avant::build_hardware(custom_request);
+  expect(custom_built.ok() && custom_built.value().feasible &&
+             custom_built.value().profile_id == "custom-inference",
+         "builder accepts a declarative custom profile");
+
+  avant::HardwareBuildRequest missing;
+  missing.profile_id = "missing";
+  auto missing_result = avant::build_hardware(missing);
+  expect(!missing_result.ok() &&
+             missing_result.status().code() ==
+                 avant::StatusCode::invalid_argument,
+         "unknown profile reports invalid_argument");
+}
+
 void test_logo() {
   const auto check_logo = [](const avant::cli::Logo& logo,
                              std::string_view name) {
@@ -754,6 +998,7 @@ void test_requests() {
   const std::string document = R"({
     "schema": "avant.request/v1",
     "workload": "cpu-matmul",
+    "operation": "matmul",
     "framework": "native-cli",
     "resources": {"cpu_cores": 2, "ram_mb": 64, "gpu_count": 0, "vram_bytes": 0},
     "unknown_additive": {"ignored": true}
@@ -762,6 +1007,7 @@ void test_requests() {
   expect(parsed.ok(), "valid avant.request/v1 parses");
   if (parsed.ok()) {
     expect(parsed.value().workload == "cpu-matmul" &&
+               parsed.value().operation == "matmul" &&
                parsed.value().framework == "native-cli" &&
                parsed.value().cpu_cores == 2 &&
                parsed.value().ram_bytes == 64ULL * 1024ULL * 1024ULL,
@@ -820,6 +1066,8 @@ int main() {
   test_cpu_and_capabilities();
   test_fabric();
   test_artificial_hardware();
+  test_artificial_devices();
+  test_profiles_and_builder();
   test_memory_engine();
   test_reservations();
   test_runtime();

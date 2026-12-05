@@ -10,6 +10,7 @@
 | [CPU runtime](runtime.md) | Lifecycle, cancellation, timeout, reservations and measured report |
 | [Memory engine](memory-engine.md) | Host allocation, accounting and unavailable memory domains |
 | [Artificial compute fabric](fabric.md) | Logical AI pools, memory domains, provenance rules |
+| [Artificial hardware model](artificial-hardware.md) | Devices, operations, profiles, builder, memory domains and limitations |
 | [Ecosystem audit](ecosystem-audit-2026-12-05.md) | Verified baseline, findings, disposition, acceptance gates |
 | [Terminology](terminology.md) | Normative definitions and capacity rules |
 | [Technology evaluation](technology-evaluation.md) | Primary-source evaluation of C++, CUDA, Vulkan, HIP, SYCL, LLVM, TVM, IREE |

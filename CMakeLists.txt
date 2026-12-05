@@ -80,6 +80,16 @@ set_target_properties(avant_fabric PROPERTIES EXPORT_NAME fabric)
 target_link_libraries(avant_fabric PUBLIC avant_hardware avant_scheduler)
 avant_set_warnings(avant_fabric)
 
+add_library(avant_device
+  src/device/model.cpp
+  src/device/profiles.cpp
+  src/device/builder.cpp
+)
+add_library(AvanT::device ALIAS avant_device)
+set_target_properties(avant_device PROPERTIES EXPORT_NAME device)
+target_link_libraries(avant_device PUBLIC avant_fabric avant_scheduler)
+avant_set_warnings(avant_device)
+
 add_library(avant_cli_logo STATIC tools/avant/logo.cpp)
 target_include_directories(avant_cli_logo
   PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/tools/avant
@@ -90,7 +100,7 @@ avant_set_warnings(avant_cli_logo)
 add_executable(avant tools/avant/main.cpp)
 set_target_properties(avant PROPERTIES EXPORT_NAME cli)
 target_link_libraries(avant PRIVATE avant_scheduler avant_runtime avant_fabric
-  avant_cli_logo)
+  avant_device avant_cli_logo)
 avant_set_warnings(avant)
 
 if(AVANT_BUILD_TESTS)
@@ -98,7 +108,8 @@ if(AVANT_BUILD_TESTS)
   add_subdirectory(tests)
 endif()
 
-install(TARGETS avant_core avant_hardware avant_scheduler avant_runtime avant_fabric avant
+install(TARGETS avant_core avant_hardware avant_scheduler avant_runtime avant_fabric
+  avant_device avant
   EXPORT AvanTTargets
   RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
   LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}

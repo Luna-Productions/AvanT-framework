@@ -2,7 +2,8 @@
 
 **Status:** implemented for the built-in `cpu-matmul` workload. The runtime now has explicit
 lifecycle states, cooperative cancellation, a real timeout, process-local reservations and host
-memory accounting. GPU, device memory and distributed execution remain unavailable.
+memory accounting. GPU, device memory and distributed execution remain unavailable. The
+execution report identifies `cpu:0`, `cpu-matmul` and `physical` provenance.
 
 ## 1. Lifecycle
 

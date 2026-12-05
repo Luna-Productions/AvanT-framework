@@ -41,6 +41,9 @@ struct CpuExecutionRequest {
 struct ExecutionReport {
   std::string schema;
   std::string workload;
+  std::string device_id;
+  std::string backend;
+  std::string provenance;
   bool succeeded = false;
   ExecutionState state = ExecutionState::rejected;
   std::string termination_reason;

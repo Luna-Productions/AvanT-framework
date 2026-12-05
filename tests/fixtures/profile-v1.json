@@ -1,0 +1,18 @@
+{
+  "schema": "avant.profile/v1",
+  "profile": {
+    "id": "custom-inference",
+    "category": "inference",
+    "description": "A custom CPU-only inference configuration.",
+    "requirements": {
+      "cpu_cores": 1,
+      "ram_bytes": 67108864,
+      "gpu_count": 0,
+      "vram_bytes": 0,
+      "operations": ["matmul"],
+      "dtypes": ["uint64"],
+      "accelerator_required": false
+    },
+    "detail": "Used by tests and as an example of a declarative profile document."
+  }
+}

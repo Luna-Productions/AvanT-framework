@@ -201,6 +201,9 @@ Result<ExecutionReport> Runtime::execute(
   ExecutionReport report;
   report.schema = std::string(kExecutionSchema);
   report.workload = request.workload;
+  report.device_id = "cpu:0";
+  report.backend = "cpu-matmul";
+  report.provenance = "physical";
   report.state = ExecutionState::running;
   report.requested_threads = request.threads;
   report.logical_cores = cpu_.logical_cores;
@@ -388,6 +391,9 @@ std::string to_json(const ExecutionReport& report) {
   out << "{\n";
   out << "  \"schema\": " << json::quote(report.schema) << ",\n";
   out << "  \"workload\": " << json::quote(report.workload) << ",\n";
+  out << "  \"device_id\": " << json::quote(report.device_id) << ",\n";
+  out << "  \"backend\": " << json::quote(report.backend) << ",\n";
+  out << "  \"provenance\": " << json::quote(report.provenance) << ",\n";
   out << "  \"succeeded\": " << (report.succeeded ? "true" : "false") << ",\n";
   out << "  \"state\": " << json::quote(execution_state_name(report.state))
       << ",\n";

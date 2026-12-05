@@ -235,3 +235,5 @@ node daemon may provide an authoritative shared service.
 - No performance estimate; units are scheduling units, not measured throughput.
 - Artificial definitions are evaluated against one measured snapshot. They are not persistent
   hardware, a reservation, or a claim that a simulated device exists.
+- The executable device view, operation registry, profiles and builder are documented in
+  [artificial-hardware.md](artificial-hardware.md).

@@ -1,7 +1,8 @@
 # AvanT CLI
 
 The `avant` binary is the supported command-line surface for measured capability discovery,
-logical fabric inspection, planning and CPU execution.
+logical fabric and artificial-device inspection, hardware-profile validation, planning and CPU
+execution.
 
 ## Install
 
@@ -32,14 +33,19 @@ Add `build/dev` to `PATH`, or install with `cmake --install build/dev --prefix /
 | `avant doctor` | Report measured host CPU, host RAM and backend availability. |
 | `avant fabric` | Report logical AI pools, memory domains, adapters and boundaries. |
 | `avant fabric create --spec FILE\|-` | Apply an `avant.hardware/v1` definition of bounded logical or simulated pools. |
-| `avant plan` | Evaluate a workload, framework and CPU/RAM/GPU request, or a `avant.request/v1` document. |
+| `avant hardware` | Report artificial devices, memory domains, backends and operations (`avant.device/v1`). |
+| `avant hardware --spec FILE\|-` | Show the device view of an `avant.hardware/v1` definition. |
+| `avant hardware profiles` | List the versioned hardware profile registry (`avant.profile/v1`). |
+| `avant hardware build --profile ID` | Validate a profile and overrides into a device configuration (`avant.build/v1`). |
+| `avant hardware build --profile-file FILE\|-` | Validate a declarative `avant.profile/v1` document. |
+| `avant plan` | Evaluate a workload, operation, framework and CPU/RAM/GPU request, or a `avant.request/v1` document. |
 | `avant run` | Execute the deterministic `cpu-matmul` workload with optional timeout and report measurements. |
 | `avant --logo` | Print the monochrome ASCII AvanT mark and exit. |
 | `avant completion` | Print bash, zsh or fish completion. |
 | `avant help [command]` | Show command help. |
 | `avant version` | Print the framework version; `--json` emits `avant.version/v1`. |
 
-Data commands (`doctor`, `fabric`, `plan`, `run` and `version`) accept `--json` or
+Data commands (`doctor`, `fabric`, `hardware`, `plan`, `run` and `version`) accept `--json` or
 `--format json`. `help` and `completion` are text-only and reject `--json` so
 machine-readable callers never receive a shell script or prose. Text output is
 the default. All CLI output is monochrome: headings, status values, tables and
@@ -61,8 +67,16 @@ avant doctor
 avant fabric --json | jq .schema
 avant fabric create --spec tests/fixtures/hardware-v1.json --json | jq .
 cat tests/fixtures/hardware-v1.json | avant fabric create --spec - --json
+avant hardware
+avant hardware --json | jq '.devices[] | {id, state, executable}'
+avant hardware --spec tests/fixtures/hardware-v1.json --json
+avant hardware profiles --json | jq '.profiles[].id'
+avant hardware build --profile inference --json
+avant hardware build --profile-file tests/fixtures/profile-v1.json --json
+cat tests/fixtures/profile-v1.json | avant hardware build --profile-file - --json
+avant hardware build --profile training --json
 avant plan --cpu-cores 4 --ram-gb 16
-avant plan --cpu-cores 2 --ram-mb 512 --workload cpu-matmul --framework native-cli
+avant plan --cpu-cores 2 --ram-mb 512 --workload cpu-matmul --operation matmul --framework native-cli
 avant plan --cpu-cores 2 --ram-mb 512 --json
 avant plan --cpu-cores 2 --ram-mb 512 --gpu-count 1 --vram-mb 1024
 avant plan --request tests/fixtures/request-v1.json --json
@@ -76,7 +90,8 @@ avant completion bash > /etc/bash_completion.d/avant
 
 `plan` exits `0` for a feasible request and `2` for an infeasible request. A GPU request is
 infeasible in this milestone because no accelerator backend is compiled in. It is never silently
-mapped to CPU.
+mapped to CPU. `--operation` defaults to `matmul`; proposed operations such as `attention` are
+infeasible and explain that no kernel is implemented.
 
 The supported workload is `cpu-matmul` and the supported framework adapter is `native-cli`.
 Unsupported values are infeasible and explain what is missing. A feasible plan reports the selected
@@ -84,13 +99,22 @@ device, backend and effective capacity; it is still advisory and creates no rese
 
 `--request FILE`, `--request=FILE` and `--request -` (stdin) read a versioned
 `avant.request/v1` document. A request document cannot be combined with
-`--workload`, `--framework` or any explicit resource option. Malformed JSON, a
+`--workload`, `--operation`, `--framework` or any explicit resource option. Malformed JSON, a
 wrong schema version, duplicate keys, missing fields, fractional CPU cores and
 non-positive values are rejected with exit code `64`.
 
 `plan` rejects zero-sized RAM requests, duplicate options and unknown options
 before it measures the host. `run` applies the same duplicate-option checks and
 rejects zero-sized `--ram-mb` values.
+
+`hardware` reports `cpu:0` as an executable device backed by the measured CPU and `gpu:0` as an
+unavailable device with zero capacity. `hardware profiles` lists `general`, `inference`,
+`training` and `fine-tuning`. `hardware build` applies a profile and optional overrides. It exits
+`0` for a feasible configuration, `2` when the measured backends cannot support it, and `64` for
+invalid usage or an unknown profile. `training` and `fine-tuning` are rejected because no GPU
+backend exists. `--profile-file` reads one `avant.profile/v1` document with a `profile` object
+containing `id`, `category` and `requirements`; it cannot be combined with `--profile`. A
+successful build is a configuration, not a reservation or execution.
 
 `fabric --spec FILE|-` and `fabric create --spec FILE|-` apply an
 `avant.hardware/v1` definition. CPU and host-memory entries must name a measured
@@ -117,14 +141,18 @@ With `--json`, failures are written to stderr as `avant.error/v1`:
 }
 ```
 
-`avant.plan/v1` request objects include `workload` and `framework`; decisions include a
-`capacity` object and feasible decisions include `selected_backend`. `avant.execution/v1` includes
-lifecycle, reservation and memory fields. These are additive fields.
+`avant.plan/v1` request objects include `workload`, `operation` and `framework`; decisions include
+a `capacity` object and feasible decisions include `selected_backend`. `avant.execution/v1`
+includes lifecycle, reservation, memory, `device_id`, `backend` and `provenance` fields. These are
+additive fields.
 
 Successful JSON payloads retain their existing contracts:
 
 - `avant.capabilities/v1` from `doctor`
 - `avant.fabric/v1` from `fabric` (including applied `avant.hardware/v1` definitions)
+- `avant.device/v1` from `hardware`
+- `avant.profile/v1` from `hardware profiles`
+- `avant.build/v1` from `hardware build`
 - `avant.plan/v1` from `plan`
 - `avant.execution/v1` from `run`
 - `avant.version/v1` from `version` (or the global `--version --json`)
@@ -144,4 +172,5 @@ Successful JSON payloads retain their existing contracts:
 The CLI reports what the build measures. It does not create physical capacity, invent GPU or VRAM
 values, or claim framework compatibility that is not implemented. `avant.hardware/v1` creates
 bounded logical slices and explicitly simulated pools; it does not make them physical. A feasible
-plan is an advisory decision over a snapshot; it is not a reservation or a running workload.
+plan or build is an advisory decision over a snapshot; it is not a reservation or a running
+workload. The GPU device is present but unavailable until a real backend executes a test operation.

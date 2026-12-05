@@ -23,9 +23,9 @@ Maintained by **Neko AI**.
 ## Status
 
 This repository is at the **0.3.0 artificial compute fabric** milestone plus an unreleased
-increment for effective hardware discovery, execution lifecycle, process-local reservations and
-host-memory accounting. It contains a tested capability-discovery, feasibility, logical-fabric
-and CPU execution core, not a complete compute runtime.
+AI-native artificial hardware foundation: a versioned device model, operation registry, hardware
+profiles, builder validation and an inspection CLI. It contains a tested capability-discovery,
+feasibility, logical-fabric and CPU execution core, not a complete compute runtime.
 
 | Area | Status | Current evidence |
 | --- | --- | --- |
@@ -40,7 +40,10 @@ and CPU execution core, not a complete compute runtime.
 | Process-local CPU/RAM reservations | **Verified and implemented** | `ReservationBook`, RAII release tests |
 | Host-memory engine with alignment and accounting | **Verified and implemented** | `HostMemoryEngine`, tests |
 | Measured artificial compute fabric | **Verified and implemented** | `avant fabric`, `avant.fabric/v1`, tests |
-| GPU discovery and GPU execution | **Proposed** | No real backend or hardware tests |
+| Artificial device model | **Verified and implemented for CPU** | `avant hardware`, `avant.device/v1`, tests |
+| AI operation registry | **Implemented; one executable operation** | `matmul` on CPU; attention/reduction/element-wise are proposed |
+| Hardware profiles and builder | **Implemented for CPU-valid profiles** | `avant.profile/v1`, `avant.build/v1`; training and fine-tuning rejected without a GPU |
+| GPU discovery and GPU execution | **Proposed** | `gpu:0` is unavailable; no real backend or hardware tests |
 | Pinned, device, unified and peer memory | **Unavailable by design** | Reported as unavailable with zero capacity |
 | Profiler and compute builder | **Proposed** | Process-local timing only; no profiler |
 | C ABI and local daemon | **Proposed** | Contract sketch in `docs/api-contracts.md` |
@@ -87,6 +90,16 @@ Inspect the logical AI fabric backed by measured physical capacity:
 ./build/dev/avant fabric
 ./build/dev/avant fabric --json
 ./build/dev/avant fabric create --spec tests/fixtures/hardware-v1.json --json
+```
+
+Inspect artificial devices, operations and hardware profiles:
+
+```bash
+./build/dev/avant hardware
+./build/dev/avant hardware --json
+./build/dev/avant hardware --spec tests/fixtures/hardware-v1.json --json
+./build/dev/avant hardware profiles --json
+./build/dev/avant hardware build --profile inference --json
 ```
 
 Evaluate a CPU/RAM request against the current host:
@@ -158,6 +171,12 @@ artwork is [docs/brand/avant-logo.svg](docs/brand/avant-logo.svg); see
 - Produces versioned `avant.capabilities/v1` and `avant.fabric/v1` JSON reports with provenance.
 - Applies `avant.hardware/v1` definitions to create bounded logical CPU/host-memory slices and
   explicitly simulated accelerator/device-memory pools; simulated pools stay unavailable.
+- Reports an artificial device model (`avant.device/v1`) with explicit lifecycle, provenance,
+  resource mappings, operations, memory domains and backend availability.
+- Registers AI operations (`matmul` executable on CPU; element-wise, reduction and attention
+  proposed) and validates the requested operation during planning.
+- Defines versioned hardware profiles (`avant.profile/v1`) and a builder (`avant.build/v1`)
+  that rejects configurations the measured backends cannot support.
 - Plans against effective CPU and memory capacity, using a workload/framework registry rather
   than scattered string checks.
 - Accepts versioned `avant.request/v1` request documents through `avant plan --request`.
@@ -178,8 +197,9 @@ AvanT-framework/
 │   ├── hardware/           Host/effective CPU, memory and cgroup discovery
 │   ├── memory/             Host-memory engine and accounting
 │   ├── runtime/            Execution lifecycle, cancellation, reservations
-│   ├── scheduler/          Registry, planning and request documents
-│   └── fabric/             Measured logical fabric
+│   ├── scheduler/          Registry, operations, planning and request documents
+│   ├── fabric/             Measured logical fabric
+│   └── device/             Artificial devices, profiles and builder
 ├── src/                    Implementations for the public modules
 ├── tools/avant/            `avant` command-line entry point
 ├── install.sh              Release/source installer, no git required
@@ -217,6 +237,8 @@ AvanT-framework/
 - [CPU runtime](docs/runtime.md) — lifecycle, cancellation, timeout, reservations and metrics.
 - [Memory engine](docs/memory-engine.md) — host allocation, accounting and unavailable domains.
 - [Artificial compute fabric](docs/fabric.md) — logical pools, memory domains and capacity rules.
+- [Artificial hardware model](docs/artificial-hardware.md) — devices, operations, profiles,
+  builder and current limitations.
 - [Ecosystem audit](docs/ecosystem-audit-2026-12-05.md) — verified baseline, findings,
   disposition and next acceptance gates.
 - [Architecture](docs/architecture.md) — modules, resource model, execution lifecycle.

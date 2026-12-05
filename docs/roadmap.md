@@ -111,6 +111,31 @@ workloads.
 
 - Running the workload, storing artifacts, checkpoints, billing.
 
+## 4.1 Phase 2.5 — AI-native artificial hardware foundation (implemented)
+
+**Goal:** make artificial devices, AI operations, profiles and builder validation concrete before
+adding a GPU backend.
+
+**Implemented**
+
+- `avant.device/v1` artificial device report with lifecycle, provenance, mappings, operations,
+  memory domains, backend status and limits.
+- `cpu:0` executable device over measured CPU; `gpu:0` present and unavailable with zero capacity.
+- Operation registry: `matmul` implemented on CPU; element-wise, reduction and attention proposed.
+- `avant.profile/v1` profiles for general compute, inference, training and fine-tuning.
+- `avant.build/v1` builder that rejects unavailable GPU/VRAM, proposed operations, unsupported
+  dtypes and over-capacity requests.
+- Operation-aware planning and execution reports with device/backend identity.
+- `avant hardware`, `avant hardware profiles` and `avant hardware build` CLI commands.
+
+**Still open**
+
+- [ ] A real GPU backend and device-memory allocator.
+- [ ] Additional AI kernels.
+- [ ] Live device telemetry.
+- [ ] Machine-wide reservations.
+- [ ] Optional pybind11 bindings.
+
 ## 5. Phase 3 — First GPU backend (CUDA proposed)
 
 **Goal:** discover a real NVIDIA GPU and execute a tested kernel through the backend contract.
