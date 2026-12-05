@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <fstream>
 #include <iomanip>
 #include <iostream>
 #include <sstream>
@@ -21,10 +22,12 @@
 #include <unistd.h>
 #endif
 
+#include "avant/core/json.hpp"
 #include "avant/fabric/fabric.hpp"
 #include "avant/hardware/capabilities.hpp"
 #include "avant/runtime/execution.hpp"
 #include "avant/scheduler/planner.hpp"
+#include "avant/scheduler/request.hpp"
 #include "avant/version.hpp"
 
 namespace {
@@ -165,7 +168,8 @@ void print_command_help(std::string_view command) {
     std::cout
         << "Usage: avant plan --cpu-cores N (--ram-gb N | --ram-mb N)\n"
         << "                    [--workload ID] [--framework ID]\n"
-        << "                    [--gpu-count N] [(--vram-gb N | --vram-mb N)] [--json]\n\n"
+        << "                    [--gpu-count N] [(--vram-gb N | --vram-mb N)] [--json]\n"
+        << "       avant plan --request request.json [--json]\n\n"
         << "Evaluate a workload and resource request against a measured host\n"
         << "snapshot. A plan is advisory: it creates no reservation. Supported\n"
         << "workloads and frameworks are cpu-matmul and native-cli. GPU requests\n"
@@ -175,9 +179,11 @@ void print_command_help(std::string_view command) {
   }
   if (command == "run") {
     std::cout << "Usage: avant run [--workload cpu-matmul] [--matrix-size N]\n"
-              << "                  [--threads N] [--ram-mb N] [--json]\n\n"
+              << "                  [--threads N] [--ram-mb N]\n"
+              << "                  [--timeout-ms N] [--json]\n\n"
               << "Execute a real CPU workload and emit a measured report. The only\n"
-              << "implemented workload is deterministic cpu-matmul.\n";
+              << "implemented workload is deterministic cpu-matmul. A timeout\n"
+              << "cooperatively stops workers and still emits a report.\n";
     return;
   }
   if (command == "completion") {
@@ -194,41 +200,7 @@ void print_command_help(std::string_view command) {
 }
 
 std::string json_escape(std::string_view text) {
-  std::ostringstream out;
-  for (const char ch : text) {
-    switch (ch) {
-      case '"':
-        out << "\\\"";
-        break;
-      case '\\':
-        out << "\\\\";
-        break;
-      case '\b':
-        out << "\\b";
-        break;
-      case '\f':
-        out << "\\f";
-        break;
-      case '\n':
-        out << "\\n";
-        break;
-      case '\r':
-        out << "\\r";
-        break;
-      case '\t':
-        out << "\\t";
-        break;
-      default:
-        if (static_cast<unsigned char>(ch) < 0x20) {
-          out << "\\u" << std::hex << std::setw(4) << std::setfill('0')
-              << static_cast<int>(static_cast<unsigned char>(ch)) << std::dec
-              << std::setfill(' ');
-        } else {
-          out << ch;
-        }
-    }
-  }
-  return out.str();
+  return avant::json::escape(text);
 }
 
 int fail(std::string_view command, std::string_view code,
@@ -535,7 +507,7 @@ _avant() {
     --workload) COMPREPLY=( $(compgen -W "cpu-matmul" -- "${cur}") ); return 0 ;;
     --framework) COMPREPLY=( $(compgen -W "native-cli" -- "${cur}") ); return 0 ;;
   esac
-  COMPREPLY=( $(compgen -W "--json --format --no-color --help --version" -- "${cur}") )
+  COMPREPLY=( $(compgen -W "--json --format --no-color --help --version --request --timeout-ms --matrix-size --threads --ram-mb --cpu-cores --ram-gb --gpu-count --vram-gb --vram-mb --workload --framework" -- "${cur}") )
 }
 complete -F _avant avant
 )";
@@ -551,8 +523,8 @@ _avant() {
     args)
       case $words[2] in
         completion) _values 'shell' bash zsh fish ;;
-        plan) _arguments '--workload=[workload]' '--framework=[framework]' '--cpu-cores=[CPU cores]' '--ram-gb=[RAM GiB]' '--ram-mb=[RAM MiB]' '--gpu-count=[GPU count]' '--vram-gb=[VRAM GiB]' '--vram-mb=[VRAM MiB]' '--json[emit JSON]' '--no-color[disable color]' ;;
-        run) _arguments '--workload=[workload]' '--matrix-size=[matrix size]' '--threads=[threads]' '--ram-mb=[RAM MiB]' '--json[emit JSON]' '--no-color[disable color]' ;;
+        plan) _arguments '--workload=[workload]' '--framework=[framework]' '--cpu-cores=[CPU cores]' '--ram-gb=[RAM GiB]' '--ram-mb=[RAM MiB]' '--gpu-count=[GPU count]' '--vram-gb=[VRAM GiB]' '--vram-mb=[VRAM MiB]' '--request=[request JSON]' '--json[emit JSON]' '--no-color[disable color]' ;;
+        run) _arguments '--workload=[workload]' '--matrix-size=[matrix size]' '--threads=[threads]' '--ram-mb=[RAM MiB]' '--timeout-ms=[timeout]' '--json[emit JSON]' '--no-color[disable color]' ;;
         *) _arguments '--json[emit JSON]' '--format=[text or json]' '--no-color[disable color]' ;;
       esac
       ;;
@@ -579,7 +551,9 @@ complete -c avant -n '__fish_seen_subcommand_from plan' -l ram-mb -r -d 'RAM MiB
 complete -c avant -n '__fish_seen_subcommand_from plan' -l gpu-count -r -d 'GPU count'
 complete -c avant -n '__fish_seen_subcommand_from plan' -l vram-gb -r -d 'VRAM GiB'
 complete -c avant -n '__fish_seen_subcommand_from plan' -l vram-mb -r -d 'VRAM MiB'
+complete -c avant -n '__fish_seen_subcommand_from plan' -l request -r -d 'Request JSON'
 complete -c avant -n '__fish_seen_subcommand_from run' -l workload -r -a 'cpu-matmul' -d 'Workload'
+complete -c avant -n '__fish_seen_subcommand_from run' -l timeout-ms -r -d 'Timeout milliseconds'
 )";
     return;
   }
@@ -657,6 +631,8 @@ int command_run(const Invocation& invocation) {
                     kExitUsage);
       }
       request.ram_bytes = value * 1024ULL * 1024ULL;
+    } else if (arg == "--timeout-ms") {
+      request.timeout_ms = value;
     } else {
       return fail("run", "usage", "unknown option: " + std::string(arg),
                   invocation.global, kExitUsage);
@@ -695,18 +671,39 @@ int command_run(const Invocation& invocation) {
   } else {
     print_execution(result.value(), make_style(invocation.global));
   }
-  return kExitOk;
+  return result.value().succeeded ? kExitOk : kExitExecutionFailed;
 }
 
 int command_plan(const Invocation& invocation) {
   avant::ResourceRequest request;
   bool have_cores = false;
   bool have_ram = false;
+  bool have_request = false;
+  bool have_resource_options = false;
   for (std::size_t index = 0; index < invocation.args.size(); ++index) {
     const auto arg = invocation.args[index];
     if (index + 1 >= invocation.args.size()) {
       return fail("plan", "usage", "missing value for " + std::string(arg),
                   invocation.global, kExitUsage);
+    }
+    if (arg == "--request") {
+      const auto path = std::string(invocation.args[++index]);
+      std::ifstream file(path);
+      if (!file) {
+        return fail("plan", "usage", "cannot read request file: " + path,
+                    invocation.global, kExitUsage);
+      }
+      std::ostringstream contents;
+      contents << file.rdbuf();
+      auto parsed = avant::parse_request(contents.str());
+      if (!parsed.ok()) {
+        return fail("plan", "usage",
+                    "invalid request document: " + parsed.status().to_string(),
+                    invocation.global, kExitUsage);
+      }
+      request = parsed.value();
+      have_request = true;
+      continue;
     }
     if (arg == "--workload" || arg == "--framework") {
       const auto value_text = invocation.args[++index];
@@ -733,6 +730,7 @@ int command_plan(const Invocation& invocation) {
     }
 
     if (arg == "--cpu-cores") {
+      have_resource_options = true;
       if (value == 0 || value > UINT_MAX) {
         return fail("plan", "usage",
                     "--cpu-cores must be between 1 and " +
@@ -742,6 +740,7 @@ int command_plan(const Invocation& invocation) {
       request.cpu_cores = static_cast<unsigned>(value);
       have_cores = true;
     } else if (arg == "--ram-gb") {
+      have_resource_options = true;
       if (value > UINT64_MAX / (1024ULL * 1024ULL * 1024ULL)) {
         return fail("plan", "usage", "--ram-gb is too large", invocation.global,
                     kExitUsage);
@@ -749,6 +748,7 @@ int command_plan(const Invocation& invocation) {
       request.ram_bytes = value * 1024ULL * 1024ULL * 1024ULL;
       have_ram = true;
     } else if (arg == "--ram-mb") {
+      have_resource_options = true;
       if (value > UINT64_MAX / (1024ULL * 1024ULL)) {
         return fail("plan", "usage", "--ram-mb is too large", invocation.global,
                     kExitUsage);
@@ -756,18 +756,21 @@ int command_plan(const Invocation& invocation) {
       request.ram_bytes = value * 1024ULL * 1024ULL;
       have_ram = true;
     } else if (arg == "--gpu-count") {
+      have_resource_options = true;
       if (value > UINT_MAX) {
         return fail("plan", "usage", "--gpu-count is too large",
                     invocation.global, kExitUsage);
       }
       request.gpu_count = static_cast<unsigned>(value);
     } else if (arg == "--vram-gb") {
+      have_resource_options = true;
       if (value > UINT64_MAX / (1024ULL * 1024ULL * 1024ULL)) {
         return fail("plan", "usage", "--vram-gb is too large",
                     invocation.global, kExitUsage);
       }
       request.vram_bytes = value * 1024ULL * 1024ULL * 1024ULL;
     } else if (arg == "--vram-mb") {
+      have_resource_options = true;
       if (value > UINT64_MAX / (1024ULL * 1024ULL)) {
         return fail("plan", "usage", "--vram-mb is too large",
                     invocation.global, kExitUsage);
@@ -779,9 +782,15 @@ int command_plan(const Invocation& invocation) {
     }
   }
 
-  if (!have_cores || !have_ram) {
+  if (have_request && have_resource_options) {
     return fail("plan", "usage",
-                "plan requires --cpu-cores and one of --ram-gb or --ram-mb",
+                "--request cannot be combined with explicit resource options",
+                invocation.global, kExitUsage);
+  }
+  if (!have_request && (!have_cores || !have_ram)) {
+    return fail("plan", "usage",
+                "plan requires --cpu-cores and one of --ram-gb or --ram-mb, "
+                "or --request",
                 invocation.global, kExitUsage);
   }
 

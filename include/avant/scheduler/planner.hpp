@@ -25,12 +25,16 @@ struct PlanDecision {
   bool feasible = false;
   std::string selected_device;
   std::string selected_backend;
+  double effective_cpu_cores = 0.0;
+  std::uint64_t effective_ram_bytes = 0;
+  std::string capacity_source;
   std::vector<std::string> reasons;
   std::vector<std::string> warnings;
 };
 
-// Evaluates a request against a measured host snapshot. This is advisory: it
-// does not reserve resources and it cannot create capacity.
+// Evaluates a request against measured host capacity and effective
+// process/container capacity. This is advisory: it does not reserve resources
+// and it cannot create capacity.
 [[nodiscard]] Result<PlanDecision> plan(const ResourceRequest& request,
                                        const CpuInfo& cpu);
 

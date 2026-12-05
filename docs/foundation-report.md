@@ -20,11 +20,12 @@ not a system that manufactures CPUs or GPUs. It is a system that:
 5. executes through backends that target real hardware; and
 6. reports measured results with provenance.
 
-The proposed architecture is modular, but the repository deliberately implements only the
-smallest useful slices: **capability discovery, feasibility planning for host CPU and host RAM,
-and a measured CPU matrix-multiplication runtime**. GPU discovery, device memory, cancellation,
-reservation leases, memory pooling, profiling, the compute builder, the C ABI, a daemon and
-ZipCloud execution integration are proposed or research work, not implemented.
+The proposed architecture is modular. The repository now implements **host and effective
+capability discovery, feasibility planning, a measured CPU matrix-multiplication runtime with
+cancellation and timeout, process-local reservations, a host-memory engine and a versioned
+request document**. GPU discovery, device memory, pinned/unified/peer memory, a machine-wide
+reservation service, profiling, the compute builder, the C ABI, a daemon and distributed
+execution remain proposed or research work.
 
 The most important engineering decision is to keep the abstraction boundary honest:
 
@@ -155,16 +156,18 @@ Details and sources are in [technology-evaluation.md](technology-evaluation.md).
 | Capability | Classification | Evidence / note |
 | --- | --- | --- |
 | C++20/CMake build and install | **Verified and implemented** | Builds with GCC 14.2 and CMake 4.5.1 |
-| Linux logical CPU discovery | **Verified and implemented** | `sysconf(_SC_NPROCESSORS_ONLN)` |
+| Linux logical CPU discovery | **Verified and implemented** | `sysconf`, affinity mask |
+| Linux effective CPU and memory | **Verified and implemented** | cgroup v1/v2, cpuset, quotas, fixtures |
 | Linux host RAM total/available | **Verified and implemented** | `/proc/meminfo`, `sysinfo` fallback |
 | Capability JSON schema `avant.capabilities/v1` | **Verified and implemented** | CLI test parses JSON |
 | CPU/RAM feasibility planning | **Verified and implemented** | Advisory only; no reservation |
 | GPU/VRAM request rejection | **Verified and implemented** | Fails closed with explanation |
-| Windows/macOS CPU discovery | **Proposed** | Current code returns `unsupported` |
+| Windows/macOS CPU discovery | **Implemented, not verified here** | Native branches; requires CI runner results |
 | GPU discovery | **Proposed** | Requires backend-specific probe |
-| CPU execution runtime | **Implemented (built-in workload)** | `avant run`, `avant.execution/v1`; no artifact loader yet |
-| Memory engine and pools | **Proposed** | No allocator or transfer path yet |
-| Scheduler reservations | **Partially implemented** | Feasibility only; no lease/reservation |
+| CPU execution runtime | **Implemented (built-in workload)** | Lifecycle, cancellation, timeout, `avant.execution/v1` |
+| Host memory engine | **Implemented** | Aligned allocation, accounting, CPU runtime integration |
+| Scheduler reservations | **Implemented, process-local** | RAII lease; not machine-wide |
+| Versioned request document | **Implemented** | `avant.request/v1`, `avant plan --request` |
 | Profiler | **Proposed** | Needs runtime metrics |
 | Compute builder | **Proposed** | Needs stable plan schema |
 | C ABI | **Proposed** | Contract sketch only |
@@ -261,7 +264,7 @@ not created empty. They will be added when their first real implementation and t
 | Unified memory semantics across vendors | Correctness and accounting | Do not treat as general VRAM; backend-specific |
 | MIG/vGPU/partitioning support | Capacity and isolation claims | Research per vendor; never add capacity |
 | Distributed transport and failure model | Scope explosion | Deferred until single-node runtime is proven |
-| Windows/macOS discovery | Portability | Proposed; current Linux-only |
+| Windows/macOS discovery | Portability | Native branches exist; CI verification is still required |
 | Artifact and checkpoint ownership | Integration complexity | ZipCloud or caller owns storage; AvanT consumes references |
 | Benchmark hardware availability | Evidence quality | Require recorded hardware/software provenance |
 | Untrusted workload isolation | Security | Platform + OS isolation; no in-process execution |

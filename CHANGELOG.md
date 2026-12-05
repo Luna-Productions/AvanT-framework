@@ -7,15 +7,45 @@ project uses semantic versioning.
 
 ### Added
 
-- `avant plan --workload` and `--framework` for workload-aware planning. Unsupported values are
-  infeasible with explicit reasons.
-- `selected_backend` in feasible `avant.plan/v1` decisions and workload/framework fields in the
-  request object. These are additive fields within the existing contract.
-- CLI tests for unsupported workloads and framework JSON.
+- Effective hardware discovery: host capacity is separate from affinity, cgroup v1/v2 CPU
+  quotas and cgroup memory limits. Fractional quotas are represented as `double`.
+- Native macOS and Windows discovery branches. They are implemented but have not been verified
+  on this Linux development host.
+- `HostMemoryEngine` with aligned host allocation, overflow-safe limits, current/peak accounting
+  and RAII ownership. The CPU runtime now allocates through this engine.
+- Execution lifecycle states, cooperative cancellation with `std::stop_token`, and a real
+  `avant run --timeout-ms` timeout that stops workers before joining them.
+- Process-local `ReservationBook` with RAII leases and release tests for success, timeout and
+  cancellation paths.
+- Workload/framework registry used by the planner, fabric and runtime.
+- Versioned `avant.request/v1` documents and `avant plan --request FILE`.
+- Shared `avant::json` parser/serializer used by request parsing and all JSON writers.
+- Additive effective-capacity, lifecycle, reservation and memory fields in
+  `avant.capabilities/v1`, `avant.fabric/v1`, `avant.plan/v1` and `avant.execution/v1`.
+- Fabric pools for pinned, device, unified and peer memory, all unavailable with zero capacity.
+- cgroup parser fixtures, JSON/request tests, memory-engine tests, reservation tests and CLI
+  tests for request documents and timeouts.
+- CI matrix for Linux GCC, Linux Clang, ASan/UBSan, macOS and Windows, plus an installed-package
+  consumer test.
+- `docs/hardware-discovery.md` and `docs/memory-engine.md`.
 
 ### Changed
 
-- Planner tests cover supported and unsupported workload/framework combinations.
+- Planner decisions use effective CPU and memory capacity rather than host capacity alone.
+- `avant.plan/v1` includes a `capacity` object; `avant.execution/v1` includes `state`,
+  `termination_reason`, `reservation` and `memory` objects.
+- The installer now fails closed when a release checksum is missing or cannot be checked.
+  `--allow-unverified` is an explicit insecure override.
+- `avant run` exits `3` when execution is cancelled or times out.
+- Fabric reports process-local reservations and cooperative cancellation as implemented.
+
+### Notes
+
+- Reservations are process-local. They are not machine-wide, distributed or a node-daemon lease.
+- GPU execution, device memory, pinned memory, unified memory, peer memory, profiler, builder,
+  daemon and distributed execution remain proposed or research work.
+- macOS and Windows results must be reported from their CI runners; local Linux success is not
+  evidence for those platforms.
 
 ## [0.3.0] - 2026-12-05
 

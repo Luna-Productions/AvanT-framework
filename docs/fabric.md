@@ -1,7 +1,7 @@
 # Artificial compute fabric
 
-**Status:** implemented in 0.3.0 as a read-only, measured contract. It does not reserve,
-allocate or execute distributed work.
+**Status:** implemented as a measured contract. It reports process-local reservation support and
+cooperative cancellation, but it does not allocate device memory or execute distributed work.
 
 ## 1. What the fabric is
 
@@ -27,7 +27,16 @@ physical capacity. A pool cannot add CPUs, GPUs, RAM or VRAM.
   "host": { "os": "linux", "architecture": "x86_64" },
   "cpu": {
     "logical_cores": 8,
-    "host_memory": { "total_bytes": 34359738368, "available_bytes": 17179869184 }
+    "affinity_cores": 8,
+    "effective_cpu_cores": 8,
+    "cpu_limit_source": "sched_getaffinity",
+    "host_memory": {
+      "total_bytes": 34359738368,
+      "available_bytes": 17179869184,
+      "effective_total_bytes": 34359738368,
+      "effective_available_bytes": 17179869184,
+      "limit_source": "host"
+    }
   },
   "compute_pools": [
     {
@@ -39,6 +48,8 @@ physical capacity. A pool cannot add CPUs, GPUs, RAM or VRAM.
       "physical_source": "cpu",
       "total_units": 8,
       "available_units": 8,
+      "effective_units": 8,
+      "capacity_source": "sched_getaffinity",
       "available": true,
       "workloads": ["cpu-matmul"],
       "framework_adapters": ["native-cli"],
@@ -66,6 +77,8 @@ physical capacity. A pool cannot add CPUs, GPUs, RAM or VRAM.
       "source": "physical",
       "total_bytes": 34359738368,
       "available_bytes": 17179869184,
+      "effective_total_bytes": 34359738368,
+      "limit_source": "host",
       "available": true,
       "virtualized": false,
       "detail": "Host-backed memory, not device VRAM."
@@ -88,14 +101,16 @@ physical capacity. A pool cannot add CPUs, GPUs, RAM or VRAM.
   "capabilities": {
     "workloads": ["cpu-matmul"],
     "distributed_execution": false,
-    "reservations": false,
-    "cancellation": false,
+    "reservations": true,
+    "reservation_scope": "process-local",
+    "cancellation": true,
     "telemetry": "process-local"
   },
   "allocation": {
-    "reservation_supported": false,
+    "reservation_supported": true,
+    "reservation_scope": "process-local",
     "oversubscription": false,
-    "capacity_basis": "measured_snapshot"
+    "capacity_basis": "effective_snapshot"
   },
   "limitations": ["..."]
 }
@@ -111,7 +126,7 @@ physical capacity. A pool cannot add CPUs, GPUs, RAM or VRAM.
 | `compute_pools[].physical_source` | The measured domain the pool draws from. |
 | `compute_pools[].total_units` | Logical units derived from measured capacity. |
 | `compute_pools[].available_units` | Snapshot; not a reservation. |
-| `memory_pools[].domain` | `host_ram`, `device_memory`, `pinned`, `unified` or `peer`. |
+| `memory_pools[].domain` | `host_ram`, `device_memory`, `pinned_host`, `unified_memory` or `peer_memory`. |
 | `memory_pools[].virtualized` | True only when a real virtualization layer backs the pool. |
 | `framework_adapters[].status` | `implemented`, `proposed`, `experimental` or `blocked`. |
 | `capabilities.*` | False until the feature is implemented and tested. |
@@ -133,12 +148,21 @@ busy".
 
 ### Host AI memory
 
-`host-ai-memory` names the `host_ram` domain. It is host-backed memory, never VRAM. A future
-unified-memory backend must still name the physical domain and transfer policy.
+`host-ai-memory` names the `host_ram` domain. `total_bytes` is physical host RAM;
+`available_bytes` is effective availability after cgroup or RLIMIT limits where implemented. It
+is host-backed memory, never VRAM.
 
-### Device memory
+### Other memory domains
 
-`device-ai-memory` is zero and unavailable. Host RAM is never substituted for it.
+`pinned-host-memory`, `device-ai-memory`, `unified-ai-memory` and `peer-ai-memory` are present
+with `available: false` and zero capacity. Host RAM is never substituted for device memory, and
+no page-locking or peer allocator is claimed.
+
+### Reservation scope
+
+`capabilities.reservations` is true because `ReservationBook` prevents conflicting executions in
+one process. The scope is explicitly `process-local`; it is not a machine-wide lease. A future
+node daemon may provide an authoritative shared service.
 
 ## 5. How clients should use it
 
@@ -151,8 +175,8 @@ unified-memory backend must still name the physical domain and transfer policy.
 
 ## 6. Limits
 
-- No reservation lease or capacity locking.
-- No cancellation or timeout.
+- Reservations are process-local only; there is no cross-process lease.
+- Cancellation and timeout are implemented in the CPU runtime.
 - No multi-node fabric, topology or transport.
 - No GPU, device-memory, profiler or framework adapter beyond the native CLI.
 - No performance estimate; units are scheduling units, not measured throughput.

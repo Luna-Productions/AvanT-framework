@@ -55,6 +55,17 @@ cores, or compute queues.
 A pool has total, reserved, committed and available capacity. Available capacity is a snapshot,
 not a guarantee.
 
+### Effective capacity
+
+The capacity a process may actually use after affinity, cgroup, job-object or other applicable
+limits. Effective capacity is distinct from physical host capacity and **MUST NOT** be reported
+as the host's full capacity when a stricter limit applies.
+
+### Process-local reservation
+
+A reservation whose conflict domain is one operating-system process. It **MUST** be labelled
+`process-local` and **MUST NOT** be described as machine-wide or distributed.
+
 ### Reservation
 
 A lease over capacity for a workload. It has an owner, a scope, a start time, an expiry and a
@@ -156,6 +167,8 @@ not merge the two devices' capacities into one pool unless the backend explicitl
 6. A reservation **MUST** be released when execution ends, fails or is cancelled.
 7. A backend **MUST NOT** be listed as available until a real probe and a real execution test
    have passed on that backend.
+8. Effective capacity **MUST** be reported separately from physical host capacity.
+9. A process-local reservation **MUST NOT** be advertised as machine-wide.
 
 ## 5. Worked examples
 

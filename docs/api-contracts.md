@@ -1,8 +1,8 @@
 # AvanT API contracts
 
-**Status:** `avant.capabilities/v1`, `avant.fabric/v1`, `avant.plan/v1` and
-`avant.execution/v1` are implemented as CLI JSON output. A richer execution request envelope
-and the C ABI are proposed and not implemented.
+**Status:** `avant.capabilities/v1`, `avant.fabric/v1`, `avant.plan/v1`,
+`avant.execution/v1` and `avant.request/v1` are implemented. The C ABI and a daemon API are
+proposed and not implemented.
 
 ## 1. Versioning rules
 
@@ -27,9 +27,19 @@ and the C ABI are proposed and not implemented.
   },
   "cpu": {
     "logical_cores": 4,
+    "affinity_cores": 4,
+    "effective_cpu_cores": 4,
+    "cpu_quota_limited": false,
+    "cpu_limit_source": "sched_getaffinity",
     "host_memory": {
       "total_bytes": 16773596160,
-      "available_bytes": 14417248256
+      "available_bytes": 14417248256,
+      "total_known": true,
+      "available_known": true,
+      "effective_total_bytes": 16773596160,
+      "effective_available_bytes": 14417248256,
+      "memory_limited": false,
+      "limit_source": "host"
     }
   },
   "backends": [
@@ -62,8 +72,14 @@ and the C ABI are proposed and not implemented.
 | `host.os` | Yes | `linux`, `windows`, `macos`, or `unknown` |
 | `host.architecture` | Yes | Measured or compile-time architecture |
 | `cpu.logical_cores` | Yes | Online logical cores at probe time |
-| `cpu.host_memory.total_bytes` | Yes | Host RAM total |
-| `cpu.host_memory.available_bytes` | Yes | Host RAM available at probe time; a snapshot |
+| `cpu.affinity_cores` | Yes | Cores this process may run on |
+| `cpu.effective_cpu_cores` | Yes | Fractional effective quota after affinity/cgroup |
+| `cpu.cpu_limit_source` | Yes | Provenance for the effective CPU limit |
+| `cpu.host_memory.total_bytes` | Yes | Physical host RAM total |
+| `cpu.host_memory.available_bytes` | Yes | Host RAM available at probe time |
+| `cpu.host_memory.effective_total_bytes` | Yes | Effective memory ceiling |
+| `cpu.host_memory.effective_available_bytes` | Yes | Effective availability; unknown is not reported as available |
+| `cpu.host_memory.limit_source` | Yes | Provenance for the effective memory limit |
 | `backends[].id` | Yes | Backend identifier |
 | `backends[].available` | Yes | True only if a real backend probe passed |
 | `backends[].detail` | Yes | Human-readable status |
@@ -119,14 +135,16 @@ are in [fabric.md](fabric.md).
   "capabilities": {
     "workloads": ["cpu-matmul"],
     "distributed_execution": false,
-    "reservations": false,
-    "cancellation": false,
+    "reservations": true,
+    "reservation_scope": "process-local",
+    "cancellation": true,
     "telemetry": "process-local"
   },
   "allocation": {
-    "reservation_supported": false,
+    "reservation_supported": true,
+    "reservation_scope": "process-local",
     "oversubscription": false,
-    "capacity_basis": "measured_snapshot"
+    "capacity_basis": "effective_snapshot"
   },
   "limitations": ["Logical pools do not add physical capacity."]
 }
@@ -141,7 +159,31 @@ Rules:
 - `framework_adapters[].status` is `implemented`, `proposed`, `experimental` or `blocked`.
 - Capacity is a snapshot; no reservation is implied.
 
-## 4. `avant.plan/v1`
+## 4. `avant.request/v1`
+
+`avant plan --request FILE` reads a versioned request document. Unknown additive members are
+ignored. `--request` cannot be combined with explicit resource flags.
+
+```json
+{
+  "schema": "avant.request/v1",
+  "workload": "cpu-matmul",
+  "framework": "native-cli",
+  "resources": {
+    "cpu_cores": 2,
+    "ram_bytes": 1073741824,
+    "gpu_count": 0,
+    "vram_bytes": 0
+  }
+}
+```
+
+`resources` may use exactly one of `ram_bytes`, `ram_mb` or `ram_gb`. Required fields are
+`schema`, `resources.cpu_cores` and a RAM field. The parser rejects malformed JSON, fractional
+CPU cores, unknown schema versions, missing fields and non-positive values. A serialized request
+round-trips through the same parser.
+
+## 5. `avant.plan/v1`
 
 ### 5.1 Current CLI JSON example
 
@@ -155,6 +197,11 @@ Rules:
     "ram_bytes": 1073741824,
     "gpu_count": 0,
     "vram_bytes": 0
+  },
+  "capacity": {
+    "effective_cpu_cores": 4,
+    "effective_ram_bytes": 14417248256,
+    "source": "sched_getaffinity; host"
   },
   "feasible": true,
   "selected_device": "cpu:0",
@@ -173,7 +220,7 @@ missing backend. It never substitutes host RAM for VRAM. An unsupported workload
 produces `feasible: false` with an explicit reason. The `workload`, `framework` and
 `selected_backend` fields are additive within `avant.plan/v1`.
 
-### 4.2 Proposed reservation fields (not implemented)
+### 5.2 Proposed distributed reservation fields (not implemented)
 
 The following fields are proposed for a future `avant.plan/v1` additive update:
 
@@ -207,15 +254,17 @@ The following fields are proposed for a future `avant.plan/v1` additive update:
 `source` must be `physical`, `virtual` or `simulated`. A simulated reservation cannot satisfy a
 physical requirement.
 
-## 5. `avant.execution/v1` (implemented for CPU)
+## 6. `avant.execution/v1` (implemented for CPU)
 
-### 5.1 Current CLI JSON example
+### 6.1 Current CLI JSON example
 
 ```json
 {
   "schema": "avant.execution/v1",
   "workload": "cpu-matmul",
   "succeeded": true,
+  "state": "completed",
+  "termination_reason": "completed",
   "started_at": "2026-12-05T17:00:00Z",
   "finished_at": "2026-12-05T17:00:01Z",
   "requested_threads": 2,
@@ -232,13 +281,13 @@ physical requirement.
   ],
   "warnings": [
     "Execution is checked against a host capability snapshot; no capacity reservation is created.",
-    "Working set is estimated as three uint64 matrices plus vector overhead.",
+    "Working set is estimated as three uint64 matrices plus alignment overhead.",
     "Thread utilization is measured for this process only; it is not a hardware telemetry feed."
   ]
 }
 ```
 
-### 5.2 Field rules
+### 6.2 Field rules
 
 | Field | Required | Meaning |
 | --- | --- | --- |
@@ -255,25 +304,33 @@ physical requirement.
 | `cpu_time_us` | Yes | Process CPU time |
 | `thread_utilization_percent` | Yes | Normalized 0..100, not device telemetry |
 | `peak_rss_bytes` | Yes | Linux peak RSS; `0` when unavailable |
+| `state` | Additive | `running`, `completed`, `cancelled`, `timed_out` or `failed` |
+| `termination_reason` | Additive | `completed`, `cancellation` or `timeout` |
+| `effective_cpu_cores` / `cpu_limit_source` | Additive | Effective CPU snapshot and provenance |
+| `timeout_ms` / `cancelled` / `timed_out` | Additive | Timeout and cancellation evidence |
+| `reservation` | Additive | Process-local lease, scope, CPU and memory |
+| `memory` | Additive | Host domain, current and peak allocation bytes |
 | `reasons` / `warnings` | Yes | Must state measurement and reservation boundaries |
 
 A report must not be used to claim GPU, VRAM, device-memory or host-wide telemetry. Those
 fields do not exist in this contract.
 
-### 5.3 Proposed richer request envelope
+### 6.3 Proposed richer request envelope
 
 A future additive contract should carry artifacts, resources, constraints, checkpoints and a
-telemetry endpoint. The current CLI accepts only a built-in workload, matrix size, thread count
-and optional RAM bound. Do not send cloud credentials or plain-text secrets in a future
-`environment` map; use a secret reference.
+telemetry endpoint. The current CLI accepts a built-in workload, matrix size, thread count,
+optional RAM bound and timeout; planning accepts a versioned `avant.request/v1` document. Do not
+send cloud credentials or plain-text secrets in a future `environment` map; use a secret
+reference.
 
-### 5.4 Cancellation (proposed)
+### 6.4 Cancellation and timeout
 
-Cancellation is not implemented in 0.3.0. A future request/response pair must define a bounded
-cancellation guarantee and the state after cancellation. Until then, callers must treat
-execution as non-cancellable.
+In-process cooperative cancellation and timeout are implemented through `std::stop_token`.
+Workers are joined before the report is returned, and cancellation/timeout reports have
+`succeeded: false`, an explicit state and no checksum. Cross-process or distributed cancellation
+is not implemented; a caller that kills the process is outside the reservation model.
 
-## 6. Error model
+## 7. Error model
 
 All contracts use a stable error object:
 
@@ -304,7 +361,7 @@ All contracts use a stable error object:
 | `avant.timeout` | Deadline exceeded | Maybe |
 | `avant.internal` | Unexpected implementation failure | Maybe |
 
-## 7. C ABI sketch (proposed, not implemented)
+## 8. C ABI sketch (proposed, not implemented)
 
 The C ABI is for trusted native embedding. It must not expose C++ types.
 
@@ -347,7 +404,7 @@ Rules:
 - The client owns no caller memory beyond the call.
 - The ABI is versioned independently of JSON schemas.
 
-## 8. Compatibility matrix
+## 9. Compatibility matrix
 
 | Contract | Status | Compatibility |
 | --- | --- | --- |
@@ -357,7 +414,7 @@ Rules:
 | `avant.execution/v1` | Implemented (CPU) | Additive fields allowed; major bump for breaking |
 | C ABI | Proposed | `abi_version` + `struct_size` negotiation |
 
-## 9. Security rules for contracts
+## 10. Security rules for contracts
 
 - Never include provider credentials, access tokens or private keys.
 - Secret references are opaque identifiers resolved by the platform.
@@ -365,3 +422,34 @@ Rules:
 - Logs must redact secret values and personal data.
 - A contract does not grant permission to access a device; the platform must grant it.
 - Fail closed on unknown required capabilities.
+
+
+## 11. Additive execution lifecycle fields
+
+`avant.execution/v1` remains backward-compatible. Consumers may ignore these fields:
+
+```json
+{
+  "state": "timed_out",
+  "termination_reason": "timeout",
+  "timeout_ms": 30000,
+  "cancelled": false,
+  "timed_out": true,
+  "effective_cpu_cores": 4,
+  "cpu_limit_source": "sched_getaffinity",
+  "reservation": {
+    "acquired": true,
+    "scope": "process-local",
+    "cpu_cores": 2,
+    "memory_bytes": 100663296
+  },
+  "memory": {
+    "domain": "host_ram",
+    "current_bytes": 100663296,
+    "peak_bytes": 100663296
+  }
+}
+```
+
+A cancellation or timeout report has `succeeded: false`, a lifecycle state, a termination reason
+and no result checksum. A successful report keeps the original checksum and timing fields.

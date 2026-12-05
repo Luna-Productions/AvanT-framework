@@ -31,16 +31,16 @@ between measured capability and claims.
 | --- | --- | --- | --- |
 | P0 | The project had no way to execute a workload, so it could not be a compute framework yet. | `avant` exposed only `doctor` and `plan`; docs said execution was not implemented. | **Implemented** `avant run` with a deterministic CPU matrix-multiply workload, threaded execution, measured wall/CPU time, checksum and peak RSS. |
 | P0 | A runtime report could be confused with device telemetry. | No runtime module existed. | The report labels process-local CPU utilization and estimated working set explicitly. GPU telemetry is still absent and not claimed. |
-| P1 | The planner is advisory and creates no reservation. | `plan()` warnings and `docs/architecture.md`. | Kept advisory; `run` revalidates against a measured snapshot. Reservation leases remain next work. |
-| P1 | No cancellation or timeout in the execution path. | New `Runtime::execute` has no cancellation token. | Open. The API shape must be decided before adding threads that cannot be stopped. |
+| P1 | The planner is advisory and creates no reservation. | `plan()` warnings and `docs/architecture.md`. | Planner remains advisory; `run` acquires a process-local RAII reservation. |
+| P1 | No cancellation or timeout in the execution path. | New `Runtime::execute` has no cancellation token. | **Fixed:** cooperative `std::stop_token`, timer timeout, joined workers. |
 | P1 | No versioned execution artifact format. | `cpu-matmul` is a built-in workload, not a file format. | Open. A versioned artifact is required before arbitrary model or kernel input. |
 | P1 | No GPU discovery or execution. | `capabilities.cpp` reports `gpu: false`. | Correctly fail-closed. Do not add a backend until it discovers and executes a test kernel. |
 | P1 | No logical AI fabric contract; clients could confuse logical units with physical capacity. | No fabric module existed. | **Implemented** `avant.fabric/v1` with physical provenance, zero-capacity unavailable pools, framework adapter status and explicit limitations. |
 | P2 | `avant plan` accepted RAM/VRAM only in whole gigabytes, so a 512 MB request became 1 GB. | `main.cpp` parsed `--ram-gb`/`--vram-gb`. | **Fixed** with additive `--ram-mb`/`--vram-mb`; ZipCloud sends exact megabytes. |
-| P1 | No profiler, memory engine, builder or distributed scheduler. | Architecture marks them proposed. | Open by design; a profiler without a runtime would invent metrics. |
-| P2 | JSON escaping was duplicated in three modules. | `capabilities.cpp`, `planner.cpp`, `execution.cpp`. | Runtime has a local helper; consolidation into `core/json` is next cleanup. |
+| P1 | No profiler, memory engine, builder or distributed scheduler. | Architecture marks them proposed. | Host memory engine implemented; profiler, builder and distributed scheduler remain open. |
+| P2 | JSON escaping was duplicated in three modules. | `capabilities.cpp`, `planner.cpp`, `execution.cpp`. | **Fixed:** shared `avant::json` parser/serializer. |
 | P2 | Pre-1.0 package compatibility used `SameMajorVersion`, which treats all 0.x versions as compatible. | `CMakeLists.txt`. | Changed to `SameMinorVersion` for the 0.2.0 package. |
-| P2 | CI runs only Linux/GCC. | `.github/workflows/ci.yml`. | Open. Add a Clang and release-preset matrix. |
+| P2 | CI runs only Linux/GCC. | `.github/workflows/ci.yml`. | **Expanded:** GCC, Clang, ASan/UBSan, macOS, Windows and installed-package consumer. |
 
 ## 4. What changed in 0.3.0
 
@@ -107,3 +107,32 @@ Remaining integration work:
 5. Keep the process boundary; do not move execution into the C# control plane.
 
 This is deliberately a process boundary, not an in-process C#/C++ ABI.
+
+## 8. Follow-up implementation audit (same date, later increment)
+
+| Previous finding | Resolution | Evidence |
+| --- | --- | --- |
+| Linux discovery reported host capacity only | **Fixed** | cgroup v1/v2, affinity, cpuset, fractional quota and effective memory fields; fixtures in `tests/test_main.cpp` |
+| No cancellation or timeout | **Fixed** | `std::stop_token` worker checks, timer-driven timeout, cancellation/timeout reports; CLI timeout test |
+| No reservations | **Implemented, process-local** | `ReservationBook` and RAII lease; not machine-wide |
+| No memory engine | **Implemented for host RAM** | `HostMemoryEngine`, aligned allocation, current/peak accounting, runtime integration |
+| JSON escaping duplicated | **Fixed** | `avant::json` parser/serializer in `core/json.cpp` |
+| Scattered workload/framework strings | **Fixed** | `scheduler/registry.cpp` used by planner, fabric and runtime |
+| No declarative request | **Implemented** | `avant.request/v1`, `avant plan --request`, fixture and round-trip tests |
+| Installer skipped missing checksums | **Fixed** | fail-closed verification; `--allow-unverified` is explicit |
+| CI was Linux/GCC only | **Expanded** | Linux GCC/Clang, ASan/UBSan, macOS and Windows jobs plus installed-package consumer |
+| GPU support | **Still proposed** | No real GPU backend, hardware or test. Not claimed. |
+| Profiler, builder, daemon, distributed execution | **Still proposed/research** | No implementation. Not claimed. |
+
+Verification in this increment:
+
+```bash
+cmake --preset dev
+cmake --build --preset dev
+ctest --preset dev --output-on-failure
+```
+
+Local results: 19/19 CTest tests passed on Linux/GCC. The unit executable covers discovery
+fixtures, JSON, request validation, memory accounting, reservations, cancellation, timeout,
+planner decisions and contracts. macOS and Windows jobs were added but were not executed in this
+Linux environment; they must not be reported as passed until the CI runners complete.

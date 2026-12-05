@@ -40,6 +40,8 @@ jobs:
             -DAVANT_BUILD_TESTS=OFF \
             -DCMAKE_INSTALL_PREFIX="$PWD/stage"
           cmake --build build/release --parallel
+          ./build/release/avant version
+          ./build/release/avant doctor --json | python3 -m json.tool > /dev/null
           cmake --install build/release
           stable="dist/avant-${{ matrix.asset_os }}-${{ matrix.arch }}.tar.gz"
           versioned="dist/avant-${version}-${{ matrix.asset_os }}-${{ matrix.arch }}.tar.gz"

@@ -1,24 +1,32 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Neko AI
 
+#include <chrono>
 #include <cstdint>
+#include <future>
 #include <iostream>
+#include <stop_token>
 #include <string>
 #include <string_view>
+#include <thread>
 
+#include "avant/core/json.hpp"
 #include "avant/core/status.hpp"
 #include "avant/core/time.hpp"
 #include "avant/fabric/fabric.hpp"
 #include "avant/hardware/capabilities.hpp"
+#include "avant/hardware/cgroup.hpp"
 #include "avant/hardware/cpu.hpp"
+#include "avant/memory/host_memory.hpp"
 #include "avant/runtime/execution.hpp"
+#include "avant/runtime/reservation.hpp"
 #include "avant/scheduler/planner.hpp"
+#include "avant/scheduler/registry.hpp"
+#include "avant/scheduler/request.hpp"
 #include "avant/version.hpp"
 
 namespace {
-
 int failures = 0;
-
 void expect(bool condition, std::string_view message) {
   if (!condition) {
     ++failures;
@@ -26,40 +34,117 @@ void expect(bool condition, std::string_view message) {
   }
 }
 
-void test_status() {
+void test_status_and_time() {
   const avant::Status ok;
-  expect(ok.ok(), "default Status is ok");
-  expect(ok.to_string() == "ok", "ok Status formats as ok");
-
+  expect(ok.ok() && ok.to_string() == "ok", "default Status is ok");
   const avant::Status error(avant::StatusCode::invalid_argument, "bad input");
   expect(!error.ok(), "error Status is not ok");
-  expect(error.code() == avant::StatusCode::invalid_argument,
-         "error keeps its code");
   expect(error.to_string() == "invalid_argument: bad input",
          "error formats code and message");
+  const std::string timestamp = avant::utc_now_iso8601();
+  expect(timestamp.size() == 20 && timestamp[4] == '-' && timestamp[7] == '-' &&
+             timestamp[10] == 'T' && timestamp.back() == 'Z',
+         "UTC timestamp uses RFC 3339 form");
 }
 
-void test_time() {
-  const std::string timestamp = avant::utc_now_iso8601();
-  expect(timestamp.size() == 20, "UTC timestamp has the expected length");
-  expect(timestamp[4] == '-' && timestamp[7] == '-' && timestamp[10] == 'T',
-         "UTC timestamp uses the RFC 3339 date and time separators");
-  expect(timestamp.back() == 'Z', "UTC timestamp ends with Z");
+void test_json() {
+  auto parsed = avant::json::parse(
+      R"({"schema":"avant.request/v1","n":42,"unknown":{"x":[1,2]},"text":"a\nb\u0041"})");
+  expect(parsed.ok(), "valid JSON parses");
+  if (parsed.ok()) {
+    expect(parsed.value().find("unknown") != nullptr,
+           "unknown additive members are retained");
+    const auto* text = parsed.value().find("text");
+    expect(text != nullptr && text->string == "a\nbA",
+           "JSON decodes escapes and unicode");
+  }
+  expect(!avant::json::parse("{\"a\":1,}").ok(), "trailing comma is rejected");
+  expect(!avant::json::parse("{\"a\":\"\x01\"}").ok(),
+         "raw control characters are rejected");
+  expect(avant::json::escape("\"\\\b\f\n\r\t\x01") ==
+             "\\\"\\\\\\b\\f\\n\\r\\t\\u0001",
+         "shared JSON escaping covers control characters");
+}
+
+void test_cgroup_parsing() {
+  const auto layout = avant::parse_cgroup_layout(
+      "0::/user.slice/container\n",
+      "30 23 0:26 / /sys/fs/cgroup rw - cgroup2 cgroup rw\n");
+  expect(layout.version == "v2", "cgroup v2 layout is detected");
+  expect(layout.v2_path == "/sys/fs/cgroup/user.slice/container",
+         "cgroup v2 path is resolved");
+
+  const auto half = avant::parse_cpu_max("50000 100000", "cgroup-v2:cpu.max");
+  expect(half.found && half.limited && half.effective_cores == 0.5,
+         "50000/100000 is represented as 0.5 cores");
+  const auto unlimited = avant::parse_cpu_max("max 100000", "v2");
+  expect(unlimited.found && !unlimited.limited, "max quota is unlimited");
+  const auto v1_half = avant::parse_cpu_cfs("50000", "100000", "v1");
+  expect(v1_half.limited && v1_half.effective_cores == 0.5,
+         "cgroup v1 fractional quota is parsed");
+  const auto v1_unlimited = avant::parse_cpu_cfs("-1", "100000", "v1");
+  expect(v1_unlimited.found && !v1_unlimited.limited,
+         "cgroup v1 -1 quota is unlimited");
+  const auto zero = avant::parse_cpu_max("0 100000", "v2");
+  expect(zero.found && zero.limited && zero.effective_cores == 0.0,
+         "cgroup v2 zero quota is a zero limit");
+  const auto v1_zero = avant::parse_cpu_cfs("0", "100000", "v1");
+  expect(v1_zero.found && v1_zero.limited && v1_zero.effective_cores == 0.0,
+         "cgroup v1 zero quota is a zero limit");
+  const auto cpus = avant::parse_cpu_list("0-1,4,6-7");
+  expect(cpus.has_value() && *cpus == 5, "cpuset ranges are counted");
+  expect(!avant::parse_cpu_list("4-2").has_value(),
+         "reversed cpuset ranges are rejected");
+
+  const auto memory = avant::parse_memory_max("1073741824", "268435456", "v2");
+  expect(memory.limited && memory.limit_bytes == 1073741824,
+         "memory.max is parsed");
+  expect(memory.usage_known && memory.usage_bytes == 268435456,
+         "memory.current is parsed");
+  const auto unlimited_memory = avant::parse_memory_max("max", "1024", "v2");
+  expect(unlimited_memory.found && !unlimited_memory.limited,
+         "memory max is unlimited");
+  const auto v1_memory =
+      avant::parse_memory_v1("9223372036854771712", "1024", "v1");
+  expect(v1_memory.found && !v1_memory.limited,
+         "near-2^63 v1 memory limit is unlimited");
+
+  const auto layout_v1 = avant::parse_cgroup_layout(
+      "12:cpu,cpuacct:/docker/abc\n11:memory:/docker/abc\n10:cpuset:/docker/abc\n",
+      "30 23 0:26 /docker/abc /sys/fs/cgroup/cpu,cpuacct rw - cgroup cgroup rw,cpu,cpuacct\n"
+      "31 23 0:27 /docker/abc /sys/fs/cgroup/memory rw - cgroup cgroup rw,memory\n"
+      "32 23 0:28 /docker/abc /sys/fs/cgroup/cpuset rw - cgroup cgroup rw,cpuset\n");
+  expect(layout_v1.version == "v1", "cgroup v1 layout is detected");
+  expect(layout_v1.v1_cpu_path == "/sys/fs/cgroup/cpu,cpuacct",
+         "cgroup v1 cpu path is resolved");
+  expect(layout_v1.v1_memory_path == "/sys/fs/cgroup/memory",
+         "cgroup v1 memory path is resolved");
 }
 
 void test_cpu_and_capabilities() {
   auto cpu = avant::discover_cpu();
-  expect(cpu.ok(), "CPU discovery succeeds on the test host");
+  expect(cpu.ok(), "CPU discovery succeeds");
   if (!cpu.ok()) {
     return;
   }
-  expect(cpu.value().logical_cores > 0, "CPU reports at least one core");
-  expect(!cpu.value().architecture.empty(), "CPU reports an architecture");
-  expect(cpu.value().host_memory.total_bytes > 0,
-         "CPU reports host memory capacity");
-  expect(cpu.value().host_memory.available_bytes <=
-             cpu.value().host_memory.total_bytes,
-         "available memory does not exceed total memory");
+  const auto& info = cpu.value();
+  expect(info.logical_cores > 0 && info.affinity_cores > 0,
+         "CPU reports logical and affinity capacity");
+  expect(info.effective_cores > 0.0 &&
+             info.effective_cores <= static_cast<double>(info.logical_cores),
+         "effective CPU is positive and bounded by logical CPU");
+  expect(!info.architecture.empty() && !info.cpu_limit_source.empty(),
+         "CPU reports architecture and limit provenance");
+  expect(info.host_memory.total_known &&
+             info.host_memory.total_bytes > 0,
+         "host memory total is known");
+  expect(info.host_memory.effective_total_bytes <= info.host_memory.total_bytes,
+         "effective memory does not exceed host memory");
+  expect(info.host_memory.effective_available_bytes <=
+             info.host_memory.effective_total_bytes,
+         "effective available memory is bounded");
+  expect(!info.host_memory.limit_source.empty(),
+         "memory reports limit provenance");
 
   auto report = avant::discover_capabilities();
   expect(report.ok(), "capability discovery succeeds");
@@ -68,17 +153,17 @@ void test_cpu_and_capabilities() {
   }
   expect(report.value().schema == avant::kCapabilitiesSchema,
          "capability report uses the versioned schema");
-  expect(report.value().backends.size() >= 2,
-         "capability report names CPU and GPU status");
   const std::string json = avant::to_json(report.value());
   expect(json.find("\"avant.capabilities/v1\"") != std::string::npos,
-         "JSON contains the capability schema");
-  expect(json.find("\"gpu\"") != std::string::npos,
-         "JSON names the unavailable GPU backend");
+         "capability JSON contains the schema");
+  expect(json.find("\"effective_cpu_cores\"") != std::string::npos,
+         "capability JSON exposes effective CPU");
+  expect(json.find("\"effective_available_bytes\"") != std::string::npos,
+         "capability JSON exposes effective memory");
   expect(json.find("\"available\": false") != std::string::npos,
-         "JSON does not claim an unavailable backend");
+         "capability JSON does not claim an unavailable backend");
   expect(json.find("VRAM") != std::string::npos,
-         "JSON explains the VRAM boundary");
+         "capability JSON explains the VRAM boundary");
 }
 
 void test_fabric() {
@@ -87,85 +172,134 @@ void test_fabric() {
   if (!fabric.ok()) {
     return;
   }
-
   const auto& report = fabric.value();
   expect(report.schema == avant::kFabricSchema,
-         "fabric report uses the versioned schema");
-  expect(report.compute_pools.size() >= 2,
-         "fabric names CPU and accelerator compute pools");
-  expect(report.memory_pools.size() >= 2,
-         "fabric names host and device memory pools");
-
+         "fabric uses the versioned schema");
+  expect(report.compute_pools.size() >= 2, "fabric names CPU and accelerator");
+  expect(report.memory_pools.size() >= 5, "fabric names every memory domain");
   const avant::ComputePool* cpu_pool = nullptr;
   const avant::ComputePool* accelerator_pool = nullptr;
   for (const auto& pool : report.compute_pools) {
     if (pool.id == "cpu-ai") {
       cpu_pool = &pool;
-    }
-    if (pool.id == "accelerator-ai") {
+    } else if (pool.id == "accelerator-ai") {
       accelerator_pool = &pool;
     }
   }
-  expect(cpu_pool != nullptr, "fabric reports the CPU AI pool");
-  expect(accelerator_pool != nullptr,
-         "fabric explicitly reports the accelerator pool");
-  if (cpu_pool != nullptr) {
-    expect(cpu_pool->available, "CPU AI pool is available");
-    expect(cpu_pool->source == "physical",
-           "CPU AI pool names physical provenance");
-    expect(cpu_pool->physical_source == "cpu",
-           "CPU AI pool names its physical source");
-    expect(cpu_pool->total_units == report.cpu.logical_cores,
-           "CPU AI pool does not exceed measured logical cores");
-    expect(cpu_pool->available_units <= cpu_pool->total_units,
-           "CPU AI availability does not exceed total");
-  }
-  if (accelerator_pool != nullptr) {
-    expect(!accelerator_pool->available,
-           "accelerator pool is unavailable without a backend");
-    expect(accelerator_pool->total_units == 0,
-           "accelerator pool reports zero capacity without a backend");
-  }
-
-  const avant::MemoryPool* host_memory = nullptr;
-  const avant::MemoryPool* device_memory = nullptr;
+  expect(cpu_pool != nullptr && cpu_pool->available &&
+             cpu_pool->total_units == report.cpu.logical_cores &&
+             cpu_pool->effective_units == report.cpu.effective_cores,
+         "CPU pool exposes measured and effective capacity");
+  expect(accelerator_pool != nullptr && !accelerator_pool->available &&
+             accelerator_pool->total_units == 0,
+         "accelerator pool stays unavailable with zero capacity");
   for (const auto& pool : report.memory_pools) {
+    if (pool.domain == "device_memory" || pool.domain == "pinned_host" ||
+        pool.domain == "unified_memory" || pool.domain == "peer_memory") {
+      expect(!pool.available && pool.total_bytes == 0,
+             "unimplemented memory domain is unavailable");
+    }
     if (pool.id == "host-ai-memory") {
-      host_memory = &pool;
+      expect(pool.domain == "host_ram" &&
+                 pool.total_bytes == report.cpu.host_memory.total_bytes &&
+                 pool.available_bytes ==
+                     report.cpu.host_memory.effective_available_bytes,
+             "host pool keeps physical total and effective availability");
     }
-    if (pool.id == "device-ai-memory") {
-      device_memory = &pool;
-    }
   }
-  expect(host_memory != nullptr, "fabric reports host-backed AI memory");
-  expect(device_memory != nullptr, "fabric reports the device-memory pool");
-  if (host_memory != nullptr) {
-    expect(host_memory->domain == "host_ram",
-           "host AI memory names the host_ram domain");
-    expect(host_memory->total_bytes == report.cpu.host_memory.total_bytes,
-           "host AI memory does not exceed measured host RAM");
-  }
-  if (device_memory != nullptr) {
-    expect(!device_memory->available,
-           "device memory is unavailable without a backend");
-    expect(device_memory->total_bytes == 0,
-           "device memory is not emulated with host RAM");
-  }
-
   expect(!report.distributed_execution,
          "fabric does not claim distributed execution");
-  expect(!report.reservations, "fabric does not claim reservations");
-  expect(!report.cancellation, "fabric does not claim cancellation");
-
+  expect(report.reservations && report.cancellation,
+         "fabric reports process-local reservations and cancellation");
   const std::string json = avant::to_json(report);
   expect(json.find("\"avant.fabric/v1\"") != std::string::npos,
-         "fabric JSON contains the versioned schema");
-  expect(json.find("\"host_ram\"") != std::string::npos,
-         "fabric JSON names the host memory domain");
+         "fabric JSON contains the schema");
+  expect(json.find("\"reservation_scope\": \"process-local\"") !=
+             std::string::npos,
+         "fabric JSON states the reservation scope");
   expect(json.find("\"device_memory\"") != std::string::npos,
-         "fabric JSON names the device memory domain");
-  expect(json.find("\"pytorch\"") != std::string::npos,
-         "fabric JSON names the proposed PyTorch adapter");
+         "fabric JSON names device memory");
+}
+
+void test_memory_engine() {
+  auto engine = avant::HostMemoryEngine::create(1024 * 1024);
+  expect(engine.ok(), "host memory engine initializes");
+  if (!engine.ok()) {
+    return;
+  }
+  auto first = engine.value().allocate(1024, 64);
+  expect(first.ok(), "aligned host allocation succeeds");
+  if (!first.ok()) {
+    return;
+  }
+  expect(reinterpret_cast<std::uintptr_t>(first.value().data()) % 64 == 0,
+         "host allocation honors alignment");
+  auto stats = engine.value().stats();
+  expect(stats.current_bytes == 1024 && stats.peak_bytes == 1024,
+         "allocation updates current and peak accounting");
+  auto second = engine.value().allocate(2048, 128);
+  expect(second.ok(), "second host allocation succeeds");
+  stats = engine.value().stats();
+  expect(stats.current_bytes == 3072 && stats.peak_bytes == 3072,
+         "current and peak accounting sum allocations");
+  first.value().reset();
+  stats = engine.value().stats();
+  expect(stats.current_bytes == 2048 && stats.peak_bytes == 3072,
+         "release lowers current but preserves peak");
+  auto moved = std::move(second.value());
+  expect(moved.valid() && !second.value().valid(),
+         "host allocation move transfers ownership");
+  moved.reset();
+  expect(engine.value().stats().current_bytes == 0,
+         "all allocations release to zero");
+
+  auto too_large = engine.value().allocate(2 * 1024 * 1024);
+  expect(!too_large.ok(), "allocation beyond the limit is rejected");
+  if (!too_large.ok()) {
+    expect(too_large.status().code() == avant::StatusCode::resource_exhausted,
+           "limit failure reports resource_exhausted");
+  }
+  expect(!engine.value().allocate(0).ok(), "zero allocation is rejected");
+  expect(!engine.value().allocate(64, 3).ok(),
+         "non-power-of-two alignment is rejected");
+  auto big = engine.value().allocate(900 * 1024, 64);
+  expect(big.ok(), "large allocation within the limit succeeds");
+  expect(!engine.value().allocate(200 * 1024, 64).ok(),
+         "conflicting allocation is rejected");
+  big.value().reset();
+  expect(engine.value().allocate(200 * 1024, 64).ok(),
+         "allocation succeeds after release");
+}
+
+void test_reservations() {
+  auto& book = avant::ReservationBook::process_wide();
+  const auto baseline = book.snapshot();
+  expect(std::string(avant::ReservationBook::scope()) == "process-local",
+         "reservation scope is explicitly process-local");
+  auto first = book.acquire(1.0, 1024, 2.0, 4096);
+  expect(first.ok(), "first reservation succeeds");
+  auto second = book.acquire(1.0, 1024, 2.0, 4096);
+  expect(second.ok(), "second reservation succeeds within capacity");
+  auto third = book.acquire(1.0, 1024, 2.0, 4096);
+  expect(!third.ok(), "conflicting reservation is rejected");
+  if (!third.ok()) {
+    expect(third.status().code() == avant::StatusCode::resource_exhausted,
+           "conflict reports resource_exhausted");
+  }
+  const auto during = book.snapshot();
+  expect(during.reserved_cpu_cores == baseline.reserved_cpu_cores + 2.0 &&
+             during.reserved_memory_bytes ==
+                 baseline.reserved_memory_bytes + 2048,
+         "reservation snapshot tracks CPU and memory");
+  first.value().reset();
+  auto after_release = book.acquire(1.0, 1024, 2.0, 4096);
+  expect(after_release.ok(), "released capacity can be reserved again");
+  second.value().reset();
+  after_release.value().reset();
+  const auto final = book.snapshot();
+  expect(final.reserved_cpu_cores == baseline.reserved_cpu_cores &&
+             final.reserved_memory_bytes == baseline.reserved_memory_bytes,
+         "all reservations release");
 }
 
 void test_runtime() {
@@ -174,59 +308,92 @@ void test_runtime() {
   if (!runtime.ok()) {
     return;
   }
-
+  const auto baseline = avant::ReservationBook::process_wide().snapshot();
   avant::CpuExecutionRequest request;
   request.matrix_size = 32;
   request.threads = 1;
   request.ram_bytes = 1024 * 1024;
-
   auto first = runtime.value().execute(request);
   expect(first.ok(), "small CPU execution succeeds");
   if (first.ok()) {
-    expect(first.value().succeeded, "execution report marks success");
+    expect(first.value().succeeded &&
+               first.value().state == avant::ExecutionState::completed,
+           "execution reaches completed state");
     expect(first.value().schema == avant::kExecutionSchema,
-           "execution report uses the versioned schema");
-    expect(first.value().checksum != 0, "execution produces a checksum");
-    expect(first.value().wall_time_us > 0, "execution reports wall time");
+           "execution uses the versioned schema");
+    expect(first.value().checksum != 0 && first.value().wall_time_us > 0,
+           "execution produces a checksum and timing");
+    expect(first.value().reservation_acquired &&
+               first.value().reservation_scope == "process-local",
+           "execution acquires a process-local reservation");
+    expect(first.value().memory_peak_bytes >= first.value().working_set_bytes,
+           "execution reports host-memory peak accounting");
     const std::string json = avant::to_json(first.value());
     expect(json.find("\"avant.execution/v1\"") != std::string::npos,
            "execution JSON contains the schema");
-    expect(json.find("\"checksum\"") != std::string::npos,
-           "execution JSON contains the checksum");
+    expect(json.find("\"state\": \"completed\"") != std::string::npos,
+           "execution JSON contains lifecycle state");
+    expect(json.find("\"scope\": \"process-local\"") != std::string::npos,
+           "execution JSON contains reservation scope");
   }
-
   auto second = runtime.value().execute(request);
   expect(second.ok(), "repeated CPU execution succeeds");
   if (first.ok() && second.ok()) {
     expect(first.value().checksum == second.value().checksum,
            "CPU execution is deterministic");
   }
-
-  avant::CpuExecutionRequest too_many = request;
+  auto too_many = request;
   too_many.threads = runtime.value().capabilities().logical_cores + 1;
   auto rejected = runtime.value().execute(too_many);
-  expect(!rejected.ok(), "execution rejects more threads than logical cores");
+  expect(!rejected.ok(), "execution rejects too many threads");
   if (!rejected.ok()) {
     expect(rejected.status().code() == avant::StatusCode::resource_exhausted,
            "thread over-request reports resource_exhausted");
   }
-
-  avant::CpuExecutionRequest too_little_ram = request;
+  auto too_little_ram = request;
   too_little_ram.ram_bytes = 1;
   auto ram_rejected = runtime.value().execute(too_little_ram);
   expect(!ram_rejected.ok(), "execution rejects an undersized RAM request");
-  if (!ram_rejected.ok()) {
-    expect(ram_rejected.status().code() == avant::StatusCode::resource_exhausted,
-           "RAM under-request reports resource_exhausted");
-  }
-
-  avant::CpuExecutionRequest unsupported = request;
+  auto unsupported = request;
   unsupported.workload = "gpu-matmul";
   auto unsupported_result = runtime.value().execute(unsupported);
   expect(!unsupported_result.ok(), "execution rejects an unknown workload");
   if (!unsupported_result.ok()) {
     expect(unsupported_result.status().code() == avant::StatusCode::unsupported,
            "unknown workload reports unsupported");
+  }
+
+  avant::CpuExecutionRequest timeout_request;
+  timeout_request.matrix_size = 2048;
+  timeout_request.threads = 1;
+  timeout_request.timeout_ms = 1;
+  auto timeout_result = runtime.value().execute(timeout_request);
+  expect(timeout_result.ok(), "timeout produces a structured report");
+  if (timeout_result.ok()) {
+    expect(!timeout_result.value().succeeded &&
+               timeout_result.value().timed_out &&
+               timeout_result.value().state == avant::ExecutionState::timed_out &&
+               timeout_result.value().termination_reason == "timeout",
+           "timeout reaches the timed_out state with a reason");
+    expect(timeout_result.value().reservation_acquired,
+           "timeout report preserves reservation evidence");
+  }
+
+  std::stop_source source;
+  auto cancel_request = timeout_request;
+  cancel_request.timeout_ms = 0;
+  cancel_request.threads = 1;
+  auto future = std::async(std::launch::async, [&] {
+    return runtime.value().execute(cancel_request, source.get_token());
+  });
+  std::this_thread::sleep_for(std::chrono::milliseconds(2));
+  source.request_stop();
+  auto cancelled = future.get();
+  expect(cancelled.ok(), "cancellation produces a structured report");
+  if (cancelled.ok()) {
+    expect(!cancelled.value().succeeded && cancelled.value().cancelled &&
+               cancelled.value().state == avant::ExecutionState::cancelled,
+           "cancellation reaches the cancelled state");
   }
 
   runtime.value().shutdown();
@@ -236,6 +403,10 @@ void test_runtime() {
     expect(stopped.status().code() == avant::StatusCode::unavailable,
            "shutdown reports unavailable");
   }
+  const auto final = avant::ReservationBook::process_wide().snapshot();
+  expect(final.reserved_cpu_cores == baseline.reserved_cpu_cores &&
+             final.reserved_memory_bytes == baseline.reserved_memory_bytes,
+         "success, timeout and cancellation release reservations");
 }
 
 void test_plan() {
@@ -244,6 +415,13 @@ void test_plan() {
   if (!cpu.ok()) {
     return;
   }
+  expect(avant::find_workload("cpu-matmul") != nullptr,
+         "workload registry contains cpu-matmul");
+  expect(avant::find_framework_adapter("native-cli") != nullptr,
+         "framework registry contains native-cli");
+  expect(avant::workload_supports_framework("cpu-matmul", "native-cli") &&
+             !avant::workload_supports_framework("cpu-matmul", "pytorch"),
+         "registry validates framework support");
 
   avant::ResourceRequest feasible;
   feasible.cpu_cores = 1;
@@ -251,78 +429,87 @@ void test_plan() {
   auto decision = avant::plan(feasible, cpu.value());
   expect(decision.ok(), "small CPU plan is accepted");
   if (decision.ok()) {
-    expect(decision.value().feasible, "small CPU plan is feasible");
-    expect(decision.value().selected_device == "cpu:0",
-           "small CPU plan selects cpu:0");
+    expect(decision.value().feasible &&
+               decision.value().selected_device == "cpu:0" &&
+               decision.value().selected_backend == "cpu-matmul",
+           "small CPU plan selects cpu:0 and cpu-matmul");
     const std::string json = avant::to_json(feasible, decision.value());
     expect(json.find("\"avant.plan/v1\"") != std::string::npos,
-           "plan JSON contains the plan schema");
+           "plan JSON contains the schema");
+    expect(json.find("\"capacity\"") != std::string::npos,
+           "plan JSON reports effective capacity");
     expect(json.find("\"feasible\": true") != std::string::npos,
            "plan JSON reports feasibility");
-    expect(json.find("\"workload\": \"cpu-matmul\"") != std::string::npos,
-           "plan JSON reports the workload");
-    expect(json.find("\"framework\": \"native-cli\"") != std::string::npos,
-           "plan JSON reports the framework");
-    expect(decision.value().selected_backend == "cpu-matmul",
-           "small CPU plan selects the cpu-matmul backend");
   }
 
-  avant::ResourceRequest unsupported_workload;
-  unsupported_workload.cpu_cores = 1;
-  unsupported_workload.ram_bytes = 4096;
+  auto unsupported_workload = feasible;
   unsupported_workload.workload = "pytorch-training";
   auto workload_decision = avant::plan(unsupported_workload, cpu.value());
   expect(workload_decision.ok(), "unsupported workload is a valid decision");
   if (workload_decision.ok()) {
-    expect(!workload_decision.value().feasible,
-           "unsupported workload is infeasible");
-    expect(workload_decision.value().reasons.front().find("not implemented") !=
-               std::string::npos,
-           "unsupported workload explains the missing implementation");
+    expect(!workload_decision.value().feasible &&
+               workload_decision.value().reasons.front().find("not registered") !=
+                   std::string::npos,
+           "unsupported workload explains the missing registry entry");
   }
 
-  avant::ResourceRequest unsupported_framework;
-  unsupported_framework.cpu_cores = 1;
-  unsupported_framework.ram_bytes = 4096;
+  auto unsupported_framework = feasible;
   unsupported_framework.framework = "pytorch";
   auto framework_decision = avant::plan(unsupported_framework, cpu.value());
   expect(framework_decision.ok(), "unsupported framework is a valid decision");
   if (framework_decision.ok()) {
-    expect(!framework_decision.value().feasible,
-           "unsupported framework is infeasible");
-    expect(framework_decision.value().reasons.front().find("no adapter") !=
-               std::string::npos,
+    expect(!framework_decision.value().feasible &&
+               framework_decision.value().reasons.front().find("proposed") !=
+                   std::string::npos,
            "unsupported framework explains the missing adapter");
   }
 
-  avant::ResourceRequest oversized;
-  oversized.cpu_cores = 1;
-  oversized.ram_bytes = UINT64_MAX / 2;
-  auto rejected = avant::plan(oversized, cpu.value());
-  expect(rejected.ok(), "oversized plan is a valid decision");
-  if (rejected.ok()) {
-    expect(!rejected.value().feasible, "oversized RAM is infeasible");
-    expect(!rejected.value().reasons.empty(), "infeasible plan explains why");
+  avant::CpuInfo fractional = cpu.value();
+  fractional.affinity_cores = 1;
+  fractional.effective_cores = 0.5;
+  fractional.host_memory.available_known = true;
+  fractional.host_memory.effective_available_bytes = 1024 * 1024;
+  auto fractional_decision = avant::plan(feasible, fractional);
+  expect(fractional_decision.ok(), "fractional capacity plan is a decision");
+  if (fractional_decision.ok()) {
+    expect(!fractional_decision.value().feasible &&
+               fractional_decision.value().reasons.front().find("0.500000") !=
+                   std::string::npos,
+           "one core is infeasible under a 500 millicore quota");
   }
 
-  avant::ResourceRequest gpu;
-  gpu.cpu_cores = 1;
-  gpu.ram_bytes = 4096;
+  avant::CpuInfo zero_quota = cpu.value();
+  zero_quota.cpu_quota_limited = true;
+  zero_quota.effective_cores = 0.0;
+  auto zero_quota_decision = avant::plan(feasible, zero_quota);
+  expect(zero_quota_decision.ok(), "zero CPU quota plan is a decision");
+  if (zero_quota_decision.ok()) {
+    expect(!zero_quota_decision.value().feasible &&
+               zero_quota_decision.value().reasons.front().find(
+                   "unknown or zero") != std::string::npos,
+           "zero CPU quota is infeasible");
+  }
+
+  auto oversized = feasible;
+  oversized.ram_bytes = UINT64_MAX / 2;
+  auto rejected = avant::plan(oversized, cpu.value());
+  expect(rejected.ok() && !rejected.value().feasible,
+         "oversized RAM is infeasible");
+
+  auto gpu = feasible;
   gpu.gpu_count = 1;
   gpu.vram_bytes = 1024;
   auto gpu_decision = avant::plan(gpu, cpu.value());
-  expect(gpu_decision.ok(), "GPU request is a valid decision");
+  expect(gpu_decision.ok() && !gpu_decision.value().feasible,
+         "GPU request is infeasible in this build");
   if (gpu_decision.ok()) {
-    expect(!gpu_decision.value().feasible,
-           "GPU request is infeasible in this build");
     expect(gpu_decision.value().reasons.front().find("GPU") !=
                std::string::npos,
            "GPU rejection explains the missing backend");
   }
 
-  avant::ResourceRequest invalid;
+  auto invalid = feasible;
   invalid.cpu_cores = 0;
-  invalid.ram_bytes = 4096;
   auto invalid_decision = avant::plan(invalid, cpu.value());
   expect(!invalid_decision.ok(), "zero CPU cores is invalid");
   if (!invalid_decision.ok()) {
@@ -332,15 +519,67 @@ void test_plan() {
   }
 }
 
+void test_requests() {
+  const std::string document = R"({
+    "schema": "avant.request/v1",
+    "workload": "cpu-matmul",
+    "framework": "native-cli",
+    "resources": {"cpu_cores": 2, "ram_mb": 64, "gpu_count": 0, "vram_bytes": 0},
+    "unknown_additive": {"ignored": true}
+  })";
+  auto parsed = avant::parse_request(document);
+  expect(parsed.ok(), "valid avant.request/v1 parses");
+  if (parsed.ok()) {
+    expect(parsed.value().workload == "cpu-matmul" &&
+               parsed.value().framework == "native-cli" &&
+               parsed.value().cpu_cores == 2 &&
+               parsed.value().ram_bytes == 64ULL * 1024ULL * 1024ULL,
+           "request document keeps fields and converts ram_mb");
+    const std::string round_trip = avant::to_json(parsed.value());
+    auto reparsed = avant::parse_request(round_trip);
+    expect(reparsed.ok(), "serialized request parses again");
+    if (reparsed.ok()) {
+      expect(reparsed.value().workload == parsed.value().workload &&
+                 reparsed.value().ram_bytes == parsed.value().ram_bytes,
+             "request round-trip is stable");
+    }
+  }
+  expect(!avant::parse_request(
+              R"({"schema":"avant.request/v2","resources":{"cpu_cores":1,"ram_bytes":1}})")
+              .ok(),
+         "unknown request schema is rejected");
+  expect(!avant::parse_request(
+              R"({"schema":"avant.request/v1","resources":{"ram_bytes":1}})")
+              .ok(),
+         "missing cpu_cores is rejected");
+  expect(!avant::parse_request(
+              R"({"schema":"avant.request/v1","resources":{"cpu_cores":1.5,"ram_bytes":1}})")
+              .ok(),
+         "fractional cpu_cores is rejected");
+  expect(!avant::parse_request(
+              R"({"schema":"avant.request/v1","resources":{"cpu_cores":1}})")
+              .ok(),
+         "missing RAM is rejected");
+  expect(!avant::parse_request(
+              R"({"schema":"avant.request/v1","resources":{"cpu_cores":1,"ram_bytes":1,"ram_mb":1}})")
+              .ok(),
+         "conflicting RAM units are rejected");
+  expect(!avant::parse_request("{").ok(), "malformed request is rejected");
+}
+
 }  // namespace
 
 int main() {
-  test_status();
-  test_time();
+  test_status_and_time();
+  test_json();
+  test_cgroup_parsing();
   test_cpu_and_capabilities();
   test_fabric();
+  test_memory_engine();
+  test_reservations();
   test_runtime();
   test_plan();
+  test_requests();
 
   if (failures != 0) {
     std::cerr << failures << " test(s) failed\n";

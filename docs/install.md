@@ -46,6 +46,7 @@ and a working `tar`.
 --version VERSION  Release version, or "main" for the latest source.
 --from-source      Build from the source tarball instead of a release.
 --release-only     Fail if a prebuilt release archive is unavailable.
+--allow-unverified Explicitly allow a release without a usable checksum.
 --dry-run          Print the selected URLs and install path only.
 --no-color         Disable ANSI color.
 ```
@@ -62,6 +63,7 @@ Environment overrides:
 | `AVANT_TARBALL_URL` | Direct release archive URL |
 | `AVANT_SOURCE_URL` | Direct source archive URL |
 | `AVANT_JOBS` | Parallel build jobs for a source install |
+| `AVANT_ALLOW_UNVERIFIED` | Set to `1` to opt into an unverified release |
 | `NO_COLOR` | Disable ANSI color |
 
 ## What gets installed
@@ -74,7 +76,8 @@ Environment overrides:
 ```
 
 The CMake package exports `AvanT::core`, `AvanT::hardware`, `AvanT::scheduler`,
-`AvanT::runtime` and `AvanT::fabric`. A consumer can use:
+`AvanT::runtime` and `AvanT::fabric`. The runtime target also carries the host-memory engine
+and reservation implementation. A consumer can use:
 
 ```cmake
 find_package(AvanT 0.3 REQUIRED)
@@ -111,8 +114,14 @@ avant-<version>-macos-arm64.tar.gz
 SHA256SUMS
 ```
 
-Each archive also has a `.sha256` file. The installer verifies the checksum when
-the checksum file is available.
+Each archive also has a `.sha256` file. The installer **fails closed** when the checksum file
+is missing, empty, or cannot be checked because no SHA-256 tool is available. An unverified
+release is accepted only with the explicit `--allow-unverified` flag or
+`AVANT_ALLOW_UNVERIFIED=1`. Do not use that override in production.
+
+The release workflow builds Linux and macOS archives. A macOS archive is a build artifact, not
+proof that every macOS discovery path has been runtime-verified. Linux ARM64 is not currently
+published, and no Android support is claimed.
 
 ## Uninstall
 

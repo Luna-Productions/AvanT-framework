@@ -62,12 +62,15 @@ cmake --install build/release --prefix /usr/local
 
 ### Unit tests
 
-Pure logic: status formatting, planner decisions, JSON structure. These run on every platform
-with no special hardware.
+Pure logic: status formatting, cgroup parsing, planner decisions, request validation, memory
+accounting, reservation release and JSON structure. These run on every platform with no special
+hardware.
 
 ### Integration tests
 
-CLI invocation, JSON output, process exit codes, and (in later phases) local daemon calls.
+CLI invocation, JSON output, process exit codes, installed CMake package consumption and
+timeout/cancellation reports. The installed-package consumer is built in CI from
+`tests/consumer/`.
 
 ### Hardware tests
 
@@ -77,8 +80,9 @@ message. A skipped hardware test is not a passed hardware test.
 
 ### Contract tests
 
-When external schemas are introduced, keep fixtures for valid and invalid payloads and test
-forward-compatible unknown fields. Do not let a schema change silently break ZipCloud.
+Contract fixtures live under `tests/fixtures/`. Tests cover valid and invalid
+`avant.request/v1` documents, unknown additive fields and schema-version rejection. Do not let a
+schema change silently break ZipCloud.
 
 ### Performance tests
 
@@ -125,8 +129,10 @@ a real probe passes. Do not report host RAM as VRAM.
 
 ## 8. Packaging
 
-- CMake exports `AvanT::core`, `AvanT::hardware` and `AvanT::scheduler`.
+- CMake exports `AvanT::core`, `AvanT::hardware`, `AvanT::scheduler`, `AvanT::runtime` and
+  `AvanT::fabric`.
 - Public headers are installed under `include/avant`.
+- Release checksum verification fails closed; `--allow-unverified` is an explicit override.
 - The `avant` executable is installed under `bin`.
 - Package config and version files are installed under `lib/cmake/AvanT`.
 - Static libraries are the default; shared-library support is a future packaging task.

@@ -17,5 +17,6 @@ inline constexpr std::string_view kCapabilitiesSchema = "avant.capabilities/v1";
 inline constexpr std::string_view kPlanSchema = "avant.plan/v1";
 inline constexpr std::string_view kExecutionSchema = "avant.execution/v1";
 inline constexpr std::string_view kFabricSchema = "avant.fabric/v1";
+inline constexpr std::string_view kRequestSchema = "avant.request/v1";
 
 }  // namespace avant

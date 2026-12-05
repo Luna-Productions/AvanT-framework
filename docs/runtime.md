@@ -1,26 +1,28 @@
 # CPU execution runtime
 
-**Status:** implemented in 0.2.0 for the built-in `cpu-matmul` workload; unchanged in 0.3.0.
-
-The runtime is deliberately small. It proves the execution boundary without claiming GPU,
-device-memory or distributed capability.
+**Status:** implemented for the built-in `cpu-matmul` workload. The runtime now has explicit
+lifecycle states, cooperative cancellation, a real timeout, process-local reservations and host
+memory accounting. GPU, device memory and distributed execution remain unavailable.
 
 ## 1. Lifecycle
 
 ```text
 Runtime::create()
-  -> discover_cpu() snapshot
-  -> execute(request)
-       -> validate workload, matrix size, threads and RAM
-       -> allocate three uint64 matrices
-       -> run row-partitioned matrix multiplication on std::thread workers
-       -> join, measure, checksum
+  -> discover_cpu() effective snapshot
+  -> HostMemoryEngine::create(effective_available)
+  -> execute(request[, stop_token])
+       -> validate workload, matrix size, threads and memory
+       -> acquire a process-local reservation (RAII)
+       -> allocate matrices through HostMemoryEngine
+       -> start workers with a shared stop_token
+       -> join all workers
+       -> completed | cancelled | timed_out
+       -> release allocation and reservation on every path
   -> shutdown()
 ```
 
-`create()` fails closed if CPU or host memory discovery fails. `execute()` revalidates every
-request against the snapshot taken at creation. The snapshot is not a reservation: another
-process can consume the capacity before the allocation succeeds.
+There are no detached workers. A worker that observes a stop request returns from its row
+range; the caller joins every worker before touching the result buffers or releasing memory.
 
 ## 2. Request
 
@@ -28,44 +30,56 @@ process can consume the capacity before the allocation succeeds.
 | --- | --- | --- |
 | `workload` | Only `cpu-matmul` is implemented | `cpu-matmul` |
 | `matrix_size` | Square matrix dimension, 2..2048 | 128 |
-| `threads` | Worker threads, 1..logical cores | 1 |
-| `ram_bytes` | Requested working set; `0` means estimate | 0 |
+| `threads` | Worker threads, bounded by effective CPU | 1 |
+| `ram_bytes` | Requested memory; `0` means estimate | 0 |
+| `timeout_ms` | Cooperative timeout; `0` disables it | 0 |
 
-The estimated working set is `3 * matrix_size^2 * sizeof(uint64_t)`. A non-zero `ram_bytes`
-below that estimate is rejected with `resource_exhausted`. A working set larger than measured
-available host memory is rejected before allocation.
+The working set is `3 * matrix_size^2 * sizeof(uint64_t)`. A request below that estimate, above
+effective memory, or above effective CPU capacity is rejected before workers start. A 500
+millicore quota allows one worker thread but records `effective_cpu_cores = 0.5`; it does not
+pretend the quota is a full core.
 
 ## 3. Report
 
-`avant.execution/v1` records:
+`avant.execution/v1` now includes additive fields:
 
-- workload, matrix size and requested threads;
-- logical cores and estimated working set;
-- deterministic checksum;
-- wall time and process CPU time;
-- normalized thread utilization (0..100);
-- peak RSS on Linux;
-- explicit reasons and warnings.
+- `state`: `running`, `completed`, `cancelled`, `timed_out` or `failed`;
+- `termination_reason`: `completed`, `cancellation` or `timeout`;
+- `effective_cpu_cores` and `cpu_limit_source`;
+- `reservation`: `acquired`, `scope` (`process-local`), `cpu_cores`, `memory_bytes`;
+- `memory`: `domain` (`host_ram`), `current_bytes`, `peak_bytes`;
+- `timeout_ms`, `cancelled`, `timed_out`.
 
-The checksum is computed from the result matrix. The workload is deterministic for a given
-matrix size, so two runs with different thread counts produce the same checksum.
+The original fields (`succeeded`, checksum, timings, utilization, peak RSS, reasons and warnings)
+remain. Consumers that ignore unknown fields keep working.
 
-## 4. What the numbers mean
+## 4. Cancellation and timeout
 
-| Metric | Meaning | What it is not |
-| --- | --- | --- |
-| `wall_time_us` | Elapsed monotonic time for the execution | A benchmark score |
-| `cpu_time_us` | Process CPU time from `std::clock()` | Per-core hardware counters |
-| `thread_utilization_percent` | `cpu_time / (wall_time * threads)` capped at 100 | GPU or host telemetry |
-| `peak_rss_bytes` | `getrusage(RUSAGE_SELF).ru_maxrss` on Linux | Container or cgroup limit |
-| `working_set_bytes` | Three matrices plus vector overhead | Guaranteed allocator behavior |
+- Cancellation uses `std::stop_token`/`std::stop_source`.
+- The timeout starts a timer thread that requests the same cooperative stop; it does not detach
+  the workers or return while computation continues.
+- The runtime joins workers before returning a cancellation or timeout report.
+- A timeout returns exit code `3` from the CLI and still emits a valid execution report.
+- Partial results do not receive a checksum.
 
-## 5. CLI
+## 5. Reservations
+
+`ReservationBook::process_wide()` is a process-local accounting scope:
+
+- it prevents conflicting executions in the same process;
+- it rejects CPU or memory requests above effective capacity;
+- `ReservationLease` releases on success, failure, cancellation and timeout;
+- it is **not** a machine-wide lease and must not be advertised as one.
+
+A future node daemon may provide an authoritative shared reservation service.
+
+## 6. CLI
 
 ```bash
 avant run
 avant run --matrix-size 256 --threads 2
 avant run --matrix-size 256 --threads 2 --ram-mb 64 --json
+avant run --matrix-size 2048 --threads 2 --timeout-ms 30000 --json
 ```
 
 Exit codes:
@@ -74,14 +88,13 @@ Exit codes:
 | --- | --- |
 | `0` | Execution completed |
 | `2` | Request is infeasible or resource-limited |
-| `3` | Execution failed after acceptance |
+| `3` | Execution failed, was cancelled, or timed out |
 | `64` | Invalid CLI usage |
 | `70` | Internal initialization failure |
 
-## 6. Known limits
+## 7. Known limits
 
-- No cancellation token or timeout yet.
-- No reservation lease; validation is against a snapshot.
-- No execution artifact format; the workload is built in.
-- No GPU, device memory, profiler, distributed scheduler or builder.
-- Linux-only CPU discovery and peak RSS.
+- The CPU runtime is process-local and single-node.
+- The only workload is deterministic `cpu-matmul`.
+- No artifact loader, GPU, device memory, profiler, distributed scheduler or daemon.
+- Peak RSS is an OS process measurement; it is not a cgroup or GPU metric.

@@ -7,6 +7,7 @@
 #include <string>
 #include <string_view>
 
+#include "avant/core/json.hpp"
 #include "avant/core/time.hpp"
 #include "avant/version.hpp"
 
@@ -23,49 +24,6 @@ std::string os_name() {
 #else
   return "unknown";
 #endif
-}
-
-std::string escape_json(std::string_view value) {
-  std::ostringstream escaped;
-  for (const unsigned char character : value) {
-    switch (character) {
-      case '"':
-        escaped << "\\\"";
-        break;
-      case '\\':
-        escaped << "\\\\";
-        break;
-      case '\b':
-        escaped << "\\b";
-        break;
-      case '\f':
-        escaped << "\\f";
-        break;
-      case '\n':
-        escaped << "\\n";
-        break;
-      case '\r':
-        escaped << "\\r";
-        break;
-      case '\t':
-        escaped << "\\t";
-        break;
-      default:
-        if (character < 0x20) {
-          constexpr char kHex[] = "0123456789abcdef";
-          escaped << "\\u00" << kHex[(character >> 4) & 0x0f]
-                  << kHex[character & 0x0f];
-        } else {
-          escaped << static_cast<char>(character);
-        }
-        break;
-    }
-  }
-  return escaped.str();
-}
-
-std::string quoted(std::string_view value) {
-  return "\"" + escape_json(value) + "\"";
 }
 
 }  // namespace
@@ -91,8 +49,10 @@ Result<CapabilityReport> discover_capabilities() {
        "No GPU capacity is reported."},
   };
   report.limitations = {
-      "This report contains measured host CPU and host RAM only.",
+      "This report separates physical host capacity from effective "
+      "process/container capacity.",
       "Host RAM is not device VRAM and is never reported as VRAM.",
+      "Pinned, unified and peer memory domains are not implemented.",
       "No simulated or virtual capacity is included.",
       "GPU, device memory, profiler and distributed execution are not "
       "implemented in this milestone.",
@@ -101,39 +61,59 @@ Result<CapabilityReport> discover_capabilities() {
 }
 
 std::string to_json(const CapabilityReport& report) {
+  const auto& memory = report.cpu.host_memory;
   std::ostringstream out;
   out << "{\n";
-  out << "  \"schema\": " << quoted(report.schema) << ",\n";
-  out << "  \"generated_at\": " << quoted(report.generated_at) << ",\n";
+  out << "  \"schema\": " << json::quote(report.schema) << ",\n";
+  out << "  \"generated_at\": " << json::quote(report.generated_at) << ",\n";
   out << "  \"host\": {\n";
-  out << "    \"os\": " << quoted(report.os) << ",\n";
-  out << "    \"architecture\": " << quoted(report.architecture) << "\n";
+  out << "    \"os\": " << json::quote(report.os) << ",\n";
+  out << "    \"architecture\": " << json::quote(report.architecture) << "\n";
   out << "  },\n";
   out << "  \"cpu\": {\n";
   out << "    \"logical_cores\": " << report.cpu.logical_cores << ",\n";
+  out << "    \"affinity_cores\": " << report.cpu.affinity_cores << ",\n";
+  out << "    \"effective_cpu_cores\": " << report.cpu.effective_cores << ",\n";
+  out << "    \"cpu_quota_limited\": "
+      << (report.cpu.cpu_quota_limited ? "true" : "false") << ",\n";
+  out << "    \"cpu_quota_us\": " << report.cpu.cpu_quota_us << ",\n";
+  out << "    \"cpu_period_us\": " << report.cpu.cpu_period_us << ",\n";
+  out << "    \"cpu_limit_source\": "
+      << json::quote(report.cpu.cpu_limit_source) << ",\n";
+  out << "    \"affinity_source\": "
+      << json::quote(report.cpu.affinity_source) << ",\n";
   out << "    \"host_memory\": {\n";
-  out << "      \"total_bytes\": " << report.cpu.host_memory.total_bytes << ",\n";
-  out << "      \"available_bytes\": " << report.cpu.host_memory.available_bytes
-      << "\n";
+  out << "      \"total_bytes\": " << memory.total_bytes << ",\n";
+  out << "      \"available_bytes\": " << memory.available_bytes << ",\n";
+  out << "      \"total_known\": " << (memory.total_known ? "true" : "false")
+      << ",\n";
+  out << "      \"available_known\": "
+      << (memory.available_known ? "true" : "false") << ",\n";
+  out << "      \"effective_total_bytes\": " << memory.effective_total_bytes
+      << ",\n";
+  out << "      \"effective_available_bytes\": "
+      << memory.effective_available_bytes << ",\n";
+  out << "      \"memory_limited\": "
+      << (memory.memory_limited ? "true" : "false") << ",\n";
+  out << "      \"current_usage_bytes\": " << memory.current_usage_bytes
+      << ",\n";
+  out << "      \"usage_known\": "
+      << (memory.usage_known ? "true" : "false") << ",\n";
+  out << "      \"limit_source\": " << json::quote(memory.limit_source) << "\n";
   out << "    }\n";
   out << "  },\n";
   out << "  \"backends\": [\n";
   for (std::size_t index = 0; index < report.backends.size(); ++index) {
     const auto& backend = report.backends[index];
     out << "    {\n";
-    out << "      \"id\": " << quoted(backend.id) << ",\n";
+    out << "      \"id\": " << json::quote(backend.id) << ",\n";
     out << "      \"available\": " << (backend.available ? "true" : "false")
         << ",\n";
-    out << "      \"detail\": " << quoted(backend.detail) << "\n";
+    out << "      \"detail\": " << json::quote(backend.detail) << "\n";
     out << "    }" << (index + 1 == report.backends.size() ? "\n" : ",\n");
   }
   out << "  ],\n";
-  out << "  \"limitations\": [\n";
-  for (std::size_t index = 0; index < report.limitations.size(); ++index) {
-    out << "    " << quoted(report.limitations[index])
-        << (index + 1 == report.limitations.size() ? "\n" : ",\n");
-  }
-  out << "  ]\n";
+  out << "  \"limitations\": " << json::array(report.limitations) << "\n";
   out << "}\n";
   return out.str();
 }

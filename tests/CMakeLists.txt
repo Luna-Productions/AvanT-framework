@@ -48,7 +48,7 @@ add_test(NAME avant_plan_workload_rejected COMMAND ${CMAKE_COMMAND}
   -DCLI=$<TARGET_FILE:avant>
   -DARGS=plan,--cpu-cores,1,--ram-mb,64,--workload,pytorch-training
   -DEXPECTED_EXIT=2
-  -DEXPECTED_REGEX=not implemented
+  "-DEXPECTED_REGEX=not registered"
   -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
 )
 add_test(NAME avant_plan_framework_json COMMAND ${CMAKE_COMMAND}
@@ -60,7 +60,47 @@ add_test(NAME avant_plan_framework_json COMMAND ${CMAKE_COMMAND}
 add_test(NAME avant_no_color COMMAND ${CMAKE_COMMAND}
   -DCLI=$<TARGET_FILE:avant>
   -DARGS=plan,--cpu-cores,1,--ram-mb,64,--no-color
-  -DEXPECTED_REGEX=Plan decision
+  "-DEXPECTED_REGEX=Plan decision"
   -DEXPECTED_ABSENT=36m
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
+
+add_test(NAME avant_doctor_effective_capacity COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=doctor,--json
+  -DEXPECTED_REGEX=effective_available_bytes
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
+add_test(NAME avant_fabric_effective_capacity COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=fabric,--json
+  -DEXPECTED_REGEX=reservation_scope
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
+add_test(NAME avant_plan_request_json COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=plan,--request,${CMAKE_CURRENT_SOURCE_DIR}/fixtures/request-v1.json,--json
+  -DEXPECTED_REGEX=effective_cpu_cores
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
+add_test(NAME avant_plan_request_conflicting_options COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=plan,--request,${CMAKE_CURRENT_SOURCE_DIR}/fixtures/request-v1.json,--cpu-cores,1,--json
+  -DEXPECTED_EXIT=64
+  -DEXPECTED_REGEX=avant.error/v1
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
+add_test(NAME avant_run_timeout_json COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=run,--matrix-size,2048,--threads,1,--timeout-ms,1,--json
+  -DEXPECTED_EXIT=3
+  -DEXPECTED_REGEX=timed_out
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
+add_test(NAME avant_plan_request_unknown_schema COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=plan,--request,${CMAKE_CURRENT_SOURCE_DIR}/fixtures/request-v2.json,--json
+  -DEXPECTED_EXIT=64
+  -DEXPECTED_REGEX=avant.request/v1
   -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
 )

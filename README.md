@@ -20,21 +20,26 @@ Maintained by **Neko AI**.
 
 ## Status
 
-This repository is at the **0.3.0 artificial compute fabric** milestone. It contains a tested
-capability-discovery, feasibility, logical-fabric and CPU execution core, not a complete
-compute runtime.
+This repository is at the **0.3.0 artificial compute fabric** milestone plus an unreleased
+increment for effective hardware discovery, execution lifecycle, process-local reservations and
+host-memory accounting. It contains a tested capability-discovery, feasibility, logical-fabric
+and CPU execution core, not a complete compute runtime.
 
 | Area | Status | Current evidence |
 | --- | --- | --- |
 | C++20 build, CMake presets, install rules | **Verified and implemented** | `CMakeLists.txt`, `CMakePresets.json` |
 | Core status/result/time primitives | **Verified and implemented** | `include/avant/core/`, tests |
-| Linux host CPU and host RAM discovery | **Verified and implemented** | `src/hardware/cpu.cpp`, tests |
+| Linux host CPU/RAM and effective cgroup discovery | **Verified and implemented** | `src/hardware/`, cgroup fixtures and tests |
+| cgroups v1/v2, CPU quota, affinity and effective memory | **Verified and implemented on Linux** | `avant doctor --json`, unit fixtures |
+| macOS and Windows native discovery | **Implemented, not verified in this environment** | Platform branches; requires CI/hardware runs |
 | Versioned capability report (JSON) | **Verified and implemented** | `avant doctor --json`, tests |
-| Workload/framework-aware CPU/RAM feasibility planning | **Verified and implemented** | `avant plan --workload --framework`, tests |
-| CPU matrix-multiply execution | **Verified and implemented** | `avant run`, `avant.execution/v1`, tests |
+| Workload/framework registry and CPU/RAM feasibility | **Verified and implemented** | `avant plan`, `avant.request/v1`, tests |
+| CPU matrix-multiply execution with cancellation/timeout | **Verified and implemented** | `avant run --timeout-ms`, tests |
+| Process-local CPU/RAM reservations | **Verified and implemented** | `ReservationBook`, RAII release tests |
+| Host-memory engine with alignment and accounting | **Verified and implemented** | `HostMemoryEngine`, tests |
 | Measured artificial compute fabric | **Verified and implemented** | `avant fabric`, `avant.fabric/v1`, tests |
-| GPU discovery and GPU execution | **Proposed** | Not present in this build |
-| Memory engine, scheduler reservations, cancellation | **Proposed** | Not present in this build |
+| GPU discovery and GPU execution | **Proposed** | No real backend or hardware tests |
+| Pinned, device, unified and peer memory | **Unavailable by design** | Reported as unavailable with zero capacity |
 | Profiler and compute builder | **Proposed** | Process-local timing only; no profiler |
 | C ABI and local daemon | **Proposed** | Contract sketch in `docs/api-contracts.md` |
 | Distributed execution | **Research required** | No implementation |
@@ -98,6 +103,13 @@ Execute a real CPU workload and report measured results:
 ```bash
 ./build/dev/avant run --matrix-size 256 --threads 2
 ./build/dev/avant run --matrix-size 256 --threads 2 --json
+./build/dev/avant run --matrix-size 2048 --threads 2 --timeout-ms 30000 --json
+```
+
+Plan from a versioned request document:
+
+```bash
+./build/dev/avant plan --request tests/fixtures/request-v1.json --json
 ```
 
 Exit codes: `0` success/feasible, `2` infeasible or resource-limited, `3` execution failed,
@@ -105,27 +117,33 @@ Exit codes: `0` success/feasible, `2` infeasible or resource-limited, `3` execut
 
 ## What the current code does
 
-- Discovers online logical CPU cores and host memory from Linux `/proc/meminfo`, with a
-  `sysinfo` fallback.
-- Produces a versioned `avant.capabilities/v1` JSON report.
-- Produces a versioned `avant.fabric/v1` report of logical AI compute and memory pools, with
-  explicit physical provenance and unavailable accelerator/device-memory pools at zero capacity.
-- Evaluates CPU cores and host RAM against a snapshot of measured availability.
-- Executes a deterministic, threaded CPU matrix multiplication and reports a checksum,
-  wall/CPU time, thread utilization and peak RSS.
-- Rejects GPU/VRAM requests because no GPU backend is compiled.
-- Does **not** reserve capacity, allocate device memory, cancel running work, profile models,
-  run distributed work, or claim CUDA/PyTorch compatibility.
+- Discovers logical CPUs, affinity, cgroup v1/v2 CPU quotas and effective memory limits on Linux,
+  with native macOS and Windows branches. Host capacity and effective process capacity are
+  separate fields.
+- Represents fractional CPU quotas accurately (for example `50000/100000` is `0.5` cores).
+- Produces versioned `avant.capabilities/v1` and `avant.fabric/v1` JSON reports with provenance.
+- Plans against effective CPU and memory capacity, using a workload/framework registry rather
+  than scattered string checks.
+- Accepts versioned `avant.request/v1` request documents through `avant plan --request`.
+- Executes a deterministic, threaded CPU matrix multiplication with cooperative cancellation,
+  a real timeout, a process-local reservation, host-memory accounting and a checksum.
+- Reports lifecycle state, termination reason, reservation scope and memory peak in
+  `avant.execution/v1`.
+- Rejects unsupported workloads, frameworks, GPU/VRAM and unimplemented memory domains.
+- Does **not** allocate device memory, claim pinned/unified memory, run distributed work, or
+  claim CUDA/PyTorch compatibility.
 
 ## Repository map
 
 ```
 AvanT-framework/
 ├── include/avant/          Public headers
-│   ├── core/               Status, Result, time
-│   ├── hardware/           Host CPU and capability discovery
-│   ├── runtime/            CPU execution and measured report
-│   └── scheduler/          Feasibility planning
+│   ├── core/               Status, Result, time, shared JSON
+│   ├── hardware/           Host/effective CPU, memory and cgroup discovery
+│   ├── memory/             Host-memory engine and accounting
+│   ├── runtime/            Execution lifecycle, cancellation, reservations
+│   ├── scheduler/          Registry, planning and request documents
+│   └── fabric/             Measured logical fabric
 ├── src/                    Implementations for the public modules
 ├── tools/avant/            `avant` command-line entry point
 ├── install.sh              Release/source installer, no git required
@@ -158,7 +176,10 @@ AvanT-framework/
 - [CLI](docs/cli.md) — commands, output, JSON errors, exit codes and completion.
 - [Foundation report](docs/foundation-report.md) — scope, feasibility, architecture summary,
   milestone and risks.
-- [CPU runtime](docs/runtime.md) — request, lifecycle, measured metrics and limits.
+- [Hardware discovery](docs/hardware-discovery.md) — host versus effective capacity, cgroups,
+  affinity and platform verification.
+- [CPU runtime](docs/runtime.md) — lifecycle, cancellation, timeout, reservations and metrics.
+- [Memory engine](docs/memory-engine.md) — host allocation, accounting and unavailable domains.
 - [Artificial compute fabric](docs/fabric.md) — logical pools, memory domains and capacity rules.
 - [Ecosystem audit](docs/ecosystem-audit-2026-12-05.md) — verified baseline, findings,
   disposition and next acceptance gates.

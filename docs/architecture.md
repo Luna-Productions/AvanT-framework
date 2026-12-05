@@ -1,8 +1,9 @@
 # AvanT architecture
 
-**Status:** proposed architecture; the `core`, `hardware` (Linux CPU/host memory),
-`scheduler` (advisory feasibility), `fabric` (measured logical AI pools) and `runtime`
-(CPU matrix multiplication) slices exist in the 0.3.0 foundation.
+**Status:** the `core`, `hardware` (Linux effective CPU/memory), `memory` (host domain),
+`scheduler` (registry, request documents and advisory feasibility), `fabric` and `runtime`
+(CPU lifecycle, cancellation, timeout and process-local reservations) slices exist. GPU,
+profiler, builder, daemon and distributed execution remain proposed or research work.
 
 ## 1. Design goals
 
@@ -49,10 +50,10 @@ vendor SDKs, but no vendor SDK is exposed through a public AvanT header.
 | --- | --- | --- | --- |
 | `core` | Status, result, IDs, version, time, configuration primitives | Nothing | Implemented (subset) |
 | `hardware` | Physical device model, discovery, topology, capabilities | `core` | Implemented for Linux CPU/RAM |
-| `memory` | Address spaces, allocators, pools, transfers, accounting | `core`, `hardware` | Proposed |
+| `memory` | Address spaces, allocators, pools, transfers, accounting | `core`, `hardware` | Host allocator and accounting implemented; other domains unavailable |
 | `fabric` | Logical AI pools, memory domains, framework adapters, measured provenance | `core`, `hardware` | Implemented as a read-only measured report |
-| `scheduler` | Requirement validation, feasibility, placement, reservations | `core`, `hardware` | Advisory planner only |
-| `runtime` | Sessions, execution lifecycle, cancellation, events | `core`, `hardware`, `memory`, `scheduler`, `backends` | CPU execution implemented; cancellation and reservations proposed |
+| `scheduler` | Requirement validation, feasibility, placement, reservations | `core`, `hardware` | Registry, request validation and advisory planner; process-local reservations live in runtime |
+| `runtime` | Sessions, execution lifecycle, cancellation, events | `core`, `hardware`, `memory`, `scheduler`, `backends` | CPU lifecycle, cancellation, timeout and process-local reservations implemented |
 | `backends` | CPU, CUDA, Vulkan, HIP, SYCL execution adapters | `core`, `hardware`, `memory` | CPU matrix backend implemented; GPU proposed |
 | `profiler` | Metrics, traces, bottleneck analysis, recommendations | `core`, `runtime`, `hardware` | Process-local timing/RSS only; profiler proposed |
 | `builder` | Declarative configuration, validation, plan composition | `core`, `hardware`, `scheduler` | Proposed |
@@ -187,9 +188,10 @@ The scheduler answers:
 4. What must be reserved, and for how long?
 5. What happens if the reservation cannot be honored?
 
-The 0.3.0 planner only answers questions 1 and 2 for host CPU/RAM. It is advisory and does not
-reserve. The fabric reports logical pools over the same measured snapshot, and the runtime
-revalidates before execution. GPU, reservation leases and distributed placement are future work.
+The planner answers questions 1 and 2 for host CPU/RAM. It is advisory and does not reserve. The
+fabric reports logical pools over the same measured snapshot. The runtime revalidates and then
+acquires a process-local reservation lease before execution. GPU placement, machine-wide leases
+and distributed placement are future work.
 
 ## 8. Public surface
 

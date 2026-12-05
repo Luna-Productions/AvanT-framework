@@ -1,0 +1,4 @@
+{
+  "schema": "avant.request/v2",
+  "resources": {"cpu_cores": 1, "ram_bytes": 67108864}
+}

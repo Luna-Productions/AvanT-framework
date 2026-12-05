@@ -10,37 +10,94 @@ permissions:
   contents: read
 
 jobs:
-  linux:
-    name: Linux / GCC / C++20
+  linux-gcc:
+    name: Linux / GCC / Debug
     runs-on: ubuntu-latest
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
+      - uses: actions/checkout@v4
       - name: Install build tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ninja-build
-
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
       - name: Configure
         run: cmake --preset dev -DAVANT_WARNINGS_AS_ERRORS=ON
-
       - name: Build
         run: cmake --build --preset dev
-
       - name: Test
         run: ctest --preset dev
-
-      - name: Validate capability JSON
-        run: ./build/dev/avant doctor --json | python3 -m json.tool > /dev/null
-
-      - name: Validate plan JSON
-        run: ./build/dev/avant plan --cpu-cores 1 --ram-gb 1 --json | python3 -m json.tool > /dev/null
-
-      - name: Install
-        run: cmake --install build/dev --prefix "${RUNNER_TEMP}/avant-install"
-
+      - name: Validate JSON contracts
+        run: |
+          ./build/dev/avant doctor --json | python3 -m json.tool > /dev/null
+          ./build/dev/avant fabric --json | python3 -m json.tool > /dev/null
+          ./build/dev/avant plan --cpu-cores 1 --ram-gb 1 --json | python3 -m json.tool > /dev/null
+          ./build/dev/avant run --matrix-size 32 --threads 1 --json | python3 -m json.tool > /dev/null
+      - name: Install and test package consumer
+        run: |
+          cmake --install build/dev --prefix "${RUNNER_TEMP}/avant-install"
+          cmake -S tests/consumer -B build/consumer \
+            -DCMAKE_PREFIX_PATH="${RUNNER_TEMP}/avant-install"
+          cmake --build build/consumer
+          ./build/consumer/avant_consumer
       - name: Validate installer
         run: |
           sh -n install.sh
           ./install.sh --dry-run --no-color --prefix "${RUNNER_TEMP}/avant-install"
+
+  linux-clang:
+    name: Linux / Clang / Release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build tools
+        run: sudo apt-get update && sudo apt-get install -y ninja-build clang
+      - name: Configure
+        env:
+          CC: clang
+          CXX: clang++
+        run: cmake -S . -B build/clang -G Ninja -DCMAKE_BUILD_TYPE=Release -DAVANT_BUILD_TESTS=ON -DAVANT_WARNINGS_AS_ERRORS=ON
+      - name: Build
+        run: cmake --build build/clang
+      - name: Test
+        run: ctest --test-dir build/clang --output-on-failure
+
+  linux-sanitizers:
+    name: Linux / GCC / ASan+UBSan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build tools
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - name: Configure
+        run: >-
+          cmake -S . -B build/sanitize -G Ninja -DCMAKE_BUILD_TYPE=Debug
+          -DAVANT_BUILD_TESTS=ON -DAVANT_WARNINGS_AS_ERRORS=ON
+          -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer"
+          -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
+      - name: Build
+        run: cmake --build build/sanitize
+      - name: Test
+        run: ctest --test-dir build/sanitize --output-on-failure
+
+  macos:
+    name: macOS / Apple Clang
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S . -B build/macos -DCMAKE_BUILD_TYPE=Release -DAVANT_BUILD_TESTS=ON
+      - name: Build
+        run: cmake --build build/macos --parallel
+      - name: Test
+        run: ctest --test-dir build/macos --output-on-failure
+      - name: Validate discovery JSON
+        run: ./build/macos/avant doctor --json | python3 -m json.tool > /dev/null
+
+  windows:
+    name: Windows / MSVC
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S . -B build/windows -DAVANT_BUILD_TESTS=ON -DAVANT_WARNINGS_AS_ERRORS=OFF
+      - name: Build
+        run: cmake --build build/windows --config Release
+      - name: Test
+        run: ctest --test-dir build/windows -C Release --output-on-failure

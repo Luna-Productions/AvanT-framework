@@ -6,7 +6,9 @@
 | [Foundation report](foundation-report.md) | Scope, feasibility, architecture summary, milestone, risks |
 | [CLI](cli.md) | Commands, color, JSON errors, exit codes and shell completion |
 | [Architecture](architecture.md) | Modules, resource model, lifecycle, backend contract |
-| [CPU runtime](runtime.md) | Execution request, measured report, limits |
+| [Hardware discovery](hardware-discovery.md) | Host versus effective CPU/memory, cgroups, affinity, platform status |
+| [CPU runtime](runtime.md) | Lifecycle, cancellation, timeout, reservations and measured report |
+| [Memory engine](memory-engine.md) | Host allocation, accounting and unavailable memory domains |
 | [Artificial compute fabric](fabric.md) | Logical AI pools, memory domains, provenance rules |
 | [Ecosystem audit](ecosystem-audit-2026-12-05.md) | Verified baseline, findings, disposition, acceptance gates |
 | [Terminology](terminology.md) | Normative definitions and capacity rules |

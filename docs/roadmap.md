@@ -1,8 +1,9 @@
 # AvanT roadmap
 
-**Status:** the 0.3.0 artificial compute fabric is implemented. Phase 1 is partially
-implemented; Phase 2 has a working planning handshake. Later phases are proposed and require
-the decisions in
+**Status:** the 0.3.0 foundation is implemented. Effective discovery, execution lifecycle,
+process-local reservations and the host-memory engine are implemented in the unreleased
+increment. Phase 2 has a working planning handshake. GPU and later phases are proposed and
+require the decisions in
 [integration-zipcloud.md](integration-zipcloud.md#13-decisions-requiring-approval).
 
 ## 1. Sequencing principles
@@ -34,32 +35,36 @@ the decisions in
 - GPU requests are rejected with reasons.
 - Documentation distinguishes implemented, proposed and infeasible.
 
-**Non-goals**
+**Phase 0 non-goals**
 
-- Execution, GPU, memory engine, profiler, builder, daemon, ZipCloud integration.
+- Execution, GPU, memory engine, profiler, builder, daemon, ZipCloud integration. Execution and
+  the host-memory engine are now implemented in Phase 1; the rest remain out of scope.
 
-## 3. Phase 1 — CPU execution runtime (partial)
+## 3. Phase 1 — CPU execution runtime (implemented for CPU)
 
 **Goal:** execute a real, versioned test artifact on the host CPU with explicit lifecycle,
 cancellation and measured timing.
 
-**Implemented in 0.2.0**
+**Implemented**
 
 - [x] Minimal `runtime` with create/execute/shutdown.
 - [x] Built-in deterministic `cpu-matmul` workload with a correctness checksum.
 - [x] Threaded row-partitioned execution.
 - [x] Measured wall time, process CPU time, normalized thread utilization and peak RSS.
 - [x] `avant run` with JSON output and resource rejection.
-- [x] Tests for success, determinism, invalid workload, thread over-request, RAM under-request
-  and shutdown.
+- [x] Explicit lifecycle states and structured reports.
+- [x] Cooperative cancellation with `std::stop_token`.
+- [x] Real timeout through cooperative cancellation.
+- [x] Process-local CPU/RAM reservations with RAII release.
+- [x] Tests for success, determinism, invalid workload, timeout, cancellation and release.
+- [x] Host-memory allocation through one accounting engine.
 
 **Still open**
 
 - [ ] Versioned artifact format and loader.
-- [ ] Explicit reservation of CPU cores and host memory.
-- [ ] Cancellation and timeout with a documented bound.
-- [ ] A session state machine with queued/starting/running/cancelling states.
-- [ ] A test that proves reservations are released after failure.
+- [ ] Shared cross-process or node-daemon reservations.
+- [ ] Durable queued/starting/cancelling session state outside the process.
+- [ ] Hardware-gated tests for every platform claim.
 
 **Acceptance criteria**
 
@@ -130,25 +135,31 @@ workloads.
 **Decision required:** CUDA vs Vulkan/HIP first. CUDA is proposed for ecosystem coverage;
 Vulkan is proposed for vendor neutrality.
 
-## 6. Phase 4 — Memory engine
+## 6. Phase 4 — Memory engine (host domain implemented)
 
 **Goal:** make allocation, pooling, transfer and accounting first-class.
 
-**Deliverables**
+**Implemented**
 
-- Domain-aware allocators (host, pinned, device, peer).
-- Pools and alignment rules.
-- Transfer and synchronization primitives.
-- Accounting: reserved, committed, peak, fragmentation.
-- OOM diagnostics with domain and bytes.
-- Tests for lifetime, double-free, leak detection and fragmentation.
+- [x] Host allocator with alignment and RAII ownership.
+- [x] Current and peak allocation accounting.
+- [x] Overflow-safe limits and OOM errors.
+- [x] CPU runtime integration.
+- [x] Tests for repeated allocation, release, limits and invalid ownership.
+
+**Still open**
+
+- [ ] Pinned, device, unified and peer allocators.
+- [ ] Pools, fragmentation metrics and transfer primitives.
+- [ ] Backend-specific memory lifetimes.
+- [ ] Hardware-gated device-memory tests.
 
 **Acceptance criteria**
 
-- No allocation can escape accounting.
-- A failed allocation does not corrupt the pool.
+- No host allocation can escape accounting.
+- A failed allocation does not corrupt the engine.
 - Host RAM is never reported as device memory.
-- Unified memory is a named backend option, not a default.
+- Unified memory remains unavailable until a real backend implements it.
 
 ## 7. Phase 5 — Profiler
 

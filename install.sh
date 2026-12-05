@@ -24,6 +24,7 @@ SOURCE_BASE="${AVANT_SOURCE_BASE_URL:-https://codeload.github.com/$REPO/tar.gz}"
 FROM_SOURCE=0
 RELEASE_ONLY=0
 DRY_RUN=0
+ALLOW_UNVERIFIED="${AVANT_ALLOW_UNVERIFIED:-0}"
 
 if [ -t 1 ] && [ "${NO_COLOR:-}" = "" ]; then
   BOLD="$(printf '\033[1m')"
@@ -55,6 +56,8 @@ Options:
   --version VERSION  Release version, or "main" for the latest source.
   --from-source      Build from the source tarball instead of a release.
   --release-only     Fail if a prebuilt release archive is unavailable.
+  --allow-unverified Explicitly allow a release without a usable checksum.
+                     This is insecure and must be opted into.
   --dry-run          Print the selected URLs and install path only.
   --no-color         Disable ANSI color.
   -h, --help         Show this help.
@@ -115,6 +118,10 @@ while [ "$#" -gt 0 ]; do
       ;;
     --release-only)
       RELEASE_ONLY=1
+      shift
+      ;;
+    --allow-unverified)
+      ALLOW_UNVERIFIED=1
       shift
       ;;
     --dry-run)
@@ -190,14 +197,27 @@ verify_checksum() {
     return 0
   fi
   if ! download "$checksum_url" "$checksum_file" >/dev/null 2>&1; then
-    warn "no checksum published for $(basename "$archive"); skipping verification"
-    return 0
+    if [ "$ALLOW_UNVERIFIED" = 1 ]; then
+      warn "no checksum published for $(basename "$archive"); continuing because --allow-unverified was set"
+      return 0
+    fi
+    die "no checksum published for $(basename "$archive"); refusing an unverified release (use --allow-unverified only if you accept the risk)"
   fi
   expected="$(awk '{print $1; exit}' "$checksum_file")"
+  if [ -z "$expected" ]; then
+    if [ "$ALLOW_UNVERIFIED" = 1 ]; then
+      warn "empty checksum file; continuing because --allow-unverified was set"
+      return 0
+    fi
+    die "checksum file is empty; refusing an unverified release"
+  fi
   actual="$(sha256_of "$archive" || true)"
   if [ -z "$actual" ]; then
-    warn "no sha256 tool found; skipping checksum verification"
-    return 0
+    if [ "$ALLOW_UNVERIFIED" = 1 ]; then
+      warn "no sha256 tool found; continuing because --allow-unverified was set"
+      return 0
+    fi
+    die "no sha256 tool found; refusing an unverified release"
   fi
   if [ "$expected" != "$actual" ]; then
     die "checksum mismatch for $(basename "$archive")"

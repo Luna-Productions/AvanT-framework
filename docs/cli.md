@@ -31,8 +31,8 @@ Add `build/dev` to `PATH`, or install with `cmake --install build/dev --prefix /
 | --- | --- |
 | `avant doctor` | Report measured host CPU, host RAM and backend availability. |
 | `avant fabric` | Report logical AI pools, memory domains, adapters and boundaries. |
-| `avant plan` | Evaluate a workload, framework and CPU/RAM/GPU request against a measured host snapshot. |
-| `avant run` | Execute the deterministic `cpu-matmul` workload and report measurements. |
+| `avant plan` | Evaluate a workload, framework and CPU/RAM/GPU request, or a `avant.request/v1` document. |
+| `avant run` | Execute the deterministic `cpu-matmul` workload with optional timeout and report measurements. |
 | `avant completion` | Print bash, zsh or fish completion. |
 | `avant help [command]` | Show command help. |
 | `avant version` | Print the framework version. |
@@ -51,7 +51,9 @@ avant plan --cpu-cores 4 --ram-gb 16
 avant plan --cpu-cores 2 --ram-mb 512 --workload cpu-matmul --framework native-cli
 avant plan --cpu-cores 2 --ram-mb 512 --json
 avant plan --cpu-cores 2 --ram-mb 512 --gpu-count 1 --vram-mb 1024
+avant plan --request tests/fixtures/request-v1.json --json
 avant run --matrix-size 256 --threads 2 --json
+avant run --matrix-size 2048 --threads 2 --timeout-ms 30000 --json
 avant completion bash > /etc/bash_completion.d/avant
 ```
 
@@ -61,7 +63,15 @@ mapped to CPU.
 
 The supported workload is `cpu-matmul` and the supported framework adapter is `native-cli`.
 Unsupported values are infeasible and explain what is missing. A feasible plan reports the selected
-device and backend; it is still advisory and creates no reservation.
+device, backend and effective capacity; it is still advisory and creates no reservation.
+
+`--request FILE` reads a versioned `avant.request/v1` document. It cannot be combined with
+explicit resource flags. Malformed JSON, a wrong schema version, missing fields, fractional CPU
+cores and non-positive values are rejected with exit code `64`.
+
+`run --timeout-ms N` uses cooperative cancellation. A timeout or cancellation still emits a valid
+`avant.execution/v1` report with `succeeded: false`, `state: timed_out` or `cancelled`, and exit
+code `3`. A timeout does not leave workers running in the background.
 
 ## Machine-readable errors
 
@@ -76,8 +86,9 @@ With `--json`, failures are written to stderr as `avant.error/v1`:
 }
 ```
 
-`avant.plan/v1` request objects include `workload` and `framework`; feasible decisions also include
-`selected_backend`. These are additive fields.
+`avant.plan/v1` request objects include `workload` and `framework`; decisions include a
+`capacity` object and feasible decisions include `selected_backend`. `avant.execution/v1` includes
+lifecycle, reservation and memory fields. These are additive fields.
 
 Successful JSON payloads retain their existing contracts:
 
@@ -92,7 +103,7 @@ Successful JSON payloads retain their existing contracts:
 | --- | --- |
 | `0` | Success; a plan is feasible. |
 | `2` | Infeasible or resource-limited; no reservation was created. |
-| `3` | Execution failed. |
+| `3` | Execution failed, was cancelled, or timed out. |
 | `64` | Invalid usage. |
 | `70` | Internal failure. |
 

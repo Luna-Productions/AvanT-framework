@@ -257,3 +257,20 @@ discovery and execution.
 - TVM runtime: <https://tvm.apache.org/docs/arch/runtime.html>
 - IREE CUDA HAL: <https://iree.dev/developers/design-docs/cuda-hal-driver>
 - IREE deployment: <https://iree.dev/guides/deployment-configurations>
+
+## GPU backend acceptance gate (unimplemented)
+
+No GPU backend is compiled or tested. The first backend remains **proposed**. To move it to
+implemented, the repository needs all of the following in the target environment:
+
+- a supported GPU and a matching driver/SDK;
+- device enumeration with a stable device identifier;
+- capability and device-memory discovery that does not add MIG instances to physical capacity;
+- device allocation and release through the memory-domain abstraction;
+- a real test kernel with a CPU-reference comparison;
+- measured execution and failure handling;
+- a hardware-gated automated test that is reported as skipped, not passed, when the GPU is absent.
+
+Until those conditions are met, GPU requests are rejected and GPU/VRAM capacity is not reported.
+Vulkan, HIP and SYCL remain deferred alternatives; CUDA is the proposed first backend because of
+AI ecosystem coverage, not because it is implemented.

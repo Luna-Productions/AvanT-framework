@@ -28,6 +28,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 add_library(avant_core
+  src/core/json.cpp
   src/core/status.cpp
   src/core/time.cpp
 )
@@ -42,6 +43,7 @@ target_include_directories(avant_core
 avant_set_warnings(avant_core)
 
 add_library(avant_hardware
+  src/hardware/cgroup.cpp
   src/hardware/cpu.cpp
   src/hardware/capabilities.cpp
 )
@@ -52,6 +54,8 @@ avant_set_warnings(avant_hardware)
 
 add_library(avant_scheduler
   src/scheduler/planner.cpp
+  src/scheduler/registry.cpp
+  src/scheduler/request.cpp
 )
 add_library(AvanT::scheduler ALIAS avant_scheduler)
 set_target_properties(avant_scheduler PROPERTIES EXPORT_NAME scheduler)
@@ -59,7 +63,9 @@ target_link_libraries(avant_scheduler PUBLIC avant_hardware)
 avant_set_warnings(avant_scheduler)
 
 add_library(avant_runtime
+  src/memory/host_memory.cpp
   src/runtime/execution.cpp
+  src/runtime/reservation.cpp
 )
 add_library(AvanT::runtime ALIAS avant_runtime)
 set_target_properties(avant_runtime PROPERTIES EXPORT_NAME runtime)
@@ -71,7 +77,7 @@ add_library(avant_fabric
 )
 add_library(AvanT::fabric ALIAS avant_fabric)
 set_target_properties(avant_fabric PROPERTIES EXPORT_NAME fabric)
-target_link_libraries(avant_fabric PUBLIC avant_hardware)
+target_link_libraries(avant_fabric PUBLIC avant_hardware avant_scheduler)
 avant_set_warnings(avant_fabric)
 
 add_executable(avant tools/avant/main.cpp)
