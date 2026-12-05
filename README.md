@@ -15,17 +15,20 @@ Maintained by **Neko AI**.
 
 </div>
 
-> **Capacity boundary:** AvanT does not create CPUs, GPUs, RAM or VRAM through software.
-> It measures and models resources that exist, then allocates, schedules and executes on
-> them. A logical device is not additional physical capacity. Host RAM is never reported
-> as VRAM. Simulated results are never reported as measured hardware performance.
+> **Capacity boundary:** AvanT does not create physical CPUs, GPUs, RAM or VRAM through
+> software. It measures and models resources that exist, then composes software-defined
+> devices over that measured capacity and executes on them. A logical or constructed device
+> is not additional physical capacity. Host RAM is never reported as VRAM. Simulated results
+> are never reported as measured hardware performance.
 
 ## Status
 
 This repository is at the **0.3.0 artificial compute fabric** milestone plus an unreleased
-AI-native artificial hardware foundation: a versioned device model, operation registry, hardware
-profiles, builder validation and an inspection CLI. It contains a tested capability-discovery,
-feasibility, logical-fabric and CPU execution core, not a complete compute runtime.
+AI-native artificial hardware foundation and construction engine: a versioned device model,
+operation registry, hardware profiles, builder validation, `avant.architecture/v1` composition,
+software-defined CPU and software-GPU devices, and an inspection/execution CLI. It contains a
+tested capability-discovery, feasibility, logical-fabric and CPU execution core, not a complete
+compute runtime.
 
 | Area | Status | Current evidence |
 | --- | --- | --- |
@@ -43,9 +46,11 @@ feasibility, logical-fabric and CPU execution core, not a complete compute runti
 | Artificial device model | **Verified and implemented for CPU** | `avant hardware`, `avant.device/v1`, tests |
 | AI operation registry | **Implemented; one executable operation** | `matmul` on CPU; attention/reduction/element-wise are proposed |
 | Hardware profiles and builder | **Implemented for CPU-valid profiles** | `avant.profile/v1`, `avant.build/v1`; training and fine-tuning rejected without a GPU |
-| GPU discovery and GPU execution | **Proposed** | `gpu:0` is unavailable; no real backend or hardware tests |
+| Artificial hardware construction engine | **Implemented for CPU-backed devices** | `avant.architecture/v1`, `avant.compiled/v1`, `avant hardware construct` / `execute` |
+| Artificial software GPU | **Implemented as CPU-backed software execution** | `software_emulation: true`; no VRAM or GPU acceleration claimed |
+| Physical GPU discovery and execution | **Proposed** | `gpu:0` is unavailable; no real backend or hardware tests |
 | Pinned, device, unified and peer memory | **Unavailable by design** | Reported as unavailable with zero capacity |
-| Profiler and compute builder | **Proposed** | Process-local timing only; no profiler |
+| Profiler and compute builder | **Partially implemented** | Construction engine compiles software devices; profiler remains proposed |
 | C ABI and local daemon | **Proposed** | Contract sketch in `docs/api-contracts.md` |
 | Distributed execution | **Research required** | No implementation |
 | Creating physical compute capacity | **Not feasible under the project assumptions** | Explicitly out of scope |
@@ -101,6 +106,17 @@ Inspect artificial devices, operations and hardware profiles:
 ./build/dev/avant hardware profiles --json
 ./build/dev/avant hardware build --profile inference --json
 ```
+
+Construct and execute a software-defined artificial device:
+
+```bash
+./build/dev/avant hardware construct --spec tests/fixtures/architecture-cpu-v1.json
+./build/dev/avant hardware execute --spec tests/fixtures/architecture-cpu-v1.json --matrix-size 32 --json
+./build/dev/avant hardware execute --spec tests/fixtures/architecture-software-gpu-v1.json --matrix-size 32
+```
+
+The software GPU executes through the CPU backend and is reported as software emulation,
+never as physical GPU acceleration. See [docs/construction-engine.md](docs/construction-engine.md).
 
 Evaluate a CPU/RAM request against the current host:
 

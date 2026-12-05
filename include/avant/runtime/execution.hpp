@@ -44,6 +44,13 @@ struct ExecutionReport {
   std::string device_id;
   std::string backend;
   std::string provenance;
+  // Populated when execution is launched through a compiled artificial device.
+  std::string device_kind;
+  std::string execution_class;
+  std::string queue_id;
+  std::string processing_unit;
+  std::string memory_space;
+  bool software_emulation = false;
   bool succeeded = false;
   ExecutionState state = ExecutionState::rejected;
   std::string termination_reason;

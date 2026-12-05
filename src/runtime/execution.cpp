@@ -204,6 +204,8 @@ Result<ExecutionReport> Runtime::execute(
   report.device_id = "cpu:0";
   report.backend = "cpu-matmul";
   report.provenance = "physical";
+  report.device_kind = "cpu";
+  report.execution_class = "cpu";
   report.state = ExecutionState::running;
   report.requested_threads = request.threads;
   report.logical_cores = cpu_.logical_cores;
@@ -394,6 +396,32 @@ std::string to_json(const ExecutionReport& report) {
   out << "  \"device_id\": " << json::quote(report.device_id) << ",\n";
   out << "  \"backend\": " << json::quote(report.backend) << ",\n";
   out << "  \"provenance\": " << json::quote(report.provenance) << ",\n";
+  out << "  \"device_kind\": " << json::quote(report.device_kind) << ",\n";
+  out << "  \"execution_class\": " << json::quote(report.execution_class)
+      << ",\n";
+  out << "  \"queue_id\": ";
+  if (report.queue_id.empty()) {
+    out << "null";
+  } else {
+    out << json::quote(report.queue_id);
+  }
+  out << ",\n";
+  out << "  \"processing_unit\": ";
+  if (report.processing_unit.empty()) {
+    out << "null";
+  } else {
+    out << json::quote(report.processing_unit);
+  }
+  out << ",\n";
+  out << "  \"memory_space\": ";
+  if (report.memory_space.empty()) {
+    out << "null";
+  } else {
+    out << json::quote(report.memory_space);
+  }
+  out << ",\n";
+  out << "  \"software_emulation\": "
+      << (report.software_emulation ? "true" : "false") << ",\n";
   out << "  \"succeeded\": " << (report.succeeded ? "true" : "false") << ",\n";
   out << "  \"state\": " << json::quote(execution_state_name(report.state))
       << ",\n";

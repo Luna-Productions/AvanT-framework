@@ -136,6 +136,42 @@ adding a GPU backend.
 - [ ] Machine-wide reservations.
 - [ ] Optional pybind11 bindings.
 
+## 4.2 Phase 2.6 — Artificial hardware construction engine (implemented for CPU-backed devices)
+
+**Goal:** construct composable software-defined devices instead of only describing or
+configuring them.
+
+**Implemented**
+
+- [x] `avant.architecture/v1` architecture definition.
+- [x] Processing-unit composition with capability validation and honest backend mapping.
+- [x] Host-memory construction with limits, RAII ownership and measured transfers.
+- [x] Interconnect descriptors with mechanism, locality, synchronization and measured transfer.
+- [x] FIFO execution queues and process-local scheduling validation.
+- [x] `avant.compiled/v1` compilation/composition pipeline.
+- [x] Device registry and execution validation.
+- [x] CPU-backed artificial GPU composition with explicit `software_emulation: true`.
+- [x] `avant hardware construct` / `compile` and `avant hardware execute` CLI.
+- [x] Behavioral tests for construction, rejection, execution, memory limits, registration,
+  timeout cleanup and installed consumers.
+
+**Still open**
+
+- [ ] Vector, reduction and transform kernels.
+- [ ] Physical GPU backends through the `ExecutionBackend` interface.
+- [ ] Asynchronous queues and a concurrent scheduler.
+- [ ] PCIe, NVLink and network interconnects.
+- [ ] Distributed device construction and remote memory.
+- [ ] Kernel generation or autotuning.
+
+**Acceptance criteria**
+
+- A valid architecture composes into an executable device and runs a real operation.
+- Unsupported units, operations, dtypes, backends, memory and interconnects are rejected.
+- A software GPU is never reported as physical GPU acceleration.
+- A configured device is not operational until an execution succeeds.
+- A failed or timed-out execution releases its resources and permits re-execution.
+
 ## 5. Phase 3 — First GPU backend (CUDA proposed)
 
 **Goal:** discover a real NVIDIA GPU and execute a tested kernel through the backend contract.
@@ -210,6 +246,10 @@ Vulkan is proposed for vendor neutrality.
 ## 8. Phase 6 — Compute builder
 
 **Goal:** turn a declarative configuration into a validated plan.
+
+**Partial implementation:** `avant.architecture/v1` and the construction engine now compile
+CPU-backed compositions into validated executable devices. Physical GPU composition, broader
+plan generation and artifact binding remain open.
 
 **Deliverables**
 

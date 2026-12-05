@@ -5,8 +5,9 @@ with a working ZipCloud process adapter. This document does not merge the reposi
 ZipCloud a dependency of AvanT.
 
 - **Inspected ZipCloud baseline:** 0.5.0 plus the 2026-12-05 AI-environment stage.
-- **Inspected AvanT baseline:** 0.3.0 artificial compute fabric (`avant fabric`,
-  `avant.fabric/v1`, `avant plan`, `avant run`).
+- **Inspected AvanT baseline:** 0.3.0 artificial compute fabric plus the unreleased
+  construction engine (`avant.architecture/v1`, `avant.compiled/v1`, `avant hardware
+  construct` / `execute`).
 
 ## 1. Strategic relationship
 
@@ -69,10 +70,11 @@ Consequences:
 | Artificial device model (`avant.device/v1`) | **Implemented for CPU; GPU unavailable** |
 | AI operation registry | **Implemented; matmul executable, other kernels proposed** |
 | Hardware profiles and builder (`avant.profile/v1`, `avant.build/v1`) | **Implemented for CPU-valid profiles** |
-| GPU discovery or execution | **Not implemented** |
+| Artificial hardware construction (`avant.architecture/v1`, `avant.compiled/v1`) | **Implemented for CPU-backed devices and software GPUs** |
+| Physical GPU discovery or execution | **Not implemented** |
 | Pinned, device, unified and peer memory | **Not implemented** |
 | Distributed execution | **Not implemented** |
-| Profiler, builder, C ABI, daemon | **Not implemented** |
+| Profiler, C ABI, daemon, distributed execution | **Not implemented** |
 
 The integration can read measured fabric and plan decisions and execute a bounded CPU workload
 through the CLI. ZipCloud's opt-in `AvanTRunner`/`JobExecutor` path and its

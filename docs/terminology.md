@@ -123,6 +123,39 @@ lifecycle state, logical configuration, physical mappings, available operations,
 limits and provenance. An artificial device **MUST** be backed by a real execution mechanism before
 it is reported as executable. It **MUST NOT** be described as additional physical capacity.
 
+### Artificial architecture definition
+
+A versioned `avant.architecture/v1` document that declares processing units, memory spaces,
+interconnects, execution queues and scheduling intent independently of a physical backend.
+It **MUST NOT** be treated as an operational device until construction, capability validation
+and execution validation succeed.
+
+### Processing unit
+
+A reusable logical unit inside a constructed device. A processing unit declares a kind,
+count, worker threads, supported operations, dtypes, execution semantics and backend mapping.
+A unit kind name alone **MUST NOT** imply a hardware capability; the declared operation and
+dtype must map to an implemented backend.
+
+### Constructed device
+
+A device composed by the construction engine from processing units, memory spaces,
+interconnects and queues. A constructed device has a compiled backend mapping, a lifecycle
+state and an execution path. `configured` means validation succeeded; `available` is set only
+after a successful execution.
+
+### Constructed memory space
+
+A logical memory space with a domain, limit, alignment, owner, locality and allocator. A
+host-backed space may organize real host RAM; it **MUST NOT** fabricate capacity or imply
+VRAM. Non-host domains remain unavailable until an allocator exists.
+
+### Interconnect
+
+A declared communication path between processing units and memory spaces. It records
+topology, mechanism, synchronization, locality and optional measured bandwidth or latency.
+An unmeasured transfer **MUST NOT** be modeled as instantaneous.
+
 ### Hardware profile
 
 A versioned declarative description of desired CPU, memory, accelerator, operation and precision

@@ -1,0 +1,251 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Neko AI
+
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <map>
+#include <mutex>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "avant/construction/backend.hpp"
+#include "avant/core/result.hpp"
+#include "avant/device/device.hpp"
+#include "avant/memory/host_memory.hpp"
+#include "avant/runtime/execution.hpp"
+
+namespace avant {
+
+enum class ProcessingUnitKind {
+  general,
+  matrix,
+  tensor,
+  vector,
+  reduction,
+  transform,
+};
+
+[[nodiscard]] const char* processing_unit_kind_name(
+    ProcessingUnitKind kind) noexcept;
+
+struct ProcessingUnitSpec {
+  std::string id;
+  ProcessingUnitKind kind = ProcessingUnitKind::matrix;
+  unsigned count = 1;
+  unsigned threads = 1;
+  std::vector<std::string> operations = {"matmul"};
+  std::vector<std::string> dtypes = {"uint64"};
+  std::string execution = "auto";
+};
+
+struct MemorySpaceSpec {
+  std::string id;
+  std::string domain = "host_ram";
+  std::uint64_t bytes = 0;
+  std::size_t alignment = 64;
+  bool local = true;
+  std::string owner;
+};
+
+struct InterconnectSpec {
+  std::string id;
+  std::string from;
+  std::string to;
+  std::string mechanism = "host_memcpy";
+  std::string synchronization = "synchronous";
+  bool local = true;
+  std::uint64_t bandwidth_bytes_per_second = 0;
+  std::uint64_t latency_ns = 0;
+  bool measured = false;
+};
+
+struct ExecutionQueueSpec {
+  std::string id;
+  unsigned depth = 1;
+  std::string policy = "fifo";
+};
+
+struct ArchitectureSpec {
+  std::string schema;
+  std::string id;
+  std::string kind = "cpu";
+  std::string provenance = "physical";
+  std::string workload = "general";
+  std::string backend_id = "cpu-matmul";
+  std::vector<ProcessingUnitSpec> processing_units;
+  std::vector<MemorySpaceSpec> memory_spaces;
+  std::vector<InterconnectSpec> interconnects;
+  std::vector<ExecutionQueueSpec> queues;
+  std::string scheduling_policy = "fifo";
+  std::string isolation = "process-local";
+};
+
+// Parses avant.architecture/v1. The document describes desired architecture,
+// not measured capacity; capacity and backend validation happen in compile.
+[[nodiscard]] Result<ArchitectureSpec> parse_architecture(
+    std::string_view text);
+
+struct CompiledProcessingUnit {
+  std::string id;
+  ProcessingUnitKind kind = ProcessingUnitKind::matrix;
+  unsigned count = 1;
+  unsigned threads = 1;
+  std::vector<std::string> operations;
+  std::vector<std::string> dtypes;
+  std::string backend;
+  bool executable = false;
+  std::vector<std::string> reasons;
+  std::string detail;
+};
+
+struct CompiledMemorySpace {
+  std::string id;
+  std::string domain;
+  std::uint64_t bytes = 0;
+  std::size_t alignment = 64;
+  bool local = true;
+  std::string owner;
+  bool available = false;
+  std::string allocator;
+  std::string detail;
+};
+
+struct CompiledInterconnect {
+  std::string id;
+  std::string from;
+  std::string to;
+  std::string mechanism;
+  std::string synchronization;
+  bool local = true;
+  std::uint64_t bandwidth_bytes_per_second = 0;
+  std::uint64_t latency_ns = 0;
+  bool measured = false;
+  bool supported = false;
+  std::string detail;
+};
+
+struct CompiledQueue {
+  std::string id;
+  unsigned depth = 1;
+  std::string policy;
+  bool available = false;
+  std::string detail;
+};
+
+// A compiled device is a composition of units, memory spaces, interconnects
+// and queues. `state=configured` means validation succeeded; it does not mean
+// an execution has succeeded. Only execution validation makes it operational.
+struct CompiledDevice {
+  std::string schema;
+  std::string generated_at;
+  std::string id;
+  std::string kind = "cpu";
+  std::string provenance = "physical";
+  std::string workload = "general";
+  std::string backend;
+  std::string execution_class = "cpu";
+  std::string executor = "cpu-runtime";
+  bool executable = false;
+  bool software_emulation = false;
+  DeviceState state = DeviceState::configured;
+  unsigned worker_threads = 0;
+  std::string scheduling_policy = "fifo";
+  std::string isolation = "process-local";
+  std::vector<CompiledProcessingUnit> processing_units;
+  std::vector<CompiledMemorySpace> memory_spaces;
+  std::vector<CompiledInterconnect> interconnects;
+  std::vector<CompiledQueue> queues;
+  std::vector<std::string> reasons;
+  std::vector<std::string> warnings;
+  std::vector<std::string> limitations;
+};
+
+// Compiles a declarative architecture into a validated composition. A result
+// with executable=false is a rejection report, not an operational device.
+[[nodiscard]] Result<CompiledDevice> compile_architecture(
+    const ArchitectureSpec& spec);
+
+[[nodiscard]] std::string to_json(const CompiledDevice& device);
+
+class DeviceRegistry {
+ public:
+  [[nodiscard]] Status register_device(CompiledDevice device);
+  [[nodiscard]] const CompiledDevice* find(std::string_view id) const;
+  [[nodiscard]] std::vector<CompiledDevice> devices() const;
+  [[nodiscard]] Status set_state(std::string_view id, DeviceState state);
+  [[nodiscard]] bool erase(std::string_view id);
+  [[nodiscard]] std::size_t size() const;
+
+ private:
+  mutable std::mutex mutex_;
+  std::map<std::string, CompiledDevice, std::less<>> devices_;
+};
+
+struct DeviceExecutionRequest {
+  std::string operation = "matmul";
+  std::string dtype = "uint64";
+  unsigned matrix_size = 64;
+  // Zero selects the compiled device's worker_threads.
+  unsigned threads = 0;
+  std::uint64_t timeout_ms = 0;
+  std::string queue_id;
+};
+
+// Executes through the compiled device's backend. CPU-backed software GPUs
+// are reported as software execution, never as physical GPU acceleration.
+[[nodiscard]] Result<ExecutionReport> execute_device(
+    const CompiledDevice& device, const DeviceExecutionRequest& request);
+
+// Registry overload: a successful execution moves the device to `available`.
+[[nodiscard]] Result<ExecutionReport> execute_device(
+    DeviceRegistry& registry, std::string_view device_id,
+    const DeviceExecutionRequest& request);
+
+struct MemoryTransferReport {
+  std::string schema;
+  std::string from;
+  std::string to;
+  std::string mechanism;
+  bool local = true;
+  bool measured = false;
+  std::uint64_t bytes = 0;
+  std::uint64_t duration_us = 0;
+  std::uint64_t bandwidth_bytes_per_second = 0;
+  std::string detail;
+};
+
+// Owns the host-backed memory spaces of one compiled device. Only host_ram
+// spaces have an allocator; other domains remain explicit boundaries.
+class ConstructedMemory {
+ public:
+  [[nodiscard]] static Result<ConstructedMemory> create(
+      const CompiledDevice& device);
+
+  [[nodiscard]] Result<HostAllocation> allocate(
+      std::string_view space_id, std::uint64_t bytes,
+      std::size_t alignment = 64) const;
+  [[nodiscard]] Result<MemoryTransferReport> transfer(
+      std::string_view from, std::string_view to, const void* source,
+      void* destination, std::uint64_t bytes) const;
+  [[nodiscard]] MemoryStats stats(std::string_view space_id) const;
+  [[nodiscard]] bool has_space(std::string_view space_id) const;
+
+ private:
+  struct SpaceRuntime {
+    std::string id;
+    std::string domain;
+    HostMemoryEngine engine;
+  };
+
+  [[nodiscard]] const SpaceRuntime* find_space(
+      std::string_view space_id) const;
+
+  std::vector<SpaceRuntime> spaces_;
+};
+
+[[nodiscard]] std::string to_json(const MemoryTransferReport& report);
+
+}  // namespace avant

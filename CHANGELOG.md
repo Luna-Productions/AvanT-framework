@@ -25,6 +25,20 @@ project uses semantic versioning.
   VRAM, accelerator-required, proposed-operation, unsupported-dtype and over-capacity requests.
 - `avant hardware`, `avant hardware profiles` and `avant hardware build` CLI commands, including
   declarative `--profile-file FILE|-` documents.
+- Artificial hardware construction engine with `avant.architecture/v1` and `avant.compiled/v1`.
+  Processing-unit composition, host-memory construction, interconnect validation, backend
+  mapping, FIFO queues, device registration and execution validation are implemented.
+- `avant hardware construct` / `compile` and `avant hardware execute` CLI commands.
+- CPU-backed artificial GPU composition with explicit `software_emulation: true`; physical GPU,
+  CUDA, HIP, Vulkan and SYCL backends remain unavailable.
+- `ExecutionBackend` interface for future physical backends, with only `cpu-matmul` available.
+- `ConstructedMemory` with host-space allocation limits, RAII ownership and measured host
+  transfers; non-host domains remain unavailable.
+- Additive `device_kind`, `execution_class`, `queue_id`, `processing_unit`, `memory_space` and
+  `software_emulation` fields in `avant.execution/v1`.
+- Behavioral construction tests for valid composition, rejection, real execution, memory
+  limits, registration, timeout cleanup and installed consumers.
+- `docs/construction-engine.md`.
 - `avant plan --operation ID` and additive `request.operation` in `avant.plan/v1`.
 - `avant.execution/v1` reports `device_id`, `backend` and `provenance`.
 - `docs/artificial-hardware.md`.
@@ -72,6 +86,9 @@ project uses semantic versioning.
 - GPU execution, device memory, pinned memory, unified memory, peer memory, profiler, daemon,
   distributed execution and optional Python bindings remain proposed or research work. The
   builder is implemented for CPU-valid profiles only.
+- The construction engine composes software execution structures. A software GPU executes on
+  the host CPU and is not physical GPU acceleration. Physical GPU construction, asynchronous
+  interconnects and distributed devices remain unimplemented.
 - macOS and Windows results must be reported from their CI runners; local Linux success is not
   evidence for those platforms.
 

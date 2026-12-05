@@ -1,9 +1,10 @@
 # AvanT API contracts
 
 **Status:** `avant.capabilities/v1`, `avant.fabric/v1`, `avant.hardware/v1`,
-`avant.device/v1`, `avant.profile/v1`, `avant.build/v1`, `avant.plan/v1`,
-`avant.execution/v1`, `avant.request/v1` and `avant.version/v1` are implemented. The C ABI,
-Python bindings and a daemon API are proposed and not implemented.
+`avant.device/v1`, `avant.profile/v1`, `avant.build/v1`, `avant.architecture/v1`,
+`avant.compiled/v1`, `avant.plan/v1`, `avant.execution/v1`, `avant.request/v1` and
+`avant.version/v1` are implemented. The C ABI, Python bindings and a daemon API are proposed
+and not implemented.
 
 ## 1. Versioning rules
 
@@ -376,6 +377,98 @@ Rules:
 - CPU and RAM requests must fit measured effective capacity.
 - A successful build is not a reservation and does not execute a workload.
 
+## 4.5 `avant.architecture/v1`
+
+`avant hardware construct --spec FILE|-` reads a declarative architecture and
+`avant hardware execute --spec FILE|-` compiles and runs it. The document is
+backend-independent.
+
+```json
+{
+  "schema": "avant.architecture/v1",
+  "id": "cpu-matrix-v1",
+  "kind": "cpu",
+  "provenance": "physical",
+  "workload": "inference",
+  "backend": "cpu-matmul",
+  "processing_units": [
+    { "id": "mpu:matrix:0", "kind": "matrix", "count": 1, "threads": 1,
+      "operations": ["matmul"], "dtypes": ["uint64"] }
+  ],
+  "memory_spaces": [
+    { "id": "host:0", "domain": "host_ram", "bytes": 8388608,
+      "alignment": 64, "local": true, "owner": "cpu-matrix-v1" }
+  ],
+  "interconnects": [
+    { "id": "link:host", "from": "mpu:matrix:0", "to": "host:0",
+      "mechanism": "host_memcpy", "synchronization": "synchronous",
+      "local": true }
+  ],
+  "queues": [ { "id": "queue:0", "depth": 4, "policy": "fifo" } ],
+  "scheduling": { "policy": "fifo", "isolation": "process-local" }
+}
+```
+
+Rules:
+
+- `schema` must be `avant.architecture/v1`.
+- `id`, `processing_units`, `memory_spaces`, `interconnects` and `queues` are required.
+- Component identifiers must be unique.
+- `kind` is `cpu`, `gpu` or `software_gpu`. Physical `gpu` is rejected.
+- Processing-unit operations and dtypes must have an implemented backend mapping.
+- Host memory totals must fit measured effective host memory.
+- Interconnect mechanisms and synchronization modes must be implemented.
+- Queue and scheduling policies must be supported.
+- Unknown, duplicate or malformed fields fail closed.
+
+## 4.6 `avant.compiled/v1`
+
+The construction pipeline emits a compiled composition. `executable: true` means the
+configuration was validated; `state: configured` means it has not executed yet.
+
+```json
+{
+  "schema": "avant.compiled/v1",
+  "id": "cpu-matrix-v1",
+  "kind": "cpu",
+  "provenance": "physical",
+  "workload": "inference",
+  "backend": "cpu-matmul",
+  "execution_class": "cpu",
+  "executor": "cpu-runtime",
+  "executable": true,
+  "software_emulation": false,
+  "state": "configured",
+  "worker_threads": 1,
+  "scheduling": { "policy": "fifo", "isolation": "process-local" },
+  "processing_units": [
+    { "id": "mpu:matrix:0", "kind": "matrix", "count": 1, "threads": 1,
+      "operations": ["matmul"], "dtypes": ["uint64"],
+      "backend": "cpu-matmul", "executable": true, "reasons": [] }
+  ],
+  "memory_spaces": [
+    { "id": "host:0", "domain": "host_ram", "bytes": 8388608,
+      "alignment": 64, "local": true, "owner": "cpu-matrix-v1",
+      "available": true, "allocator": "HostMemoryEngine" }
+  ],
+  "interconnects": [
+    { "id": "link:host", "from": "mpu:matrix:0", "to": "host:0",
+      "mechanism": "host_memcpy", "synchronization": "synchronous",
+      "local": true, "measured": false, "supported": true }
+  ],
+  "queues": [
+    { "id": "queue:0", "depth": 4, "policy": "fifo", "available": true }
+  ],
+  "reasons": ["Architecture compiled into a configured software device. Execution validation is still required before it is considered operational."],
+  "warnings": [],
+  "limitations": []
+}
+```
+
+`avant.execution/v1` adds `device_kind`, `execution_class`, `queue_id`,
+`processing_unit`, `memory_space` and `software_emulation` when the request is launched
+through a compiled device.
+
 ## 5. `avant.plan/v1`
 
 ### 5.1 Current CLI JSON example
@@ -491,6 +584,9 @@ physical requirement.
 | `schema` | Yes | Must be `avant.execution/v1` |
 | `workload` | Yes | `cpu-matmul` in this release |
 | `device_id` / `backend` / `provenance` | Additive | Artificial device and real backend that produced the report |
+| `device_kind` / `execution_class` | Additive | Constructed device kind and actual execution class (`cpu` in this build) |
+| `queue_id` / `processing_unit` / `memory_space` | Additive | Selected composition components; `null` for the built-in CPU workload |
+| `software_emulation` | Additive | True only for a CPU-backed software GPU; never physical GPU acceleration |
 | `succeeded` | Yes | True only after the computation and checksum completed |
 | `started_at` / `finished_at` | Yes | UTC RFC 3339 timestamps |
 | `requested_threads` | Yes | Worker threads requested |
@@ -611,6 +707,8 @@ Rules:
 | `avant.device/v1` | Implemented (CPU device) | Additive fields allowed; major bump for breaking |
 | `avant.profile/v1` | Implemented | Additive fields allowed; major bump for breaking |
 | `avant.build/v1` | Implemented (CPU-valid profiles) | Additive fields allowed; major bump for breaking |
+| `avant.architecture/v1` | Implemented (CPU/software-GPU composition) | Additive fields allowed; major bump for breaking |
+| `avant.compiled/v1` | Implemented (software composition) | Additive fields allowed; major bump for breaking |
 | `avant.plan/v1` | Implemented | Additive fields allowed; major bump for breaking |
 | `avant.execution/v1` | Implemented (CPU) | Additive fields allowed; major bump for breaking |
 | C ABI | Proposed | `abi_version` + `struct_size` negotiation |

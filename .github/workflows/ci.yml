@@ -33,6 +33,9 @@ jobs:
           ./build/dev/avant hardware --spec tests/fixtures/hardware-v1.json --json | python3 -m json.tool > /dev/null
           ./build/dev/avant hardware build --profile inference --json | python3 -m json.tool > /dev/null
           ./build/dev/avant hardware build --profile-file tests/fixtures/profile-v1.json --json | python3 -m json.tool > /dev/null
+          ./build/dev/avant hardware construct --spec tests/fixtures/architecture-cpu-v1.json --json | python3 -m json.tool > /dev/null
+          ./build/dev/avant hardware execute --spec tests/fixtures/architecture-cpu-v1.json --matrix-size 32 --json | python3 -m json.tool > /dev/null
+          ./build/dev/avant hardware execute --spec tests/fixtures/architecture-software-gpu-v1.json --matrix-size 32 --json | python3 -m json.tool > /dev/null
           ./build/dev/avant plan --cpu-cores 1 --ram-gb 1 --json | python3 -m json.tool > /dev/null
           ./build/dev/avant run --matrix-size 32 --threads 1 --json | python3 -m json.tool > /dev/null
           ./build/dev/avant version --json | python3 -m json.tool > /dev/null

@@ -1,6 +1,6 @@
 add_executable(avant_tests test_main.cpp)
 target_link_libraries(avant_tests PRIVATE avant_scheduler avant_runtime avant_fabric
-  avant_device avant_cli_logo)
+  avant_device avant_construction avant_cli_logo)
 
 add_test(NAME avant_tests COMMAND avant_tests)
 add_test(NAME avant_doctor_json COMMAND avant doctor --json)
@@ -395,5 +395,68 @@ add_test(NAME avant_hardware_spec_overcommit COMMAND ${CMAKE_COMMAND}
   -DARGS=hardware,--spec,${CMAKE_CURRENT_SOURCE_DIR}/fixtures/hardware-overcommit.json,--json
   -DEXPECTED_EXIT=2
   -DEXPECTED_REGEX=avant.error/v1
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
+add_test(NAME avant_architecture_construct_json COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=hardware,construct,--spec,${CMAKE_CURRENT_SOURCE_DIR}/fixtures/architecture-cpu-v1.json,--json
+  -DEXPECTED_REGEX=avant.compiled/v1
+  -DEXPECTED_NO_ANSI=1
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
+add_test(NAME avant_architecture_execute_json COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=hardware,execute,--spec,${CMAKE_CURRENT_SOURCE_DIR}/fixtures/architecture-cpu-v1.json,--matrix-size,32,--json
+  -DEXPECTED_REGEX=mpu:matrix:0
+  -DEXPECTED_NO_ANSI=1
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
+add_test(NAME avant_architecture_software_gpu_execute_json COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=hardware,execute,--spec,${CMAKE_CURRENT_SOURCE_DIR}/fixtures/architecture-software-gpu-v1.json,--matrix-size,32,--json
+  -DEXPECTED_REGEX=software_emulation
+  -DEXPECTED_NO_ANSI=1
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
+add_test(NAME avant_architecture_invalid_unit_rejected COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=hardware,construct,--spec,${CMAKE_CURRENT_SOURCE_DIR}/fixtures/architecture-invalid-unit-v1.json,--json
+  -DEXPECTED_EXIT=2
+  -DEXPECTED_REGEX=not executable
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
+add_test(NAME avant_architecture_physical_gpu_rejected COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=hardware,construct,--spec,${CMAKE_CURRENT_SOURCE_DIR}/fixtures/architecture-physical-gpu-v1.json,--json
+  -DEXPECTED_EXIT=2
+  "-DEXPECTED_REGEX=Physical GPU construction is not implemented"
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
+add_test(NAME avant_architecture_cuda_rejected COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=hardware,construct,--spec,${CMAKE_CURRENT_SOURCE_DIR}/fixtures/architecture-unsupported-backend-v1.json,--json
+  -DEXPECTED_EXIT=2
+  -DEXPECTED_REGEX=unavailable
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
+add_test(NAME avant_architecture_overcommit_rejected COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=hardware,construct,--spec,${CMAKE_CURRENT_SOURCE_DIR}/fixtures/architecture-overcommit-v1.json,--json
+  -DEXPECTED_EXIT=2
+  "-DEXPECTED_REGEX=exceeding measured"
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
+add_test(NAME avant_architecture_missing_spec COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=hardware,construct
+  -DEXPECTED_EXIT=64
+  -DEXPECTED_REGEX=requires --spec
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
+add_test(NAME avant_architecture_stdin_execute COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=hardware,execute,--spec,-,--matrix-size,32,--json
+  -DSTDIN_FILE=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/architecture-cpu-v1.json
+  -DEXPECTED_REGEX=avant.execution/v1
   -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
 )

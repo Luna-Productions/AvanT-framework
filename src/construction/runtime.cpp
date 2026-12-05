@@ -1,0 +1,335 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Neko AI
+
+#include "avant/construction/construction.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <cstring>
+#include <limits>
+#include <sstream>
+#include <string>
+#include <string_view>
+#include <utility>
+
+#include "avant/core/json.hpp"
+
+namespace avant {
+namespace {
+
+bool contains(const std::vector<std::string>& values, std::string_view value) {
+  return std::find(values.begin(), values.end(), value) != values.end();
+}
+
+const CompiledProcessingUnit* select_unit(const CompiledDevice& device,
+                                          const DeviceExecutionRequest& request) {
+  for (const auto& unit : device.processing_units) {
+    if (unit.executable && contains(unit.operations, request.operation) &&
+        contains(unit.dtypes, request.dtype)) {
+      return &unit;
+    }
+  }
+  return nullptr;
+}
+
+const CompiledMemorySpace* select_memory(const CompiledDevice& device) {
+  for (const auto& space : device.memory_spaces) {
+    if (space.available && space.domain == "host_ram") {
+      return &space;
+    }
+  }
+  return nullptr;
+}
+
+const CompiledQueue* select_queue(const CompiledDevice& device,
+                                  std::string_view queue_id) {
+  for (const auto& queue : device.queues) {
+    if (queue.available && (queue_id.empty() || queue.id == queue_id)) {
+      return &queue;
+    }
+  }
+  return nullptr;
+}
+
+}  // namespace
+
+Status DeviceRegistry::register_device(CompiledDevice device) {
+  if (device.id.empty()) {
+    return Status(StatusCode::invalid_argument,
+                  "compiled device id must not be empty");
+  }
+  std::lock_guard lock(mutex_);
+  const auto [iterator, inserted] =
+      devices_.emplace(device.id, std::move(device));
+  if (!inserted) {
+    return Status(StatusCode::invalid_argument,
+                  "device '" + iterator->first + "' is already registered");
+  }
+  return Status::Ok();
+}
+
+const CompiledDevice* DeviceRegistry::find(std::string_view id) const {
+  std::lock_guard lock(mutex_);
+  const auto iterator = devices_.find(id);
+  return iterator == devices_.end() ? nullptr : &iterator->second;
+}
+
+std::vector<CompiledDevice> DeviceRegistry::devices() const {
+  std::lock_guard lock(mutex_);
+  std::vector<CompiledDevice> result;
+  result.reserve(devices_.size());
+  for (const auto& [id, device] : devices_) {
+    (void)id;
+    result.push_back(device);
+  }
+  return result;
+}
+
+Status DeviceRegistry::set_state(std::string_view id, DeviceState state) {
+  std::lock_guard lock(mutex_);
+  const auto iterator = devices_.find(id);
+  if (iterator == devices_.end()) {
+    return Status(StatusCode::not_found,
+                  "device '" + std::string(id) + "' is not registered");
+  }
+  iterator->second.state = state;
+  return Status::Ok();
+}
+
+bool DeviceRegistry::erase(std::string_view id) {
+  std::lock_guard lock(mutex_);
+  return devices_.erase(std::string(id)) != 0;
+}
+
+std::size_t DeviceRegistry::size() const {
+  std::lock_guard lock(mutex_);
+  return devices_.size();
+}
+
+Result<ExecutionReport> execute_device(
+    const CompiledDevice& device, const DeviceExecutionRequest& request) {
+  if (!device.executable || device.state == DeviceState::unavailable) {
+    return Status(StatusCode::unsupported,
+                  "compiled device '" + device.id +
+                      "' is not executable; construction did not validate a "
+                      "runtime path");
+  }
+  const CompiledProcessingUnit* unit = select_unit(device, request);
+  if (unit == nullptr) {
+    return Status(StatusCode::unsupported,
+                  "no executable processing unit supports operation '" +
+                      request.operation + "' with dtype '" + request.dtype +
+                      "'");
+  }
+  const CompiledMemorySpace* memory = select_memory(device);
+  if (memory == nullptr) {
+    return Status(StatusCode::resource_exhausted,
+                  "compiled device has no available host-memory space");
+  }
+  const CompiledQueue* queue = select_queue(device, request.queue_id);
+  if (queue == nullptr) {
+    return Status(StatusCode::invalid_argument,
+                  "queue '" + request.queue_id +
+                      "' is not available on compiled device '" + device.id +
+                      "'");
+  }
+  const unsigned threads =
+      request.threads == 0 ? device.worker_threads : request.threads;
+  if (threads == 0) {
+    return Status(StatusCode::invalid_argument,
+                  "compiled device has no worker threads");
+  }
+  if (threads > device.worker_threads) {
+    return Status(StatusCode::resource_exhausted,
+                  "requested " + std::to_string(threads) +
+                      " thread(s), but the compiled device allows " +
+                      std::to_string(device.worker_threads));
+  }
+  if (request.matrix_size < 2) {
+    return Status(StatusCode::invalid_argument,
+                  "matrix_size must be at least 2");
+  }
+
+  auto backend = create_backend(device.backend);
+  if (!backend.ok()) {
+    return backend.status();
+  }
+  BackendExecutionRequest backend_request;
+  backend_request.operation = request.operation;
+  backend_request.dtype = request.dtype;
+  backend_request.matrix_size = request.matrix_size;
+  backend_request.threads = threads;
+  backend_request.timeout_ms = request.timeout_ms;
+  backend_request.ram_bytes = memory->bytes;
+
+  auto report = backend.value()->execute(backend_request);
+  if (!report.ok()) {
+    return report.status();
+  }
+
+  report.value().device_id = device.id;
+  report.value().backend = device.backend;
+  report.value().provenance = device.provenance;
+  report.value().device_kind = device.kind;
+  report.value().execution_class = device.execution_class;
+  report.value().queue_id = queue->id;
+  report.value().processing_unit = unit->id;
+  report.value().memory_space = memory->id;
+  report.value().software_emulation = device.software_emulation;
+  if (device.software_emulation) {
+    report.value().warnings.push_back(
+        "This execution used a CPU-backed software GPU. It is software "
+        "execution on the host CPU, not physical GPU acceleration.");
+  }
+  report.value().warnings.push_back(
+      "Execution used processing unit '" + unit->id + "', queue '" +
+      queue->id + "' and memory space '" + memory->id +
+      "' from the compiled device composition.");
+  return report;
+}
+
+Result<ExecutionReport> execute_device(
+    DeviceRegistry& registry, std::string_view device_id,
+    const DeviceExecutionRequest& request) {
+  const CompiledDevice* device = registry.find(device_id);
+  if (device == nullptr) {
+    return Status(StatusCode::not_found,
+                  "device '" + std::string(device_id) +
+                      "' is not registered");
+  }
+  auto report = execute_device(*device, request);
+  if (report.ok() && report.value().succeeded) {
+    const Status updated = registry.set_state(device_id, DeviceState::available);
+    if (!updated.ok()) {
+      return updated;
+    }
+  }
+  return report;
+}
+
+const ConstructedMemory::SpaceRuntime* ConstructedMemory::find_space(
+    std::string_view space_id) const {
+  for (const auto& space : spaces_) {
+    if (space.id == space_id) {
+      return &space;
+    }
+  }
+  return nullptr;
+}
+
+Result<ConstructedMemory> ConstructedMemory::create(
+    const CompiledDevice& device) {
+  ConstructedMemory memory;
+  for (const auto& space : device.memory_spaces) {
+    if (!space.available || space.domain != "host_ram") {
+      continue;
+    }
+    auto engine = HostMemoryEngine::create(space.bytes);
+    if (!engine.ok()) {
+      return engine.status();
+    }
+    memory.spaces_.push_back(
+        SpaceRuntime{space.id, space.domain, std::move(engine.value())});
+  }
+  return memory;
+}
+
+Result<HostAllocation> ConstructedMemory::allocate(
+    std::string_view space_id, std::uint64_t bytes,
+    std::size_t alignment) const {
+  const SpaceRuntime* space = find_space(space_id);
+  if (space == nullptr) {
+    return Status(StatusCode::not_found,
+                  "memory space '" + std::string(space_id) +
+                      "' is not part of this constructed device");
+  }
+  if (space->domain != "host_ram") {
+    return Status(StatusCode::unsupported,
+                  "memory space '" + std::string(space_id) +
+                      "' has no allocator; only host_ram is implemented");
+  }
+  return space->engine.allocate(bytes, alignment);
+}
+
+Result<MemoryTransferReport> ConstructedMemory::transfer(
+    std::string_view from, std::string_view to, const void* source,
+    void* destination, std::uint64_t bytes) const {
+  if (bytes == 0) {
+    return Status(StatusCode::invalid_argument,
+                  "transfer size must be greater than zero");
+  }
+  if (source == nullptr || destination == nullptr) {
+    return Status(StatusCode::invalid_argument,
+                  "transfer source and destination must not be null");
+  }
+  if (bytes > std::numeric_limits<std::size_t>::max()) {
+    return Status(StatusCode::resource_exhausted,
+                  "transfer size exceeds the host address space");
+  }
+  const SpaceRuntime* source_space = find_space(from);
+  const SpaceRuntime* destination_space = find_space(to);
+  if (source_space == nullptr || destination_space == nullptr) {
+    return Status(StatusCode::not_found,
+                  "transfer endpoint is not a host-backed memory space");
+  }
+  if (source_space->domain != "host_ram" ||
+      destination_space->domain != "host_ram") {
+    return Status(StatusCode::unsupported,
+                  "cross-domain transfer is not implemented; only host_ram to "
+                  "host_ram copies are available");
+  }
+
+  const auto start = std::chrono::steady_clock::now();
+  std::memcpy(destination, source, static_cast<std::size_t>(bytes));
+  const auto finish = std::chrono::steady_clock::now();
+  const auto duration_us = static_cast<std::uint64_t>(
+      std::chrono::duration_cast<std::chrono::microseconds>(finish - start)
+          .count());
+  MemoryTransferReport report;
+  report.schema = "avant.transfer/v1";
+  report.from = std::string(from);
+  report.to = std::string(to);
+  report.mechanism = "host_memcpy";
+  report.local = true;
+  report.measured = true;
+  report.bytes = bytes;
+  report.duration_us = duration_us;
+  if (duration_us > 0 && bytes <= std::numeric_limits<std::uint64_t>::max() /
+                                        1'000'000ULL) {
+    report.bandwidth_bytes_per_second =
+        (bytes * 1'000'000ULL) / duration_us;
+  }
+  report.detail =
+      "Measured host memcpy. The transfer is not modeled as instantaneous; "
+      "cross-domain and remote transfers are unsupported.";
+  return report;
+}
+
+MemoryStats ConstructedMemory::stats(std::string_view space_id) const {
+  const SpaceRuntime* space = find_space(space_id);
+  return space == nullptr ? MemoryStats{} : space->engine.stats();
+}
+
+bool ConstructedMemory::has_space(std::string_view space_id) const {
+  return find_space(space_id) != nullptr;
+}
+
+std::string to_json(const MemoryTransferReport& report) {
+  std::ostringstream out;
+  out << "{\n";
+  out << "  \"schema\": " << json::quote(report.schema) << ",\n";
+  out << "  \"from\": " << json::quote(report.from) << ",\n";
+  out << "  \"to\": " << json::quote(report.to) << ",\n";
+  out << "  \"mechanism\": " << json::quote(report.mechanism) << ",\n";
+  out << "  \"local\": " << (report.local ? "true" : "false") << ",\n";
+  out << "  \"measured\": " << (report.measured ? "true" : "false") << ",\n";
+  out << "  \"bytes\": " << report.bytes << ",\n";
+  out << "  \"duration_us\": " << report.duration_us << ",\n";
+  out << "  \"bandwidth_bytes_per_second\": "
+      << report.bandwidth_bytes_per_second << ",\n";
+  out << "  \"detail\": " << json::quote(report.detail) << "\n";
+  out << "}\n";
+  return out.str();
+}
+
+}  // namespace avant

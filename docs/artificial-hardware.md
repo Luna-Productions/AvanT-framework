@@ -1,8 +1,10 @@
 # AvanT artificial hardware model
 
 **Status:** implemented foundation for CPU-backed artificial devices, profiles and builder
-validation. GPU execution, device memory, distributed devices and Python bindings remain
-proposed. This document describes what the code actually does and what it refuses to claim.
+validation, plus the construction engine that compiles `avant.architecture/v1` into
+CPU-backed or software-GPU devices. Physical GPU execution, device memory, distributed
+devices and Python bindings remain proposed. This document describes what the code actually
+does and what it refuses to claim.
 
 ## 1. Model boundary
 
@@ -202,7 +204,11 @@ Implemented now:
 - four profiles and CPU-valid builder;
 - operation-aware planner;
 - CLI inspection and JSON contracts;
-- tests for device validation, profiles, builder rejection, serialization and CLI behavior.
+- construction engine with `avant.architecture/v1`, `avant.compiled/v1`, device registration
+  and execution validation;
+- CPU-backed software GPU with explicit `software_emulation: true`;
+- tests for device validation, profiles, builder rejection, construction, real execution,
+  memory limits, timeout cleanup, serialization and CLI behavior.
 
 Not implemented:
 
@@ -215,6 +221,7 @@ Not implemented:
 - distributed resource discovery, transport, partitioning or failure handling;
 - Python bindings (pybind11 is optional future work; CLI/JSON remain the stable interface).
 
-The next implementation phase should add a real GPU backend behind a small backend interface,
-with hardware-gated correctness tests and a separate device-memory allocator. Do not add a GPU
-to the available list until it discovers and executes a test operation.
+The next implementation phase should add a real GPU backend behind the `ExecutionBackend`
+interface, with hardware-gated correctness tests and a separate device-memory allocator. Do not
+add a GPU to the available list until it discovers and executes a test operation. See
+[construction-engine.md](construction-engine.md) for the composition and execution contracts.

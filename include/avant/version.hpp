@@ -23,5 +23,8 @@ inline constexpr std::string_view kHardwareDefinitionSchema =
 inline constexpr std::string_view kDeviceSchema = "avant.device/v1";
 inline constexpr std::string_view kProfileSchema = "avant.profile/v1";
 inline constexpr std::string_view kBuildSchema = "avant.build/v1";
+inline constexpr std::string_view kArchitectureSchema =
+    "avant.architecture/v1";
+inline constexpr std::string_view kCompiledSchema = "avant.compiled/v1";
 
 }  // namespace avant

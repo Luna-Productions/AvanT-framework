@@ -1,0 +1,47 @@
+{
+  "schema": "avant.architecture/v1",
+  "id": "software-gpu-v1",
+  "kind": "software_gpu",
+  "provenance": "software",
+  "backend": "cpu-matmul",
+  "processing_units": [
+    {
+      "id": "tpu:matrix:0",
+      "kind": "tensor",
+      "count": 1,
+      "threads": 1,
+      "operations": ["matmul"],
+      "dtypes": ["uint64"]
+    }
+  ],
+  "memory_spaces": [
+    {
+      "id": "host:staging",
+      "domain": "host_ram",
+      "bytes": 8388608,
+      "alignment": 64,
+      "local": true,
+      "owner": "software-gpu-v1"
+    }
+  ],
+  "interconnects": [
+    {
+      "id": "link:host",
+      "from": "tpu:matrix:0",
+      "to": "host:staging",
+      "mechanism": "host_memcpy",
+      "local": true
+    }
+  ],
+  "queues": [
+    {
+      "id": "queue:dispatch",
+      "depth": 2,
+      "policy": "fifo"
+    }
+  ],
+  "scheduling": {
+    "policy": "fifo",
+    "isolation": "process-local"
+  }
+}

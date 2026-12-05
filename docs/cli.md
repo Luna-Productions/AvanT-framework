@@ -38,6 +38,9 @@ Add `build/dev` to `PATH`, or install with `cmake --install build/dev --prefix /
 | `avant hardware profiles` | List the versioned hardware profile registry (`avant.profile/v1`). |
 | `avant hardware build --profile ID` | Validate a profile and overrides into a device configuration (`avant.build/v1`). |
 | `avant hardware build --profile-file FILE\|-` | Validate a declarative `avant.profile/v1` document. |
+| `avant hardware construct --spec FILE\|-` | Compile an `avant.architecture/v1` composition (`avant.compiled/v1`). |
+| `avant hardware compile --spec FILE\|-` | Alias for `construct`. |
+| `avant hardware execute --spec FILE\|-` | Compile, register and execute one workload, emitting `avant.execution/v1`. |
 | `avant plan` | Evaluate a workload, operation, framework and CPU/RAM/GPU request, or a `avant.request/v1` document. |
 | `avant run` | Execute the deterministic `cpu-matmul` workload with optional timeout and report measurements. |
 | `avant --logo` | Print the monochrome ASCII AvanT mark and exit. |
@@ -74,6 +77,10 @@ avant hardware profiles --json | jq '.profiles[].id'
 avant hardware build --profile inference --json
 avant hardware build --profile-file tests/fixtures/profile-v1.json --json
 cat tests/fixtures/profile-v1.json | avant hardware build --profile-file - --json
+avant hardware construct --spec tests/fixtures/architecture-cpu-v1.json --json
+avant hardware execute --spec tests/fixtures/architecture-cpu-v1.json --matrix-size 32 --json
+avant hardware execute --spec tests/fixtures/architecture-software-gpu-v1.json --matrix-size 32
+cat tests/fixtures/architecture-cpu-v1.json | avant hardware execute --spec - --json
 avant hardware build --profile training --json
 avant plan --cpu-cores 4 --ram-gb 16
 avant plan --cpu-cores 2 --ram-mb 512 --workload cpu-matmul --operation matmul --framework native-cli
@@ -116,6 +123,17 @@ backend exists. `--profile-file` reads one `avant.profile/v1` document with a `p
 containing `id`, `category` and `requirements`; it cannot be combined with `--profile`. A
 successful build is a configuration, not a reservation or execution.
 
+`hardware construct` compiles an `avant.architecture/v1` document into a validated
+composition of processing units, memory spaces, interconnects and queues. It emits
+`avant.compiled/v1` and exits `0` when the composition is executable, `2` when a requested
+capability is unavailable, and `64` for an invalid document. A compiled device is
+`configured`, not operational. `hardware execute` also registers the device and runs one
+real workload; a successful execution moves it to `available` and reports the selected
+processing unit, queue, memory space, backend and execution class. A `software_gpu`
+composition executes through the CPU backend and reports `software_emulation: true`; it is
+never presented as physical GPU acceleration. See
+[construction-engine.md](construction-engine.md).
+
 `fabric --spec FILE|-` and `fabric create --spec FILE|-` apply an
 `avant.hardware/v1` definition. CPU and host-memory entries must name a measured
 parent and are bounded by its remaining availability. Accelerator and non-host
@@ -143,8 +161,9 @@ With `--json`, failures are written to stderr as `avant.error/v1`:
 
 `avant.plan/v1` request objects include `workload`, `operation` and `framework`; decisions include
 a `capacity` object and feasible decisions include `selected_backend`. `avant.execution/v1`
-includes lifecycle, reservation, memory, `device_id`, `backend` and `provenance` fields. These are
-additive fields.
+includes lifecycle, reservation, memory, `device_id`, `backend` and `provenance` fields. For
+compiled-device execution it also includes `device_kind`, `execution_class`, `queue_id`,
+`processing_unit`, `memory_space` and `software_emulation`. These are additive fields.
 
 Successful JSON payloads retain their existing contracts:
 
@@ -153,6 +172,8 @@ Successful JSON payloads retain their existing contracts:
 - `avant.device/v1` from `hardware`
 - `avant.profile/v1` from `hardware profiles`
 - `avant.build/v1` from `hardware build`
+- `avant.compiled/v1` from `hardware construct` / `hardware compile`
+- `avant.execution/v1` from `hardware execute`
 - `avant.plan/v1` from `plan`
 - `avant.execution/v1` from `run`
 - `avant.version/v1` from `version` (or the global `--version --json`)

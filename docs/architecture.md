@@ -2,7 +2,8 @@
 
 **Status:** the `core`, `hardware` (Linux effective CPU/memory), `memory` (host domain),
 `scheduler` (operation/workload registry, request documents and advisory feasibility),
-`fabric`, `device` (artificial device model, profiles and builder) and `runtime` (CPU
+`fabric`, `device` (artificial device model, profiles and builder), `construction`
+(`avant.architecture/v1` composition, registry and execution validation) and `runtime` (CPU
 lifecycle, cancellation, timeout and process-local reservations) slices exist. A real GPU
 backend, profiler, daemon and distributed execution remain proposed or research work.
 
@@ -19,12 +20,17 @@ backend, profiler, daemon and distributed execution remain proposed or research 
 ```mermaid
 flowchart TD
     API["API / CLI / agent"] --> Builder
+    API --> Construction
     API --> Runtime
     API --> Profiler
 
     Builder --> Scheduler
     API --> Fabric
     API --> Device
+    Construction --> Device
+    Construction --> Runtime
+    Construction --> Memory
+    Construction --> Backends
     Fabric --> Hardware
     Device --> Fabric
     Device --> Scheduler
@@ -59,10 +65,11 @@ vendor SDKs, but no vendor SDK is exposed through a public AvanT header.
 | `fabric` | Logical AI pools, memory domains, framework adapters, measured provenance | `core`, `hardware` | Implemented as a measured report plus bounded `avant.hardware/v1` artificial-pool creation |
 | `scheduler` | Requirement validation, operations, feasibility, placement, reservations | `core`, `hardware` | Operation/workload registry, request validation and advisory planner; process-local reservations live in runtime |
 | `device` | Artificial device model, capabilities, profiles, builder | `core`, `hardware`, `fabric`, `scheduler` | CPU device report, profile registry and CPU-valid builder implemented; GPU device is unavailable |
+| `construction` | `avant.architecture/v1` parsing, processing units, memory/interconnect composition, registry and execution validation | `core`, `device`, `memory`, `runtime`, `backends` | CPU-backed devices and software GPUs implemented; physical GPU construction unavailable |
 | `runtime` | Sessions, execution lifecycle, cancellation, events | `core`, `hardware`, `memory`, `scheduler`, `backends` | CPU lifecycle, cancellation, timeout and process-local reservations implemented |
-| `backends` | CPU, CUDA, Vulkan, HIP, SYCL execution adapters | `core`, `hardware`, `memory` | CPU matrix backend implemented; GPU proposed |
+| `backends` | CPU, CUDA, Vulkan, HIP, SYCL execution adapters | `core`, `hardware`, `memory` | CPU matrix backend implemented; CUDA/HIP/Vulkan/SYCL are unavailable interfaces |
 | `profiler` | Metrics, traces, bottleneck analysis, recommendations | `core`, `runtime`, `hardware` | Process-local timing/RSS only; profiler proposed |
-| `builder` | Declarative configuration, validation, plan composition | `core`, `hardware`, `scheduler`, `device` | CPU-valid profile builds implemented in `device`; GPU composition proposed |
+| `builder` | Declarative configuration, validation, plan composition | `core`, `hardware`, `scheduler`, `device`, `construction` | CPU-valid profile builds and architecture composition implemented; physical GPU construction unavailable |
 | `api` / agent | Versioned external surface, CLI, local daemon | `runtime`, `builder` | CLI subset implemented |
 
 ### Why `hardware` and `backends` are separate
@@ -100,6 +107,10 @@ The model uses explicit provenance and ownership.
 | `ArtificialDevice` | A software-defined device backed by measured capacity, with lifecycle, mappings and operations | Additional physical capacity |
 | `HardwareProfile` | A versioned desired configuration for a workload category | A promise that unavailable hardware exists |
 | `BuildResult` | A validated device/profile configuration | A reservation or execution |
+| `ArchitectureSpec` | Declarative `avant.architecture/v1` composition of units, memory, interconnects and queues | An operational device |
+| `CompiledDevice` | A validated software composition with backend mapping and lifecycle state | That execution succeeded |
+| `ProcessingUnit` | A logical executable unit with operation/dtype/backend mapping | Additional physical cores |
+| `ConstructedMemorySpace` | A host-backed space with a limit, owner and allocator | VRAM or fabricated capacity |
 | `ExecutionPlan` | A selected backend, devices, memory placement and constraints | That the plan has executed |
 | `Measurement` | A real observation with method and provenance | A guarantee for other hardware |
 
@@ -116,6 +127,12 @@ The model uses explicit provenance and ownership.
 5. Every device has a stable identity from the OS/driver probe (UUID, PCI address, MIG UUID,
    or an explicitly documented fallback).
 6. Unknown capability is `unknown`, not `available`.
+7. A compiled device with `state=configured` is not operational; only a successful execution
+   validation may move it to `available`.
+8. A CPU-backed software GPU **MUST** report `software_emulation=true` and **MUST NOT** be
+   described as physical GPU acceleration.
+9. A construction request **MUST** be rejected when a requested processing unit, operation,
+   dtype, backend, memory domain, interconnect or scheduling mode is not implemented.
 
 ### 3.2 Example: MIG
 

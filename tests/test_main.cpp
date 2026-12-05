@@ -10,6 +10,7 @@
 #include <string_view>
 #include <thread>
 
+#include "avant/construction/construction.hpp"
 #include "avant/core/json.hpp"
 #include "avant/core/status.hpp"
 #include "avant/core/time.hpp"
@@ -521,6 +522,9 @@ void test_runtime() {
     expect(json.find("\"device_id\": \"cpu:0\"") != std::string::npos &&
                json.find("\"backend\": \"cpu-matmul\"") != std::string::npos,
            "execution JSON names the artificial device and backend");
+    expect(json.find("\"device_kind\": \"cpu\"") != std::string::npos &&
+               json.find("\"execution_class\": \"cpu\"") != std::string::npos,
+           "execution JSON identifies the CPU execution class");
   }
   auto second = runtime.value().execute(request);
   expect(second.ok(), "repeated CPU execution succeeds");
@@ -819,6 +823,345 @@ void test_artificial_devices() {
   }
 }
 
+void test_construction_engine() {
+  const std::string cpu_spec = R"({
+    "schema": "avant.architecture/v1",
+    "id": "cpu-matrix-test",
+    "kind": "cpu",
+    "workload": "inference",
+    "backend": "cpu-matmul",
+    "processing_units": [
+      {"id": "mpu:0", "kind": "matrix", "count": 1, "threads": 1,
+       "operations": ["matmul"], "dtypes": ["uint64"]}
+    ],
+    "memory_spaces": [
+      {"id": "host:0", "domain": "host_ram", "bytes": 8388608,
+       "alignment": 64, "local": true}
+    ],
+    "interconnects": [
+      {"id": "link:host", "from": "mpu:0", "to": "host:0",
+       "mechanism": "host_memcpy", "local": true}
+    ],
+    "queues": [{"id": "queue:0", "depth": 2, "policy": "fifo"}],
+    "scheduling": {"policy": "fifo", "isolation": "process-local"}
+  })";
+  auto parsed = avant::parse_architecture(cpu_spec);
+  expect(parsed.ok(), "valid architecture document parses");
+  if (parsed.ok()) {
+    auto compiled = avant::compile_architecture(parsed.value());
+    expect(compiled.ok(), "valid architecture compiles");
+    if (compiled.ok()) {
+      const auto& device = compiled.value();
+      expect(device.executable && device.state == avant::DeviceState::configured,
+             "valid CPU architecture is configured, not operational");
+      expect(device.worker_threads == 1, "compiled CPU device reports workers");
+      expect(device.workload == "inference",
+             "compiled device preserves its workload intent");
+      expect(device.processing_units.size() == 1 &&
+                 device.processing_units.front().executable,
+             "matrix processing unit is executable");
+      expect(device.memory_spaces.size() == 1 &&
+                 device.memory_spaces.front().available,
+             "host memory space is available");
+      expect(device.interconnects.size() == 1 &&
+                 device.interconnects.front().supported,
+             "host interconnect is supported");
+      expect(device.queues.size() == 1 && device.queues.front().available,
+             "FIFO execution queue is available");
+      const std::string json = avant::to_json(device);
+      expect(json.find("\"avant.compiled/v1\"") != std::string::npos,
+             "compiled JSON contains its schema");
+      expect(avant::json::parse(json).ok(),
+             "compiled JSON parses as valid JSON");
+
+      avant::DeviceRegistry registry;
+      expect(registry.register_device(device).ok(),
+             "compiled device registers");
+      expect(registry.size() == 1, "registry contains one device");
+      expect(!registry.register_device(device).ok(),
+             "duplicate device registration is rejected");
+      expect(registry.find("cpu-matrix-test") != nullptr,
+             "registered device can be found");
+
+      avant::DeviceExecutionRequest request;
+      request.matrix_size = 32;
+      auto report = avant::execute_device(registry, "cpu-matrix-test", request);
+      expect(report.ok() && report.value().succeeded,
+             "compiled CPU device executes a real workload");
+      if (report.ok()) {
+        expect(report.value().device_kind == "cpu" &&
+                   report.value().processing_unit == "mpu:0" &&
+                   report.value().queue_id == "queue:0" &&
+                   report.value().memory_space == "host:0" &&
+                   !report.value().software_emulation,
+               "execution report identifies unit, queue and memory");
+        expect(report.value().checksum != 0,
+               "execution produces a deterministic checksum");
+      }
+      const avant::CompiledDevice* registered =
+          registry.find("cpu-matrix-test");
+      expect(registered != nullptr &&
+                 registered->state == avant::DeviceState::available,
+             "successful execution moves the device to available");
+
+      avant::DeviceExecutionRequest bad_size;
+      bad_size.matrix_size = 1;
+      auto bad = avant::execute_device(registry, "cpu-matrix-test", bad_size);
+      expect(!bad.ok() &&
+                 bad.status().code() == avant::StatusCode::invalid_argument,
+             "invalid execution is rejected");
+      avant::DeviceExecutionRequest bad_operation;
+      bad_operation.matrix_size = 32;
+      bad_operation.operation = "attention";
+      auto unsupported =
+          avant::execute_device(registry, "cpu-matrix-test", bad_operation);
+      expect(!unsupported.ok() &&
+                 unsupported.status().code() == avant::StatusCode::unsupported,
+             "unsupported operation cannot execute on the composed device");
+
+      avant::DeviceExecutionRequest timed;
+      timed.matrix_size = 512;
+      timed.timeout_ms = 1;
+      auto timed_report =
+          avant::execute_device(registry, "cpu-matrix-test", timed);
+      expect(timed_report.ok() && !timed_report.value().succeeded &&
+                 timed_report.value().timed_out,
+             "execution timeout returns a terminated report");
+      auto recovered =
+          avant::execute_device(registry, "cpu-matrix-test", request);
+      expect(recovered.ok() && recovered.value().succeeded,
+             "device executes again after a timed-out allocation path");
+
+      auto memory = avant::ConstructedMemory::create(device);
+      expect(memory.ok(), "compiled memory spaces construct");
+      if (memory.ok()) {
+        auto first = memory.value().allocate("host:0", 1024);
+        expect(first.ok(), "constructed memory allocates within its limit");
+        expect(memory.value().stats("host:0").current_bytes == 1024,
+               "constructed memory accounts allocation");
+        auto over = memory.value().allocate("host:0", 8388608);
+        expect(!over.ok() &&
+                   over.status().code() ==
+                       avant::StatusCode::resource_exhausted,
+               "constructed memory enforces its allocation limit");
+        if (first.ok()) {
+          auto second = memory.value().allocate("host:0", 1024);
+          expect(second.ok(), "second allocation fits");
+          if (second.ok()) {
+            auto* source = first.value().as<std::uint64_t>();
+            auto* destination = second.value().as<std::uint64_t>();
+            source[0] = 123456789;
+            auto transfer = memory.value().transfer(
+                "host:0", "host:0", source, destination, sizeof(std::uint64_t));
+            expect(transfer.ok() && transfer.value().bytes == sizeof(std::uint64_t) &&
+                       transfer.value().mechanism == "host_memcpy" &&
+                       transfer.value().measured &&
+                       destination[0] == source[0],
+                   "host memory transfer is real and measured");
+          }
+        }
+        if (first.ok()) {
+          first.value().reset();
+        }
+        expect(memory.value().stats("host:0").current_bytes == 0,
+               "allocation release returns all accounted bytes");
+      }
+    }
+  }
+
+  const std::string gpu_spec = R"({
+    "schema": "avant.architecture/v1",
+    "id": "software-gpu-test",
+    "kind": "software_gpu",
+    "provenance": "software",
+    "backend": "cpu-matmul",
+    "processing_units": [
+      {"id": "tpu:0", "kind": "tensor", "count": 1, "threads": 1,
+       "operations": ["matmul"], "dtypes": ["uint64"]}
+    ],
+    "memory_spaces": [
+      {"id": "host:staging", "domain": "host_ram", "bytes": 8388608,
+       "alignment": 64, "local": true}
+    ],
+    "interconnects": [
+      {"id": "link:host", "from": "tpu:0", "to": "host:staging",
+       "mechanism": "host_memcpy", "local": true}
+    ],
+    "queues": [{"id": "queue:dispatch", "depth": 1, "policy": "fifo"}]
+  })";
+  auto gpu_parsed = avant::parse_architecture(gpu_spec);
+  expect(gpu_parsed.ok(), "software GPU architecture parses");
+  if (gpu_parsed.ok()) {
+    auto gpu = avant::compile_architecture(gpu_parsed.value());
+    expect(gpu.ok() && gpu.value().executable &&
+               gpu.value().software_emulation &&
+               gpu.value().execution_class == "cpu",
+           "software GPU compiles as CPU-backed software execution");
+    if (gpu.ok()) {
+      avant::DeviceExecutionRequest request;
+      request.matrix_size = 32;
+      auto report = avant::execute_device(gpu.value(), request);
+      expect(report.ok() && report.value().succeeded,
+             "software GPU executes a real workload");
+      if (report.ok()) {
+        expect(report.value().device_kind == "software_gpu" &&
+                   report.value().provenance == "software" &&
+                   report.value().software_emulation &&
+                   report.value().execution_class == "cpu",
+               "software GPU execution is reported honestly");
+        bool warns = false;
+        for (const auto& warning : report.value().warnings) {
+          if (warning.find("not physical GPU acceleration") !=
+              std::string::npos) {
+            warns = true;
+          }
+        }
+        expect(warns, "software GPU warning explicitly denies GPU acceleration");
+      }
+    }
+  }
+
+  const std::string invalid_unit = R"({
+    "schema": "avant.architecture/v1",
+    "id": "invalid-vector-test",
+    "kind": "cpu",
+    "processing_units": [
+      {"id": "vpu:0", "kind": "vector", "count": 1, "threads": 1,
+       "operations": ["matmul"], "dtypes": ["uint64"]}
+    ],
+    "memory_spaces": [
+      {"id": "host:0", "domain": "host_ram", "bytes": 8388608}
+    ],
+    "interconnects": [
+      {"id": "link:host", "from": "vpu:0", "to": "host:0"}
+    ],
+    "queues": [{"id": "queue:0"}]
+  })";
+  auto invalid_parsed = avant::parse_architecture(invalid_unit);
+  expect(invalid_parsed.ok(), "invalid-unit architecture parses");
+  if (invalid_parsed.ok()) {
+    auto invalid = avant::compile_architecture(invalid_parsed.value());
+    expect(invalid.ok() && !invalid.value().executable,
+           "unsupported processing unit is rejected as non-executable");
+    if (invalid.ok()) {
+      expect(invalid.value().state == avant::DeviceState::unavailable,
+             "rejected architecture is unavailable");
+      expect(!invalid.value().processing_units.front().executable,
+             "unsupported unit cannot be marked executable");
+      avant::DeviceRegistry registry;
+      expect(registry.register_device(invalid.value()).ok(),
+             "non-executable device may be registered for diagnostics");
+      avant::DeviceExecutionRequest request;
+      auto report = avant::execute_device(registry, "invalid-vector-test", request);
+      expect(!report.ok() &&
+                 report.status().code() == avant::StatusCode::unsupported,
+             "non-executable device cannot execute");
+    }
+  }
+
+  auto physical_gpu = avant::parse_architecture(R"({
+    "schema": "avant.architecture/v1",
+    "id": "physical-gpu-test",
+    "kind": "gpu",
+    "provenance": "physical",
+    "processing_units": [
+      {"id": "gpu:0", "kind": "matrix", "operations": ["matmul"],
+       "dtypes": ["uint64"]}
+    ],
+    "memory_spaces": [
+      {"id": "vram:0", "domain": "device_memory", "bytes": 8388608}
+    ],
+    "interconnects": [
+      {"id": "link:vram", "from": "gpu:0", "to": "vram:0"}
+    ],
+    "queues": [{"id": "queue:0"}]
+  })");
+  expect(physical_gpu.ok(), "physical GPU request parses");
+  if (physical_gpu.ok()) {
+    auto compiled = avant::compile_architecture(physical_gpu.value());
+    expect(compiled.ok() && !compiled.value().executable,
+           "physical GPU request is rejected");
+  }
+
+  auto cuda = avant::parse_architecture(R"({
+    "schema": "avant.architecture/v1",
+    "id": "cuda-test",
+    "kind": "cpu",
+    "backend": "cuda",
+    "processing_units": [
+      {"id": "mpu:0", "kind": "matrix", "operations": ["matmul"],
+       "dtypes": ["uint64"]}
+    ],
+    "memory_spaces": [
+      {"id": "host:0", "domain": "host_ram", "bytes": 8388608}
+    ],
+    "interconnects": [
+      {"id": "link:host", "from": "mpu:0", "to": "host:0"}
+    ],
+    "queues": [{"id": "queue:0"}]
+  })");
+  expect(cuda.ok(), "unsupported backend request parses");
+  if (cuda.ok()) {
+    auto compiled = avant::compile_architecture(cuda.value());
+    expect(compiled.ok() && !compiled.value().executable,
+           "unsupported backend mapping is rejected");
+  }
+
+  auto overcommit = avant::parse_architecture(R"({
+    "schema": "avant.architecture/v1",
+    "id": "overcommit-test",
+    "kind": "cpu",
+    "processing_units": [
+      {"id": "mpu:0", "kind": "matrix", "operations": ["matmul"],
+       "dtypes": ["uint64"]}
+    ],
+    "memory_spaces": [
+      {"id": "host:0", "domain": "host_ram", "bytes": 109951162777600}
+    ],
+    "interconnects": [
+      {"id": "link:host", "from": "mpu:0", "to": "host:0"}
+    ],
+    "queues": [{"id": "queue:0"}]
+  })");
+  expect(overcommit.ok(), "overcommit architecture parses");
+  if (overcommit.ok()) {
+    auto compiled = avant::compile_architecture(overcommit.value());
+    expect(compiled.ok() && !compiled.value().executable,
+           "memory overcommit is rejected");
+  }
+
+  auto async_link = avant::parse_architecture(R"({
+    "schema": "avant.architecture/v1",
+    "id": "async-link-test",
+    "kind": "cpu",
+    "processing_units": [
+      {"id": "mpu:0", "kind": "matrix", "operations": ["matmul"],
+       "dtypes": ["uint64"]}
+    ],
+    "memory_spaces": [
+      {"id": "host:0", "domain": "host_ram", "bytes": 8388608}
+    ],
+    "interconnects": [
+      {"id": "link:host", "from": "mpu:0", "to": "host:0",
+       "synchronization": "asynchronous"}
+    ],
+    "queues": [{"id": "queue:0"}]
+  })");
+  expect(async_link.ok(), "asynchronous interconnect request parses");
+  if (async_link.ok()) {
+    auto compiled = avant::compile_architecture(async_link.value());
+    expect(compiled.ok() && !compiled.value().executable,
+           "asynchronous interconnect is rejected");
+  }
+
+  expect(!avant::parse_architecture(
+              R"({"schema":"avant.architecture/v2"})")
+              .ok(),
+         "unknown architecture schema is rejected");
+  expect(!avant::parse_architecture("{").ok(),
+         "malformed architecture is rejected");
+}
+
 void test_profiles_and_builder() {
   const auto& profiles = avant::hardware_profiles();
   expect(profiles.size() >= 4, "hardware profile registry has four profiles");
@@ -1067,6 +1410,7 @@ int main() {
   test_fabric();
   test_artificial_hardware();
   test_artificial_devices();
+  test_construction_engine();
   test_profiles_and_builder();
   test_memory_engine();
   test_reservations();

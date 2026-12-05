@@ -1,0 +1,47 @@
+{
+  "schema": "avant.architecture/v1",
+  "id": "cpu-matrix-v1",
+  "kind": "cpu",
+  "provenance": "physical",
+  "backend": "cpu-matmul",
+  "processing_units": [
+    {
+      "id": "mpu:matrix:0",
+      "kind": "matrix",
+      "count": 1,
+      "threads": 1,
+      "operations": ["matmul"],
+      "dtypes": ["uint64"]
+    }
+  ],
+  "memory_spaces": [
+    {
+      "id": "host:0",
+      "domain": "host_ram",
+      "bytes": 8388608,
+      "alignment": 64,
+      "local": true,
+      "owner": "cpu-matrix-v1"
+    }
+  ],
+  "interconnects": [
+    {
+      "id": "link:host",
+      "from": "mpu:matrix:0",
+      "to": "host:0",
+      "mechanism": "host_memcpy",
+      "local": true
+    }
+  ],
+  "queues": [
+    {
+      "id": "queue:0",
+      "depth": 4,
+      "policy": "fifo"
+    }
+  ],
+  "scheduling": {
+    "policy": "fifo",
+    "isolation": "process-local"
+  }
+}

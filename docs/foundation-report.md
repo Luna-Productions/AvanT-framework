@@ -22,10 +22,11 @@ not a system that manufactures CPUs or GPUs. It is a system that:
 
 The proposed architecture is modular. The repository now implements **host and effective
 capability discovery, feasibility planning, a measured CPU matrix-multiplication runtime with
-cancellation and timeout, process-local reservations, a host-memory engine and a versioned
-request document**. GPU discovery, device memory, pinned/unified/peer memory, a machine-wide
-reservation service, profiling, the compute builder, the C ABI, a daemon and distributed
-execution remain proposed or research work.
+cancellation and timeout, process-local reservations, a host-memory engine, a versioned
+request document and a CPU-backed artificial hardware construction engine**. Physical GPU
+discovery, device memory, pinned/unified/peer memory, a machine-wide reservation service,
+profiling, physical GPU construction, the C ABI, a daemon and distributed execution remain
+proposed or research work.
 
 The most important engineering decision is to keep the abstraction boundary honest:
 
@@ -169,7 +170,9 @@ Details and sources are in [technology-evaluation.md](technology-evaluation.md).
 | Scheduler reservations | **Implemented, process-local** | RAII lease; not machine-wide |
 | Versioned request document | **Implemented** | `avant.request/v1`, `avant plan --request` |
 | Profiler | **Proposed** | Needs runtime metrics |
-| Compute builder | **Proposed** | Needs stable plan schema |
+| Artificial hardware construction | **Implemented for CPU-backed devices** | `avant.architecture/v1`, `avant.compiled/v1`, registry and execution validation |
+| Artificial software GPU | **Implemented as CPU-backed software execution** | `software_emulation: true`; no physical GPU acceleration |
+| Physical GPU construction | **Proposed** | Needs a real GPU backend and device-memory allocator |
 | C ABI | **Proposed** | Contract sketch only |
 | Local daemon / UDS API | **Proposed** | Not implemented |
 | ZipCloud integration | **Proposed** | Architecture and contract in docs |

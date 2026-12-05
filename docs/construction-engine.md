@@ -1,0 +1,287 @@
+# Artificial hardware construction engine
+
+**Status:** Phase 1-5 are implemented for CPU-backed software devices. Phase 6 (physical
+GPU backends and distributed device construction) is not implemented. The engine composes
+real software execution structures; it does not generate silicon, CUDA kernels or a new
+physical device.
+
+## 1. What the engine does
+
+The construction engine turns a declarative `avant.architecture/v1` document into a
+validated `avant.compiled/v1` composition:
+
+```text
+architecture definition
+  -> processing-unit composition
+  -> memory architecture
+  -> interconnect validation
+  -> backend mapping
+  -> capability validation
+  -> runtime composition
+  -> device registration
+  -> execution validation
+```
+
+A compiled device with `executable: true` is **configured**, not operational. The registry
+moves it to `available` only after a real execution succeeds. A configuration that cannot
+be mapped to an implemented backend is returned as a rejection report with
+`executable: false`, `state: unavailable` and explicit reasons.
+
+The engine extends the existing device model, hardware builder, operation registry,
+host-memory engine, CPU runtime and CLI. It does not replace them.
+
+## 2. `avant.architecture/v1`
+
+The document is backend-independent. A complete example is in
+`tests/fixtures/architecture-cpu-v1.json`.
+
+```json
+{
+  "schema": "avant.architecture/v1",
+  "id": "cpu-matrix-v1",
+  "kind": "cpu",
+  "provenance": "physical",
+  "workload": "inference",
+  "backend": "cpu-matmul",
+  "processing_units": [
+    {
+      "id": "mpu:matrix:0",
+      "kind": "matrix",
+      "count": 1,
+      "threads": 1,
+      "operations": ["matmul"],
+      "dtypes": ["uint64"],
+      "execution": "auto"
+    }
+  ],
+  "memory_spaces": [
+    {
+      "id": "host:0",
+      "domain": "host_ram",
+      "bytes": 8388608,
+      "alignment": 64,
+      "local": true,
+      "owner": "cpu-matrix-v1"
+    }
+  ],
+  "interconnects": [
+    {
+      "id": "link:host",
+      "from": "mpu:matrix:0",
+      "to": "host:0",
+      "mechanism": "host_memcpy",
+      "synchronization": "synchronous",
+      "local": true
+    }
+  ],
+  "queues": [
+    { "id": "queue:0", "depth": 4, "policy": "fifo" }
+  ],
+  "scheduling": {
+    "policy": "fifo",
+    "isolation": "process-local"
+  }
+}
+```
+
+`kind` is `cpu`, `gpu` or `software_gpu`. A physical `gpu` request is rejected because no
+physical GPU backend exists. `software_gpu` composes a CPU-backed software device and is
+always reported with `software_emulation: true`.
+
+`workload` is intent metadata (`general`, `inference`, `training`, `fine-tuning`,
+`attention`, `memory-intensive`, or a caller-defined label). It does not make the current
+engine an autotuner and does not claim that one architecture is optimal for every workload.
+
+## 3. Processing units
+
+Each unit declares a kind, count, worker threads, operations, dtypes and execution mapping.
+
+| Kind | Current executable capability | Notes |
+| --- | --- | --- |
+| `general` | `matmul`, `uint64` via `cpu-matmul` | General software lane; not a new physical core |
+| `matrix` | `matmul`, `uint64` via `cpu-matmul` | Primary CPU-backed matrix unit |
+| `tensor` | `matmul`, `uint64` via `cpu-matmul` | Software tensor unit; same measured CPU backend |
+| `vector` | None | Structural only until a vector kernel exists |
+| `reduction` | None | Structural only until a reduction kernel exists |
+| `transform` | None | Structural only until a transform kernel exists |
+
+A unit is executable only when **every** declared operation/dtype pair has an implemented
+backend. Naming a unit `tensor` does not create tensor cores. Requesting an unsupported
+operation, dtype, unit kind or execution mapping makes the unit non-executable and rejects
+the device.
+
+`count * threads` contributes to `worker_threads`. The total must fit the measured
+effective CPU capacity for this process. Logical units never increase the physical core
+count.
+
+## 4. Memory architecture
+
+Memory spaces are explicit domains, not interchangeable byte pools.
+
+| Domain | Current implementation |
+| --- | --- |
+| `host_ram` | Real `HostMemoryEngine` with alignment, accounting and a per-space limit |
+| `pinned_host` | No allocator; unavailable |
+| `device_memory` | No allocator; unavailable |
+| `unified_memory` | No allocator; unavailable |
+| `peer_memory` | No allocator; unavailable |
+| `remote_memory` | No transport or allocator; unavailable |
+
+Host-backed spaces are bounded by measured effective host memory. The sum of requested
+host spaces must not exceed the measured effective availability. Each space records an
+owner, an alignment, a locality and an allocator name.
+
+`ConstructedMemory` provides:
+
+- `allocate(space, bytes, alignment)` with RAII ownership and limit enforcement.
+- `stats(space)` with current and peak bytes.
+- `transfer(from, to, source, destination, bytes)` for measured host-to-host `memcpy`.
+
+Cross-domain transfer is unsupported. Host RAM is never presented as VRAM. A failed
+allocation or transfer does not fabricate capacity.
+
+## 5. Interconnect
+
+Interconnect descriptors connect processing units and memory spaces. They record:
+
+- endpoints and topology (`from`, `to`);
+- transfer mechanism (`host_memcpy` or `memcpy` in this build);
+- synchronization (`synchronous` only);
+- locality (`local` or remote);
+- optional bandwidth and latency, with `measured` indicating whether the values came from
+  a real observation.
+
+The engine supports host `memcpy` only. PCIe, NVLink, network and asynchronous transfer
+requests are rejected. A transfer is never modeled as instantaneous: `ConstructedMemory`
+measures duration and derives bandwidth when the operation is performed. Unknown bandwidth
+or latency is reported as zero with `measured: false`, not invented.
+
+## 6. Queues and scheduling
+
+An architecture declares one or more FIFO queues with a positive depth. `execute` selects
+the requested queue, or the first available queue. Unsupported queue policies and
+scheduling policies are rejected. `isolation` is currently `process-local` only.
+
+The current executor runs one request synchronously. Queue depth is a validated
+configuration limit, not a claim of a concurrent multi-tenant scheduler. This limitation is
+reported in every compiled device.
+
+## 7. Artificial CPU construction
+
+A CPU architecture composes logical processing units over measured host CPU capacity:
+
+- worker threads are bounded by effective CPU capacity;
+- the host-memory limit is bounded by measured effective host memory;
+- execution uses the existing deterministic `cpu-matmul` runtime;
+- resource limits and process-local reservations still apply;
+- a logical CPU unit is not an additional physical core.
+
+A valid CPU composition can execute `matmul` with `uint64` inputs. That is the only
+operation with a real execution path in this build.
+
+## 8. Artificial GPU construction
+
+A `software_gpu` architecture composes matrix/tensor units, host staging memory, a
+synchronous interconnect and FIFO dispatch queues. It executes through `cpu-matmul`.
+
+The compiled device and execution report carry:
+
+```json
+{
+  "kind": "software_gpu",
+  "provenance": "software",
+  "backend": "cpu-matmul",
+  "execution_class": "cpu",
+  "software_emulation": true
+}
+```
+
+The report also contains a warning that execution is software execution on the host CPU,
+not physical GPU acceleration. No CUDA, HIP, Vulkan or SYCL backend is present. No device
+VRAM is allocated or reported. The `ExecutionBackend` interface is the extension point for
+future physical backends; unavailable backend IDs fail closed.
+
+## 9. Compilation, registration and execution
+
+`compile_architecture` validates:
+
+1. schema, identifiers and component uniqueness;
+2. processing-unit capability and dtype support;
+3. measured effective CPU and host-memory bounds;
+4. host-memory availability and total limits;
+5. interconnect endpoints, mechanism, locality and synchronization;
+6. backend availability;
+7. queue policies and scheduling/isolation modes;
+8. connectivity from every executable unit to available host memory.
+
+`DeviceRegistry` stores compiled devices, rejects duplicate IDs and tracks lifecycle state.
+`execute_device` validates the device, selects a compatible unit, memory space and queue,
+creates the backend, runs the workload, and returns an `avant.execution/v1` report with
+`device_kind`, `execution_class`, `processing_unit`, `queue_id`, `memory_space` and
+`software_emulation`.
+
+A successful execution through the registry moves the device from `configured` to
+`available`. A failed execution does not.
+
+## 10. CLI
+
+```bash
+avant hardware construct --spec tests/fixtures/architecture-cpu-v1.json
+avant hardware construct --spec tests/fixtures/architecture-cpu-v1.json --json
+avant hardware execute --spec tests/fixtures/architecture-cpu-v1.json --matrix-size 32
+avant hardware execute --spec tests/fixtures/architecture-software-gpu-v1.json --matrix-size 32 --json
+cat tests/fixtures/architecture-cpu-v1.json | avant hardware execute --spec - --json
+```
+
+`construct` and its alias `compile` emit `avant.compiled/v1`. `execute` compiles, registers
+and runs one workload, then emits `avant.execution/v1`.
+
+Exit codes:
+
+- `0`: configured/executable, or execution succeeded;
+- `2`: architecture rejected or resource-limited;
+- `3`: execution ran but failed, was cancelled or timed out;
+- `64`: usage or document error;
+- `70`: internal failure.
+
+## 11. Tests and evidence
+
+Behavioral tests cover:
+
+- a valid CPU device is constructed and executes a real `matmul`;
+- a software GPU executes and is reported as CPU-backed software emulation;
+- unsupported units are not executable and cannot execute;
+- unsupported operations, dtypes, backends, interconnects and scheduling modes are rejected;
+- memory allocation limits and measured host transfers;
+- duplicate registration rejection;
+- successful execution changes registry state to `available`;
+- timeout termination followed by successful re-execution, proving cleanup;
+- malformed and unknown-schema documents are rejected;
+- installed-package consumers can construct and execute a device.
+
+See `tests/test_main.cpp`, `tests/fixtures/architecture-*.json` and the
+`avant_architecture_*` CTest entries.
+
+## 12. Phase status
+
+| Phase | Status |
+| --- | --- |
+| 1. Construction contracts and architecture | Implemented |
+| 2. Processing units and executable CPU-backed devices | Implemented |
+| 3. Artificial memory and interconnect abstractions | Implemented for host memory and synchronous host memcpy |
+| 4. Artificial GPU composition and operation dispatch | Implemented as CPU-backed software execution |
+| 5. Hardware compilation/composition pipeline | Implemented as software composition |
+| 6. Physical GPU backend and distributed construction | Not implemented |
+
+## 13. Limitations
+
+- Only `matmul` with `uint64` has a real execution path.
+- Vector, reduction and transform units are structural placeholders.
+- A software GPU is not physical GPU acceleration and has no VRAM.
+- Physical CUDA, HIP, Vulkan and SYCL backends are interface boundaries only.
+- Interconnect support is local synchronous `memcpy`; no PCIe, NVLink or network transport.
+- No asynchronous queues, concurrent multi-tenant scheduler or machine-wide reservations.
+- No kernel generation, code generation or autotuning.
+- No distributed device construction or remote memory.
+- The engine composes software execution structures; it does not create physical silicon or
+  additional hardware capacity.

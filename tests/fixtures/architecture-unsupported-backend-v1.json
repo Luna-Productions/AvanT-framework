@@ -1,0 +1,41 @@
+{
+  "schema": "avant.architecture/v1",
+  "id": "cuda-request",
+  "kind": "cpu",
+  "backend": "cuda",
+  "processing_units": [
+    {
+      "id": "mpu:0",
+      "kind": "matrix",
+      "count": 1,
+      "threads": 1,
+      "operations": ["matmul"],
+      "dtypes": ["uint64"]
+    }
+  ],
+  "memory_spaces": [
+    {
+      "id": "host:0",
+      "domain": "host_ram",
+      "bytes": 8388608,
+      "alignment": 64,
+      "local": true
+    }
+  ],
+  "interconnects": [
+    {
+      "id": "link:host",
+      "from": "mpu:0",
+      "to": "host:0",
+      "mechanism": "host_memcpy",
+      "local": true
+    }
+  ],
+  "queues": [
+    {
+      "id": "queue:0",
+      "depth": 1,
+      "policy": "fifo"
+    }
+  ]
+}

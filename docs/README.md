@@ -11,6 +11,7 @@
 | [Memory engine](memory-engine.md) | Host allocation, accounting and unavailable memory domains |
 | [Artificial compute fabric](fabric.md) | Logical AI pools, memory domains, provenance rules |
 | [Artificial hardware model](artificial-hardware.md) | Devices, operations, profiles, builder, memory domains and limitations |
+| [Construction engine](construction-engine.md) | `avant.architecture/v1`, processing units, memory, interconnects, compilation, software GPU and execution |
 | [Ecosystem audit](ecosystem-audit-2026-12-05.md) | Verified baseline, findings, disposition, acceptance gates |
 | [Terminology](terminology.md) | Normative definitions and capacity rules |
 | [Technology evaluation](technology-evaluation.md) | Primary-source evaluation of C++, CUDA, Vulkan, HIP, SYCL, LLVM, TVM, IREE |

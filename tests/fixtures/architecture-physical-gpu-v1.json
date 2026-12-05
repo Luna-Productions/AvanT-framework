@@ -1,0 +1,42 @@
+{
+  "schema": "avant.architecture/v1",
+  "id": "physical-gpu-request",
+  "kind": "gpu",
+  "provenance": "physical",
+  "backend": "cpu-matmul",
+  "processing_units": [
+    {
+      "id": "gpu:matrix:0",
+      "kind": "matrix",
+      "count": 1,
+      "threads": 1,
+      "operations": ["matmul"],
+      "dtypes": ["uint64"]
+    }
+  ],
+  "memory_spaces": [
+    {
+      "id": "vram:0",
+      "domain": "device_memory",
+      "bytes": 8388608,
+      "alignment": 64,
+      "local": true
+    }
+  ],
+  "interconnects": [
+    {
+      "id": "link:vram",
+      "from": "gpu:matrix:0",
+      "to": "vram:0",
+      "mechanism": "host_memcpy",
+      "local": true
+    }
+  ],
+  "queues": [
+    {
+      "id": "queue:0",
+      "depth": 1,
+      "policy": "fifo"
+    }
+  ]
+}

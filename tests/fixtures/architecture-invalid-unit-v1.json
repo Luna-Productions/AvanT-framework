@@ -1,0 +1,41 @@
+{
+  "schema": "avant.architecture/v1",
+  "id": "invalid-vector-unit",
+  "kind": "cpu",
+  "backend": "cpu-matmul",
+  "processing_units": [
+    {
+      "id": "vpu:0",
+      "kind": "vector",
+      "count": 1,
+      "threads": 1,
+      "operations": ["matmul"],
+      "dtypes": ["uint64"]
+    }
+  ],
+  "memory_spaces": [
+    {
+      "id": "host:0",
+      "domain": "host_ram",
+      "bytes": 8388608,
+      "alignment": 64,
+      "local": true
+    }
+  ],
+  "interconnects": [
+    {
+      "id": "link:host",
+      "from": "vpu:0",
+      "to": "host:0",
+      "mechanism": "host_memcpy",
+      "local": true
+    }
+  ],
+  "queues": [
+    {
+      "id": "queue:0",
+      "depth": 1,
+      "policy": "fifo"
+    }
+  ]
+}
