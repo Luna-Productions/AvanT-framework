@@ -29,6 +29,7 @@ jobs:
           ./build/dev/avant fabric --json | python3 -m json.tool > /dev/null
           ./build/dev/avant plan --cpu-cores 1 --ram-gb 1 --json | python3 -m json.tool > /dev/null
           ./build/dev/avant run --matrix-size 32 --threads 1 --json | python3 -m json.tool > /dev/null
+          ./build/dev/avant version --json | python3 -m json.tool > /dev/null
       - name: Install and test package consumer
         run: |
           cmake --install build/dev --prefix "${RUNNER_TEMP}/avant-install"

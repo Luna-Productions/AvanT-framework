@@ -147,3 +147,119 @@ add_test(NAME avant_plan_request_unknown_schema COMMAND ${CMAKE_COMMAND}
   -DEXPECTED_REGEX=avant.request/v1
   -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
 )
+
+add_test(NAME avant_version_json COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=version,--json
+  -DEXPECTED_REGEX=avant.version/v1
+  -DEXPECTED_NO_ANSI=1
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
+add_test(NAME avant_help_unknown COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=help,unknown
+  -DEXPECTED_EXIT=64
+  -DEXPECTED_REGEX=unknown.command
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
+add_test(NAME avant_help_json_rejected COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=help,--json
+  -DEXPECTED_EXIT=64
+  -DEXPECTED_REGEX=avant.error/v1
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
+add_test(NAME avant_completion_json_rejected COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=completion,--json,bash
+  -DEXPECTED_EXIT=64
+  -DEXPECTED_REGEX=avant.error/v1
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
+add_test(NAME avant_doctor_extra_args COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=doctor,extra
+  -DEXPECTED_EXIT=64
+  -DEXPECTED_REGEX=does not accept
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
+add_test(NAME avant_fabric_extra_args COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=fabric,extra
+  -DEXPECTED_EXIT=64
+  -DEXPECTED_REGEX=does not accept
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
+add_test(NAME avant_plan_request_equals COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=plan,--request=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/request-v1.json,--json
+  -DEXPECTED_REGEX=avant.plan/v1
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
+add_test(NAME avant_plan_request_with_workload COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=plan,--request,${CMAKE_CURRENT_SOURCE_DIR}/fixtures/request-v1.json,--workload,cpu-matmul
+  -DEXPECTED_EXIT=64
+  -DEXPECTED_REGEX=cannot be combined
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
+add_test(NAME avant_plan_duplicate_request COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=plan,--request,${CMAKE_CURRENT_SOURCE_DIR}/fixtures/request-v1.json,--request,${CMAKE_CURRENT_SOURCE_DIR}/fixtures/request-v1.json
+  -DEXPECTED_EXIT=64
+  -DEXPECTED_REGEX=only be specified once
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
+add_test(NAME avant_plan_zero_ram COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=plan,--cpu-cores,1,--ram-gb,0
+  -DEXPECTED_EXIT=64
+  -DEXPECTED_REGEX=greater than zero
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
+add_test(NAME avant_run_zero_ram COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=run,--ram-mb,0
+  -DEXPECTED_EXIT=64
+  -DEXPECTED_REGEX=greater than zero
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
+add_test(NAME avant_logo_with_command COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=--logo,doctor
+  -DEXPECTED_EXIT=64
+  -DEXPECTED_REGEX=cannot be combined
+  -DEXPECTED_ABSENT=____>
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
+
+add_test(NAME avant_plan_request_stdin COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=plan,--request,-,--json
+  -DSTDIN_FILE=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/request-v1.json
+  -DEXPECTED_REGEX=avant.plan/v1
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
+add_test(NAME avant_run_duplicate_option COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=run,--threads,1,--threads,2
+  -DEXPECTED_EXIT=64
+  -DEXPECTED_REGEX=only be specified once
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
+
+add_test(NAME avant_no_command_json COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=--json
+  -DEXPECTED_EXIT=64
+  -DEXPECTED_REGEX=no.command.specified
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
+
+add_test(NAME avant_global_version_json COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=--version,--json
+  -DEXPECTED_REGEX=avant.version/v1
+  -DEXPECTED_NO_ANSI=1
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)

@@ -36,12 +36,14 @@ Add `build/dev` to `PATH`, or install with `cmake --install build/dev --prefix /
 | `avant --logo` | Print the monochrome ASCII AvanT mark and exit. |
 | `avant completion` | Print bash, zsh or fish completion. |
 | `avant help [command]` | Show command help. |
-| `avant version` | Print the framework version. |
+| `avant version` | Print the framework version; `--json` emits `avant.version/v1`. |
 
-Every command accepts `--json` or `--format json`. Text output is the default.
-All CLI output is monochrome: headings, status values, tables and errors use no
-ANSI color. `--no-color` and `NO_COLOR` remain accepted for compatibility. JSON
-output never contains ANSI color.
+Data commands (`doctor`, `fabric`, `plan`, `run` and `version`) accept `--json` or
+`--format json`. `help` and `completion` are text-only and reject `--json` so
+machine-readable callers never receive a shell script or prose. Text output is
+the default. All CLI output is monochrome: headings, status values, tables and
+errors use no ANSI color. `--no-color` and `NO_COLOR` remain accepted for
+compatibility. JSON output never contains ANSI color.
 
 The interactive entry point (`avant` with no command) prints the AvanT ASCII mark
 when stdout is a terminal. The mark is also available explicitly with `avant
@@ -61,7 +63,10 @@ avant plan --cpu-cores 2 --ram-mb 512 --workload cpu-matmul --framework native-c
 avant plan --cpu-cores 2 --ram-mb 512 --json
 avant plan --cpu-cores 2 --ram-mb 512 --gpu-count 1 --vram-mb 1024
 avant plan --request tests/fixtures/request-v1.json --json
+avant plan --request=tests/fixtures/request-v1.json --json
+cat tests/fixtures/request-v1.json | avant plan --request - --json
 avant run --matrix-size 256 --threads 2 --json
+avant version --json
 avant run --matrix-size 2048 --threads 2 --timeout-ms 30000 --json
 avant completion bash > /etc/bash_completion.d/avant
 ```
@@ -74,9 +79,15 @@ The supported workload is `cpu-matmul` and the supported framework adapter is `n
 Unsupported values are infeasible and explain what is missing. A feasible plan reports the selected
 device, backend and effective capacity; it is still advisory and creates no reservation.
 
-`--request FILE` reads a versioned `avant.request/v1` document. It cannot be combined with
-explicit resource flags. Malformed JSON, a wrong schema version, missing fields, fractional CPU
-cores and non-positive values are rejected with exit code `64`.
+`--request FILE`, `--request=FILE` and `--request -` (stdin) read a versioned
+`avant.request/v1` document. A request document cannot be combined with
+`--workload`, `--framework` or any explicit resource option. Malformed JSON, a
+wrong schema version, duplicate keys, missing fields, fractional CPU cores and
+non-positive values are rejected with exit code `64`.
+
+`plan` rejects zero-sized RAM requests, duplicate options and unknown options
+before it measures the host. `run` applies the same duplicate-option checks and
+rejects zero-sized `--ram-mb` values.
 
 `run --timeout-ms N` uses cooperative cancellation. A timeout or cancellation still emits a valid
 `avant.execution/v1` report with `succeeded: false`, `state: timed_out` or `cancelled`, and exit
@@ -105,6 +116,7 @@ Successful JSON payloads retain their existing contracts:
 - `avant.fabric/v1` from `fabric`
 - `avant.plan/v1` from `plan`
 - `avant.execution/v1` from `run`
+- `avant.version/v1` from `version` (or the global `--version --json`)
 
 ## Exit codes
 

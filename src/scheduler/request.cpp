@@ -152,12 +152,45 @@ Result<ResourceRequest> parse_request(std::string_view text) {
     }
     request.gpu_count = static_cast<unsigned>(value.value());
   }
-  if (resources->find("vram_bytes") != nullptr) {
+  const bool has_vram_bytes = resources->find("vram_bytes") != nullptr;
+  const bool has_vram_mb = resources->find("vram_mb") != nullptr;
+  const bool has_vram_gb = resources->find("vram_gb") != nullptr;
+  if (static_cast<int>(has_vram_bytes) + static_cast<int>(has_vram_mb) +
+          static_cast<int>(has_vram_gb) >
+      1) {
+    return Status(StatusCode::invalid_argument,
+                  "resources may contain at most one of vram_bytes, vram_mb or "
+                  "vram_gb");
+  }
+  if (has_vram_bytes) {
     auto value = unsigned_member(*resources, "vram_bytes");
     if (!value.ok()) {
       return value.status();
     }
     request.vram_bytes = value.value();
+  } else if (has_vram_mb) {
+    auto value = unsigned_member(*resources, "vram_mb");
+    if (!value.ok()) {
+      return value.status();
+    }
+    if (value.value() >
+        std::numeric_limits<std::uint64_t>::max() / (1024ULL * 1024ULL)) {
+      return Status(StatusCode::invalid_argument,
+                    "resources.vram_mb is too large");
+    }
+    request.vram_bytes = value.value() * 1024ULL * 1024ULL;
+  } else if (has_vram_gb) {
+    auto value = unsigned_member(*resources, "vram_gb");
+    if (!value.ok()) {
+      return value.status();
+    }
+    if (value.value() >
+        std::numeric_limits<std::uint64_t>::max() /
+            (1024ULL * 1024ULL * 1024ULL)) {
+      return Status(StatusCode::invalid_argument,
+                    "resources.vram_gb is too large");
+    }
+    request.vram_bytes = value.value() * 1024ULL * 1024ULL * 1024ULL;
   }
   return request;
 }

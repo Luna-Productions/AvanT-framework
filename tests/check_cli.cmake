@@ -5,8 +5,13 @@ if(NOT DEFINED EXPECTED_EXIT)
   set(EXPECTED_EXIT 0)
 endif()
 string(REPLACE "," ";" CLI_ARGS "${ARGS}")
+set(input_args)
+if(DEFINED STDIN_FILE)
+  list(APPEND input_args INPUT_FILE "${STDIN_FILE}")
+endif()
 execute_process(
   COMMAND "${CLI}" ${CLI_ARGS}
+  ${input_args}
   RESULT_VARIABLE result
   OUTPUT_VARIABLE stdout
   ERROR_VARIABLE stderr

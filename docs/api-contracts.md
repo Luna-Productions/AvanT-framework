@@ -11,6 +11,8 @@ proposed and not implemented.
 - Receivers ignore unknown fields for forward compatibility.
 - Receivers fail closed when a required field is missing or invalid.
 - A capability negotiation happens before a request that needs optional features.
+- `avant.version/v1` is the small response from `avant version --json` or `avant --version --json`:
+  `{"schema":"avant.version/v1","version":"0.3.0"}`.
 - `v1alpha1` contracts may change without a major bump until promoted to `v1`.
 
 ## 2. `avant.capabilities/v1`
@@ -162,7 +164,9 @@ Rules:
 ## 4. `avant.request/v1`
 
 `avant plan --request FILE` reads a versioned request document. Unknown additive members are
-ignored. `--request` cannot be combined with explicit resource flags.
+retained for compatibility. `--request` cannot be combined with explicit plan options such as
+`--workload`, `--framework`, CPU/RAM/GPU flags. JSON object keys must be unique; the parser
+rejects duplicates rather than choosing one silently.
 
 ```json
 {
@@ -178,10 +182,12 @@ ignored. `--request` cannot be combined with explicit resource flags.
 }
 ```
 
-`resources` may use exactly one of `ram_bytes`, `ram_mb` or `ram_gb`. Required fields are
-`schema`, `resources.cpu_cores` and a RAM field. The parser rejects malformed JSON, fractional
-CPU cores, unknown schema versions, missing fields and non-positive values. A serialized request
-round-trips through the same parser.
+`resources` may use exactly one of `ram_bytes`, `ram_mb` or `ram_gb`. Optional VRAM may use at
+most one of `vram_bytes`, `vram_mb` or `vram_gb`; omitted VRAM means zero. Required fields are
+`schema`, `resources.cpu_cores` and a RAM field. The parser rejects malformed JSON, duplicate
+object keys, non-canonical numbers such as `01`, fractional CPU cores, unknown schema versions,
+missing fields, conflicting units and non-positive values. A serialized request round-trips through
+the same parser.
 
 ## 5. `avant.plan/v1`
 

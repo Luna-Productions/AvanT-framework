@@ -7,6 +7,11 @@ project uses semantic versioning.
 
 ### Added
 
+- Strict shared JSON parser: canonical number grammar, duplicate-key rejection and Unicode
+  surrogate-pair handling.
+- `avant.request/v1` accepts optional `vram_mb` and `vram_gb` with conflict and overflow checks.
+- `avant version --json` and `--version --json` emit `avant.version/v1`.
+- `avant plan --request=FILE` and `--request -` for stdin request documents.
 - Monochrome ASCII AvanT mark with standard and compact renderings, shown at the
   interactive CLI entry point, after a successful install, and via `avant --logo`.
 - Brand reference artwork in `docs/brand/`.
@@ -35,7 +40,8 @@ project uses semantic versioning.
 ### Changed
 
 - CLI and installer output are monochrome; `--no-color` and `NO_COLOR` remain accepted for compatibility.
-
+- CLI rejects stray positional arguments, unknown help targets, unsupported `--json` modes,
+  duplicate/conflicting plan options and zero-sized RAM requests with exit code `64`.
 - Planner decisions use effective CPU and memory capacity rather than host capacity alone.
 - `avant.plan/v1` includes a `capacity` object; `avant.execution/v1` includes `state`,
   `termination_reason`, `reservation` and `memory` objects.

@@ -76,6 +76,11 @@ class Parser {
       if (!key.ok()) {
         return key.status();
       }
+      for (const auto& existing : value.object) {
+        if (existing.key == key.value()) {
+          return error("duplicate object key '" + key.value() + "'");
+        }
+      }
       skip_whitespace();
       if (!consume(':')) {
         return error("expected ':' after object key");
@@ -145,19 +150,36 @@ class Parser {
     return value;
   }
 
+  static bool is_digit(char character) {
+    return character >= '0' && character <= '9';
+  }
+
   Result<Value> parse_number() {
     const std::size_t begin = position_;
     if (position_ < text_.size() && text_[position_] == '-') {
       ++position_;
     }
-    while (position_ < text_.size() && text_[position_] >= '0' &&
-           text_[position_] <= '9') {
+    if (position_ >= text_.size()) {
+      return error("invalid JSON number");
+    }
+    if (text_[position_] == '0') {
       ++position_;
+      if (position_ < text_.size() && is_digit(text_[position_])) {
+        return error("JSON numbers cannot have leading zeros");
+      }
+    } else if (text_[position_] >= '1' && text_[position_] <= '9') {
+      while (position_ < text_.size() && is_digit(text_[position_])) {
+        ++position_;
+      }
+    } else {
+      return error("invalid JSON number");
     }
     if (position_ < text_.size() && text_[position_] == '.') {
       ++position_;
-      while (position_ < text_.size() && text_[position_] >= '0' &&
-             text_[position_] <= '9') {
+      if (position_ >= text_.size() || !is_digit(text_[position_])) {
+        return error("JSON fraction requires at least one digit");
+      }
+      while (position_ < text_.size() && is_digit(text_[position_])) {
         ++position_;
       }
     }
@@ -168,18 +190,18 @@ class Parser {
           (text_[position_] == '+' || text_[position_] == '-')) {
         ++position_;
       }
-      while (position_ < text_.size() && text_[position_] >= '0' &&
-             text_[position_] <= '9') {
+      if (position_ >= text_.size() || !is_digit(text_[position_])) {
+        return error("JSON exponent requires at least one digit");
+      }
+      while (position_ < text_.size() && is_digit(text_[position_])) {
         ++position_;
       }
-    }
-    if (begin == position_) {
-      return error("invalid JSON value");
     }
     double number = 0.0;
     const auto result =
         std::from_chars(text_.data() + begin, text_.data() + position_, number);
-    if (result.ec != std::errc{} || result.ptr != text_.data() + position_) {
+    if (result.ec != std::errc{} || result.ptr != text_.data() + position_ ||
+        !std::isfinite(number)) {
       return error("invalid JSON number");
     }
     Value value;
@@ -243,11 +265,11 @@ class Parser {
     return error_status("unterminated JSON string");
   }
 
-  bool parse_unicode(std::string& result) {
+  bool parse_hex4(unsigned& codepoint) {
     if (position_ + 4 > text_.size()) {
       return false;
     }
-    unsigned codepoint = 0;
+    codepoint = 0;
     for (int index = 0; index < 4; ++index) {
       const char digit = text_[position_++];
       codepoint <<= 4;
@@ -261,13 +283,41 @@ class Parser {
         return false;
       }
     }
+    return true;
+  }
+
+  bool parse_unicode(std::string& result) {
+    unsigned codepoint = 0;
+    if (!parse_hex4(codepoint)) {
+      return false;
+    }
+    if (codepoint >= 0xD800 && codepoint <= 0xDBFF) {
+      if (position_ + 6 > text_.size() || text_[position_] != '\\' ||
+          text_[position_ + 1] != 'u') {
+        return false;
+      }
+      position_ += 2;
+      unsigned low = 0;
+      if (!parse_hex4(low) || low < 0xDC00 || low > 0xDFFF) {
+        return false;
+      }
+      codepoint =
+          0x10000 + ((codepoint - 0xD800) << 10) + (low - 0xDC00);
+    } else if (codepoint >= 0xDC00 && codepoint <= 0xDFFF) {
+      return false;
+    }
     if (codepoint <= 0x7F) {
       result.push_back(static_cast<char>(codepoint));
     } else if (codepoint <= 0x7FF) {
       result.push_back(static_cast<char>(0xC0 | (codepoint >> 6)));
       result.push_back(static_cast<char>(0x80 | (codepoint & 0x3F)));
-    } else {
+    } else if (codepoint <= 0xFFFF) {
       result.push_back(static_cast<char>(0xE0 | (codepoint >> 12)));
+      result.push_back(static_cast<char>(0x80 | ((codepoint >> 6) & 0x3F)));
+      result.push_back(static_cast<char>(0x80 | (codepoint & 0x3F)));
+    } else {
+      result.push_back(static_cast<char>(0xF0 | (codepoint >> 18)));
+      result.push_back(static_cast<char>(0x80 | ((codepoint >> 12) & 0x3F)));
       result.push_back(static_cast<char>(0x80 | ((codepoint >> 6) & 0x3F)));
       result.push_back(static_cast<char>(0x80 | (codepoint & 0x3F)));
     }

@@ -65,6 +65,32 @@ void test_json() {
   expect(avant::json::escape("\"\\\b\f\n\r\t\x01") ==
              "\\\"\\\\\\b\\f\\n\\r\\t\\u0001",
          "shared JSON escaping covers control characters");
+  for (const std::string_view number : {"0", "-0", "1", "-1", "1.5",
+                                         "1e2", "-1.2e-3"}) {
+    const auto parsed_number = avant::json::parse(number);
+    expect(parsed_number.ok(),
+           "valid JSON number is accepted: " + std::string(number));
+  }
+  for (const std::string_view number : {"01", "-01", "1.", ".5", "1e",
+                                         "1e+", "+1", "1e309"}) {
+    expect(!avant::json::parse(number).ok(),
+           "invalid JSON number is rejected: " + std::string(number));
+  }
+  expect(!avant::json::parse(R"({"a":1,"a":2})").ok(),
+         "duplicate object keys are rejected");
+  const auto emoji = avant::json::parse(R"({"emoji":"\uD83D\uDE00"})");
+  expect(emoji.ok(), "surrogate pair unicode escape parses");
+  if (emoji.ok()) {
+    const auto* value = emoji.value().find("emoji");
+    expect(value != nullptr && value->string == "\xF0\x9F\x98\x80",
+           "surrogate pair is encoded as UTF-8");
+  }
+  expect(!avant::json::parse(R"({"emoji":"\uD83D"})").ok(),
+         "lone high surrogate is rejected");
+  expect(!avant::json::parse(R"({"emoji":"\uDE00"})").ok(),
+         "lone low surrogate is rejected");
+  expect(!avant::json::parse(R"({"emoji":"\uD83Dx"})").ok(),
+         "high surrogate without low surrogate is rejected");
 }
 
 void test_cgroup_parsing() {
@@ -614,6 +640,19 @@ void test_requests() {
               R"({"schema":"avant.request/v1","resources":{"cpu_cores":1,"ram_bytes":1,"ram_mb":1}})")
               .ok(),
          "conflicting RAM units are rejected");
+  auto vram_mb = avant::parse_request(
+      R"({"schema":"avant.request/v1","resources":{"cpu_cores":1,"ram_mb":1,"vram_mb":2}})");
+  expect(vram_mb.ok() && vram_mb.value().vram_bytes == 2ULL * 1024ULL * 1024ULL,
+         "request vram_mb converts to bytes");
+  auto vram_gb = avant::parse_request(
+      R"({"schema":"avant.request/v1","resources":{"cpu_cores":1,"ram_mb":1,"vram_gb":2}})");
+  expect(vram_gb.ok() &&
+             vram_gb.value().vram_bytes == 2ULL * 1024ULL * 1024ULL * 1024ULL,
+         "request vram_gb converts to bytes");
+  expect(!avant::parse_request(
+              R"({"schema":"avant.request/v1","resources":{"cpu_cores":1,"ram_mb":1,"vram_bytes":1,"vram_mb":1}})")
+              .ok(),
+         "conflicting VRAM units are rejected");
   expect(!avant::parse_request("{").ok(), "malformed request is rejected");
 }
 

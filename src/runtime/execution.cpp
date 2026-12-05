@@ -154,8 +154,11 @@ Result<ExecutionReport> Runtime::execute(
     return Status(StatusCode::resource_exhausted,
                   "effective CPU capacity is zero or unknown for this process");
   }
-  const unsigned thread_limit = static_cast<unsigned>(
-      std::max(1.0, std::floor(effective_cores)));
+  const double thread_capacity = std::max(1.0, std::floor(effective_cores));
+  const unsigned thread_limit =
+      thread_capacity >= static_cast<double>(std::numeric_limits<unsigned>::max())
+          ? std::numeric_limits<unsigned>::max()
+          : static_cast<unsigned>(thread_capacity);
   if (request.threads > thread_limit) {
     return Status(
         StatusCode::resource_exhausted,

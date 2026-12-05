@@ -45,6 +45,7 @@ constexpr int kExitInternal = 70;
 constexpr int kExitExecutionFailed = 3;
 
 constexpr std::string_view kErrorSchema = "avant.error/v1";
+constexpr std::string_view kVersionSchema = "avant.version/v1";
 
 struct GlobalOptions {
   bool json = false;
@@ -138,7 +139,8 @@ void print_root_help() {
       << "Usage:\n"
       << "  avant [--json] <command> [options]\n"
       << "  avant help [command]\n"
-      << "  avant version\n"
+      << "  avant version [--json]\n"
+      << "  avant --logo\n"
       << "  avant completion <bash|zsh|fish>\n\n"
       << "Commands:\n"
       << "  doctor       Report measured host CPU and host memory capabilities.\n"
@@ -162,7 +164,9 @@ void print_root_help() {
       << "  avant plan --cpu-cores 4 --ram-gb 16\n"
       << "  avant plan --cpu-cores 2 --ram-mb 512 --workload cpu-matmul\n"
       << "  avant plan --cpu-cores 2 --ram-mb 512 --gpu-count 1 --vram-mb 1024\n"
-      << "  avant run --matrix-size 256 --threads 2 --json\n\n"
+      << "  avant plan --request tests/fixtures/request-v1.json --json\n"
+      << "  avant run --matrix-size 256 --threads 2 --json\n"
+      << "  avant version --json\n\n"
       << "The run command supports the deterministic cpu-matmul workload.\n"
       << "GPU execution is not implemented; AvanT never claims unmeasured GPU\n"
       << "capacity and never maps an accelerator request to CPU.\n\n"
@@ -170,12 +174,12 @@ void print_root_help() {
       << "failed, 64 usage, 70 internal.\n";
 }
 
-void print_command_help(std::string_view command) {
+bool print_command_help(std::string_view command) {
   if (command == "doctor") {
     std::cout << "Usage: avant doctor [--json]\n\n"
               << "Report measured host CPU, host memory and backend availability.\n"
               << "No GPU capacity is reported unless a backend measures it.\n";
-    return;
+    return true;
   }
   if (command == "fabric") {
     std::cout << "Usage: avant fabric [--json]\n\n"
@@ -183,20 +187,21 @@ void print_command_help(std::string_view command) {
               << "host/device memory domains, framework adapters and boundaries.\n"
               << "Unavailable accelerator and device-memory pools are reported with\n"
               << "zero capacity rather than omitted or simulated.\n";
-    return;
+    return true;
   }
   if (command == "plan") {
     std::cout
         << "Usage: avant plan --cpu-cores N (--ram-gb N | --ram-mb N)\n"
         << "                    [--workload ID] [--framework ID]\n"
         << "                    [--gpu-count N] [(--vram-gb N | --vram-mb N)] [--json]\n"
-        << "       avant plan --request request.json [--json]\n\n"
+        << "       avant plan --request FILE|- [--json]\n"
+        << "       avant plan --request=FILE [--json]\n\n"
         << "Evaluate a workload and resource request against a measured host\n"
         << "snapshot. A plan is advisory: it creates no reservation. Supported\n"
         << "workloads and frameworks are cpu-matmul and native-cli. GPU requests\n"
         << "are infeasible until a real accelerator backend exists.\n\n"
         << "Exit code 0 means feasible, 2 means infeasible.\n";
-    return;
+    return true;
   }
   if (command == "run") {
     std::cout << "Usage: avant run [--workload cpu-matmul] [--matrix-size N]\n"
@@ -205,19 +210,32 @@ void print_command_help(std::string_view command) {
               << "Execute a real CPU workload and emit a measured report. The only\n"
               << "implemented workload is deterministic cpu-matmul. A timeout\n"
               << "cooperatively stops workers and still emits a report.\n";
-    return;
+    return true;
   }
   if (command == "completion") {
     std::cout << "Usage: avant completion <bash|zsh|fish>\n\n"
               << "Print a shell completion script to stdout.\n";
-    return;
+    return true;
   }
-  if (command == "help" || command == "version") {
+  if (command == "version") {
+    std::cout << "Usage: avant version [--json]\n\n"
+              << "Print the AvanT framework version.\n";
+    return true;
+  }
+  if (command == "help") {
     print_root_help();
-    return;
+    return true;
   }
-  std::cout << "Unknown command: " << command << "\n\n";
-  print_root_help();
+  return false;
+}
+
+void print_version(const GlobalOptions& global) {
+  if (global.json) {
+    std::cout << "{\"schema\":\"" << kVersionSchema << "\",\"version\":\""
+              << avant::kVersion << "\"}\n";
+  } else {
+    std::cout << "AvanT " << avant::kVersion << "\n";
+  }
 }
 
 std::string json_escape(std::string_view text) {
@@ -235,7 +253,9 @@ int fail(std::string_view command, std::string_view code,
     const Style style = make_style(global);
     std::cerr << style.paint("1;31", "error:") << " " << message << "\n";
     if (code == "usage") {
-      std::cerr << style.dim("hint: run 'avant help " + std::string(command) +
+      const std::string target =
+          command.empty() ? "" : " " + std::string(command);
+      std::cerr << style.dim("hint: run 'avant help" + target +
                              "' for usage.")
                 << "\n";
     }
@@ -618,15 +638,38 @@ int command_fabric(const Invocation& invocation) {
 
 int command_run(const Invocation& invocation) {
   avant::CpuExecutionRequest request;
+  bool have_workload = false;
+  bool have_matrix_size = false;
+  bool have_threads = false;
+  bool have_ram = false;
+  bool have_timeout = false;
   for (std::size_t index = 0; index < invocation.args.size(); ++index) {
     const auto arg = invocation.args[index];
+    if (!arg.starts_with("--")) {
+      return fail("run", "usage", "unexpected argument: " + std::string(arg),
+                  invocation.global, kExitUsage);
+    }
+    if (arg != "--workload" && arg != "--matrix-size" && arg != "--threads" &&
+        arg != "--ram-mb" && arg != "--timeout-ms") {
+      return fail("run", "usage", "unknown option: " + std::string(arg),
+                  invocation.global, kExitUsage);
+    }
     if (index + 1 >= invocation.args.size()) {
       return fail("run", "usage", "missing value for " + std::string(arg),
                   invocation.global, kExitUsage);
     }
     const auto value_text = invocation.args[++index];
     if (arg == "--workload") {
+      if (have_workload) {
+        return fail("run", "usage", "--workload may only be specified once",
+                    invocation.global, kExitUsage);
+      }
+      if (value_text.empty()) {
+        return fail("run", "usage", "--workload requires a non-empty value",
+                    invocation.global, kExitUsage);
+      }
       request.workload = std::string(value_text);
+      have_workload = true;
       continue;
     }
     std::uint64_t value = 0;
@@ -637,6 +680,11 @@ int command_run(const Invocation& invocation) {
                   invocation.global, kExitUsage);
     }
     if (arg == "--matrix-size") {
+      if (have_matrix_size) {
+        return fail("run", "usage",
+                    "--matrix-size may only be specified once",
+                    invocation.global, kExitUsage);
+      }
       if (value < 2 || value > UINT_MAX) {
         return fail("run", "usage",
                     "--matrix-size must be between 2 and " +
@@ -644,7 +692,12 @@ int command_run(const Invocation& invocation) {
                     invocation.global, kExitUsage);
       }
       request.matrix_size = static_cast<unsigned>(value);
+      have_matrix_size = true;
     } else if (arg == "--threads") {
+      if (have_threads) {
+        return fail("run", "usage", "--threads may only be specified once",
+                    invocation.global, kExitUsage);
+      }
       if (value == 0 || value > UINT_MAX) {
         return fail("run", "usage",
                     "--threads must be between 1 and " +
@@ -652,17 +705,30 @@ int command_run(const Invocation& invocation) {
                     invocation.global, kExitUsage);
       }
       request.threads = static_cast<unsigned>(value);
+      have_threads = true;
     } else if (arg == "--ram-mb") {
+      if (have_ram) {
+        return fail("run", "usage", "--ram-mb may only be specified once",
+                    invocation.global, kExitUsage);
+      }
+      if (value == 0) {
+        return fail("run", "usage", "--ram-mb must be greater than zero",
+                    invocation.global, kExitUsage);
+      }
       if (value > UINT64_MAX / (1024ULL * 1024ULL)) {
         return fail("run", "usage", "--ram-mb is too large", invocation.global,
                     kExitUsage);
       }
       request.ram_bytes = value * 1024ULL * 1024ULL;
+      have_ram = true;
     } else if (arg == "--timeout-ms") {
+      if (have_timeout) {
+        return fail("run", "usage",
+                    "--timeout-ms may only be specified once",
+                    invocation.global, kExitUsage);
+      }
       request.timeout_ms = value;
-    } else {
-      return fail("run", "usage", "unknown option: " + std::string(arg),
-                  invocation.global, kExitUsage);
+      have_timeout = true;
     }
   }
 
@@ -706,22 +772,44 @@ int command_plan(const Invocation& invocation) {
   bool have_cores = false;
   bool have_ram = false;
   bool have_request = false;
-  bool have_resource_options = false;
+  bool have_explicit_options = false;
+  bool have_workload = false;
+  bool have_framework = false;
+  bool have_gpu_count = false;
+  bool have_vram = false;
+
   for (std::size_t index = 0; index < invocation.args.size(); ++index) {
     const auto arg = invocation.args[index];
-    if (index + 1 >= invocation.args.size()) {
-      return fail("plan", "usage", "missing value for " + std::string(arg),
-                  invocation.global, kExitUsage);
-    }
-    if (arg == "--request") {
-      const auto path = std::string(invocation.args[++index]);
-      std::ifstream file(path);
-      if (!file) {
-        return fail("plan", "usage", "cannot read request file: " + path,
+    if (arg == "--request" || arg.starts_with("--request=")) {
+      if (have_request) {
+        return fail("plan", "usage", "--request may only be specified once",
+                    invocation.global, kExitUsage);
+      }
+      std::string path;
+      if (arg == "--request") {
+        if (index + 1 >= invocation.args.size()) {
+          return fail("plan", "usage", "missing value for --request",
+                      invocation.global, kExitUsage);
+        }
+        path = std::string(invocation.args[++index]);
+      } else {
+        path = std::string(arg.substr(10));
+      }
+      if (path.empty()) {
+        return fail("plan", "usage", "--request requires a file path",
                     invocation.global, kExitUsage);
       }
       std::ostringstream contents;
-      contents << file.rdbuf();
+      if (path == "-") {
+        contents << std::cin.rdbuf();
+      } else {
+        std::ifstream file(path);
+        if (!file) {
+          return fail("plan", "usage", "cannot read request file: " + path,
+                      invocation.global, kExitUsage);
+        }
+        contents << file.rdbuf();
+      }
       auto parsed = avant::parse_request(contents.str());
       if (!parsed.ok()) {
         return fail("plan", "usage",
@@ -732,7 +820,12 @@ int command_plan(const Invocation& invocation) {
       have_request = true;
       continue;
     }
+
     if (arg == "--workload" || arg == "--framework") {
+      if (index + 1 >= invocation.args.size()) {
+        return fail("plan", "usage", "missing value for " + std::string(arg),
+                    invocation.global, kExitUsage);
+      }
       const auto value_text = invocation.args[++index];
       if (value_text.empty()) {
         return fail("plan", "usage",
@@ -740,13 +833,38 @@ int command_plan(const Invocation& invocation) {
                     invocation.global, kExitUsage);
       }
       if (arg == "--workload") {
+        if (have_workload) {
+          return fail("plan", "usage", "--workload may only be specified once",
+                      invocation.global, kExitUsage);
+        }
         request.workload = std::string(value_text);
+        have_workload = true;
       } else {
+        if (have_framework) {
+          return fail("plan", "usage", "--framework may only be specified once",
+                      invocation.global, kExitUsage);
+        }
         request.framework = std::string(value_text);
+        have_framework = true;
       }
+      have_explicit_options = true;
       continue;
     }
 
+    if (!arg.starts_with("--")) {
+      return fail("plan", "usage",
+                  "unexpected argument: " + std::string(arg), invocation.global,
+                  kExitUsage);
+    }
+    if (arg != "--cpu-cores" && arg != "--ram-gb" && arg != "--ram-mb" &&
+        arg != "--gpu-count" && arg != "--vram-gb" && arg != "--vram-mb") {
+      return fail("plan", "usage", "unknown option: " + std::string(arg),
+                  invocation.global, kExitUsage);
+    }
+    if (index + 1 >= invocation.args.size()) {
+      return fail("plan", "usage", "missing value for " + std::string(arg),
+                  invocation.global, kExitUsage);
+    }
     const auto value_text = invocation.args[++index];
     std::uint64_t value = 0;
     if (!parse_uint(value_text, value)) {
@@ -757,7 +875,10 @@ int command_plan(const Invocation& invocation) {
     }
 
     if (arg == "--cpu-cores") {
-      have_resource_options = true;
+      if (have_cores) {
+        return fail("plan", "usage", "--cpu-cores may only be specified once",
+                    invocation.global, kExitUsage);
+      }
       if (value == 0 || value > UINT_MAX) {
         return fail("plan", "usage",
                     "--cpu-cores must be between 1 and " +
@@ -767,7 +888,15 @@ int command_plan(const Invocation& invocation) {
       request.cpu_cores = static_cast<unsigned>(value);
       have_cores = true;
     } else if (arg == "--ram-gb") {
-      have_resource_options = true;
+      if (have_ram) {
+        return fail("plan", "usage",
+                    "only one of --ram-gb or --ram-mb may be specified",
+                    invocation.global, kExitUsage);
+      }
+      if (value == 0) {
+        return fail("plan", "usage", "--ram-gb must be greater than zero",
+                    invocation.global, kExitUsage);
+      }
       if (value > UINT64_MAX / (1024ULL * 1024ULL * 1024ULL)) {
         return fail("plan", "usage", "--ram-gb is too large", invocation.global,
                     kExitUsage);
@@ -775,7 +904,15 @@ int command_plan(const Invocation& invocation) {
       request.ram_bytes = value * 1024ULL * 1024ULL * 1024ULL;
       have_ram = true;
     } else if (arg == "--ram-mb") {
-      have_resource_options = true;
+      if (have_ram) {
+        return fail("plan", "usage",
+                    "only one of --ram-gb or --ram-mb may be specified",
+                    invocation.global, kExitUsage);
+      }
+      if (value == 0) {
+        return fail("plan", "usage", "--ram-mb must be greater than zero",
+                    invocation.global, kExitUsage);
+      }
       if (value > UINT64_MAX / (1024ULL * 1024ULL)) {
         return fail("plan", "usage", "--ram-mb is too large", invocation.global,
                     kExitUsage);
@@ -783,35 +920,41 @@ int command_plan(const Invocation& invocation) {
       request.ram_bytes = value * 1024ULL * 1024ULL;
       have_ram = true;
     } else if (arg == "--gpu-count") {
-      have_resource_options = true;
+      if (have_gpu_count) {
+        return fail("plan", "usage",
+                    "--gpu-count may only be specified once", invocation.global,
+                    kExitUsage);
+      }
       if (value > UINT_MAX) {
         return fail("plan", "usage", "--gpu-count is too large",
                     invocation.global, kExitUsage);
       }
       request.gpu_count = static_cast<unsigned>(value);
-    } else if (arg == "--vram-gb") {
-      have_resource_options = true;
-      if (value > UINT64_MAX / (1024ULL * 1024ULL * 1024ULL)) {
-        return fail("plan", "usage", "--vram-gb is too large",
+      have_gpu_count = true;
+    } else if (arg == "--vram-gb" || arg == "--vram-mb") {
+      if (have_vram) {
+        return fail("plan", "usage",
+                    "only one of --vram-gb or --vram-mb may be specified",
                     invocation.global, kExitUsage);
       }
-      request.vram_bytes = value * 1024ULL * 1024ULL * 1024ULL;
-    } else if (arg == "--vram-mb") {
-      have_resource_options = true;
-      if (value > UINT64_MAX / (1024ULL * 1024ULL)) {
-        return fail("plan", "usage", "--vram-mb is too large",
+      const std::uint64_t unit =
+          arg == "--vram-gb" ? 1024ULL * 1024ULL * 1024ULL : 1024ULL * 1024ULL;
+      if (value > UINT64_MAX / unit) {
+        return fail("plan", "usage", std::string(arg) + " is too large",
                     invocation.global, kExitUsage);
       }
-      request.vram_bytes = value * 1024ULL * 1024ULL;
+      request.vram_bytes = value * unit;
+      have_vram = true;
     } else {
       return fail("plan", "usage", "unknown option: " + std::string(arg),
                   invocation.global, kExitUsage);
     }
+    have_explicit_options = true;
   }
 
-  if (have_request && have_resource_options) {
+  if (have_request && have_explicit_options) {
     return fail("plan", "usage",
-                "--request cannot be combined with explicit resource options",
+                "--request cannot be combined with explicit plan options",
                 invocation.global, kExitUsage);
   }
   if (!have_request && (!have_cores || !have_ram)) {
@@ -857,17 +1000,26 @@ int main(int argc, char** argv) {
       return fail("", "usage", "--logo cannot be combined with --json",
                   invocation.global, kExitUsage);
     }
+    if (!invocation.command.empty()) {
+      return fail("", "usage", "--logo cannot be combined with a command",
+                  invocation.global, kExitUsage);
+    }
     print_logo();
     return kExitOk;
   }
 
   if (invocation.global.version) {
-    std::cout << "AvanT " << avant::kVersion << "\n";
+    print_version(invocation.global);
     return kExitOk;
   }
 
   if (invocation.command.empty()) {
-    if (!invocation.global.json && stdout_is_terminal()) {
+    if (invocation.global.json) {
+      return fail("", "usage",
+                  "no command specified; --json requires a command",
+                  invocation.global, kExitUsage);
+    }
+    if (stdout_is_terminal()) {
       print_logo();
     }
     print_root_help();
@@ -875,25 +1027,57 @@ int main(int argc, char** argv) {
   }
 
   if (invocation.global.help) {
-    print_command_help(invocation.command);
+    if (invocation.global.json) {
+      return fail(invocation.command, "usage",
+                  "help is text-only and does not support --json",
+                  invocation.global, kExitUsage);
+    }
+    if (!print_command_help(invocation.command)) {
+      return fail(invocation.command, "usage",
+                  "unknown command: " + invocation.command, invocation.global,
+                  kExitUsage);
+    }
     return kExitOk;
   }
 
   if (invocation.command == "version") {
-    std::cout << "AvanT " << avant::kVersion << "\n";
+    if (!invocation.args.empty()) {
+      return fail("version", "usage",
+                  "version does not accept positional arguments",
+                  invocation.global, kExitUsage);
+    }
+    print_version(invocation.global);
     return kExitOk;
   }
 
   if (invocation.command == "help") {
+    if (invocation.global.json) {
+      return fail("help", "usage",
+                  "help is text-only and does not support --json",
+                  invocation.global, kExitUsage);
+    }
+    if (invocation.args.size() > 1) {
+      return fail("help", "usage", "help accepts at most one command",
+                  invocation.global, kExitUsage);
+    }
     if (invocation.args.empty()) {
       print_root_help();
-    } else {
-      print_command_help(invocation.args.front());
+      return kExitOk;
+    }
+    if (!print_command_help(invocation.args.front())) {
+      return fail("help", "usage",
+                  "unknown command: " + std::string(invocation.args.front()),
+                  invocation.global, kExitUsage);
     }
     return kExitOk;
   }
 
   if (invocation.command == "completion") {
+    if (invocation.global.json) {
+      return fail("completion", "usage",
+                  "completion is text-only and does not support --json",
+                  invocation.global, kExitUsage);
+    }
     if (invocation.args.size() != 1) {
       return fail("completion", "usage",
                   "completion requires one shell: bash, zsh or fish",
@@ -910,12 +1094,16 @@ int main(int argc, char** argv) {
     return kExitOk;
   }
 
-  if (invocation.command == "doctor") {
-    return command_doctor(invocation);
+  if (invocation.command == "doctor" || invocation.command == "fabric") {
+    if (!invocation.args.empty()) {
+      return fail(invocation.command, "usage",
+                  invocation.command + " does not accept positional arguments",
+                  invocation.global, kExitUsage);
+    }
+    return invocation.command == "doctor" ? command_doctor(invocation)
+                                          : command_fabric(invocation);
   }
-  if (invocation.command == "fabric") {
-    return command_fabric(invocation);
-  }
+
   if (invocation.command == "run") {
     return command_run(invocation);
   }
