@@ -1,0 +1,6 @@
+{
+  "schema": "avant.hardware/v1",
+  "pools": [
+    { "id": "too-many", "kind": "cpu", "units": 4294967295 }
+  ]
+}

@@ -12,6 +12,9 @@ project uses semantic versioning.
 - `avant.request/v1` accepts optional `vram_mb` and `vram_gb` with conflict and overflow checks.
 - `avant version --json` and `--version --json` emit `avant.version/v1`.
 - `avant plan --request=FILE` and `--request -` for stdin request documents.
+- Declarative `avant.hardware/v1` artificial-hardware definitions and
+  `avant fabric create --spec FILE|-`, with bounded logical CPU/host-memory slices
+  and explicitly simulated accelerator/device-memory pools.
 - Monochrome ASCII AvanT mark with standard and compact renderings, shown at the
   interactive CLI entry point, after a successful install, and via `avant --logo`.
 - Brand reference artwork in `docs/brand/`.

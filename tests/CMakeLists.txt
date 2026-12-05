@@ -187,7 +187,7 @@ add_test(NAME avant_fabric_extra_args COMMAND ${CMAKE_COMMAND}
   -DCLI=$<TARGET_FILE:avant>
   -DARGS=fabric,extra
   -DEXPECTED_EXIT=64
-  -DEXPECTED_REGEX=does not accept
+  -DEXPECTED_REGEX=unexpected.fabric.argument
   -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
 )
 add_test(NAME avant_plan_request_equals COMMAND ${CMAKE_COMMAND}
@@ -261,5 +261,48 @@ add_test(NAME avant_global_version_json COMMAND ${CMAKE_COMMAND}
   -DARGS=--version,--json
   -DEXPECTED_REGEX=avant.version/v1
   -DEXPECTED_NO_ANSI=1
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
+
+add_test(NAME avant_fabric_create_json COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=fabric,create,--spec,${CMAKE_CURRENT_SOURCE_DIR}/fixtures/hardware-v1.json,--json
+  -DEXPECTED_REGEX=avant.hardware/v1
+  -DEXPECTED_NO_ANSI=1
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
+add_test(NAME avant_fabric_spec_text COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=fabric,--spec,${CMAKE_CURRENT_SOURCE_DIR}/fixtures/hardware-v1.json
+  "-DEXPECTED_REGEX=simulated"
+  -DEXPECTED_NO_ANSI=1
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
+add_test(NAME avant_fabric_create_requires_spec COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=fabric,create
+  -DEXPECTED_EXIT=64
+  -DEXPECTED_REGEX=requires.--spec
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
+add_test(NAME avant_fabric_bad_schema COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=fabric,create,--spec,${CMAKE_CURRENT_SOURCE_DIR}/fixtures/hardware-v2.json,--json
+  -DEXPECTED_EXIT=64
+  -DEXPECTED_REGEX=avant.hardware/v1
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
+add_test(NAME avant_fabric_overcommit COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=fabric,create,--spec,${CMAKE_CURRENT_SOURCE_DIR}/fixtures/hardware-overcommit.json
+  -DEXPECTED_EXIT=2
+  -DEXPECTED_REGEX=exceeds.measured.capacity
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
+add_test(NAME avant_fabric_create_stdin COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=fabric,create,--spec,-,--json
+  -DSTDIN_FILE=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/hardware-v1.json
+  -DEXPECTED_REGEX=avant.hardware/v1
   -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
 )

@@ -86,6 +86,7 @@ Inspect the logical AI fabric backed by measured physical capacity:
 ```bash
 ./build/dev/avant fabric
 ./build/dev/avant fabric --json
+./build/dev/avant fabric create --spec tests/fixtures/hardware-v1.json --json
 ```
 
 Evaluate a CPU/RAM request against the current host:
@@ -155,6 +156,8 @@ artwork is [docs/brand/avant-logo.svg](docs/brand/avant-logo.svg); see
   separate fields.
 - Represents fractional CPU quotas accurately (for example `50000/100000` is `0.5` cores).
 - Produces versioned `avant.capabilities/v1` and `avant.fabric/v1` JSON reports with provenance.
+- Applies `avant.hardware/v1` definitions to create bounded logical CPU/host-memory slices and
+  explicitly simulated accelerator/device-memory pools; simulated pools stay unavailable.
 - Plans against effective CPU and memory capacity, using a workload/framework registry rather
   than scattered string checks.
 - Accepts versioned `avant.request/v1` request documents through `avant plan --request`.

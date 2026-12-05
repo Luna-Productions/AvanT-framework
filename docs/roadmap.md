@@ -85,7 +85,8 @@ workloads.
 
 **Implemented**
 
-- `avant.fabric/v1` measured fabric contract and `avant fabric` command.
+- `avant.fabric/v1` measured fabric contract and `avant fabric` command, plus bounded
+  `avant.hardware/v1` artificial-pool definitions.
 - ZipCloud `AvanTComputeProbe` that runs `avant fabric`/`avant plan` and parses the contracts.
 - Durable `compute_plans` records with feasible/rejected decisions and reasons.
 - ZipCloud `/compute/contracts`, `/compute/capacity` and `/compute/plans` endpoints.

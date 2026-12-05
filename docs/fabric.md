@@ -1,7 +1,9 @@
 # Artificial compute fabric
 
 **Status:** implemented as a measured contract. It reports process-local reservation support and
-cooperative cancellation, but it does not allocate device memory or execute distributed work.
+cooperative cancellation. It also applies declarative `avant.hardware/v1` definitions to create
+bounded logical CPU/host-memory slices and explicitly simulated accelerator/device-memory pools.
+It does not create physical capacity, allocate device memory or execute distributed work.
 
 ## 1. What the fabric is
 
@@ -126,8 +128,15 @@ physical capacity. A pool cannot add CPUs, GPUs, RAM or VRAM.
 | `compute_pools[].physical_source` | The measured domain the pool draws from. |
 | `compute_pools[].total_units` | Logical units derived from measured capacity. |
 | `compute_pools[].available_units` | Snapshot; not a reservation. |
+| `compute_pools[].artificial` | True only for pools created by `avant.hardware/v1`. |
+| `compute_pools[].parent_id` | Measured parent pool for a logical slice, otherwise null. |
+| `compute_pools[].declared_units` | Simulated units; zero for physical or logical pools. |
 | `memory_pools[].domain` | `host_ram`, `device_memory`, `pinned_host`, `unified_memory` or `peer_memory`. |
 | `memory_pools[].virtualized` | True only when a real virtualization layer backs the pool. |
+| `memory_pools[].artificial` | True only for pools created by `avant.hardware/v1`. |
+| `memory_pools[].parent_id` | Measured parent pool for a logical slice, otherwise null. |
+| `memory_pools[].declared_bytes` | Simulated bytes; zero for physical or logical pools. |
+| `definition` | Null, or the applied `avant.hardware/v1` schema. |
 | `framework_adapters[].status` | `implemented`, `proposed`, `experimental` or `blocked`. |
 | `capabilities.*` | False until the feature is implemented and tested. |
 | `limitations` | Required; must name every material boundary. |
@@ -158,6 +167,49 @@ is host-backed memory, never VRAM.
 with `available: false` and zero capacity. Host RAM is never substituted for device memory, and
 no page-locking or peer allocator is claimed.
 
+### Creating artificial hardware
+
+`avant fabric create --spec FILE|-` applies an `avant.hardware/v1` definition to a measured
+snapshot. The command is deterministic and creates no persistent state. `avant fabric --spec FILE|-`
+is the same operation without the explicit `create` word.
+
+```json
+{
+  "schema": "avant.hardware/v1",
+  "pools": [
+    { "id": "cpu-small", "kind": "cpu", "parent": "cpu-ai", "units": 1 },
+    { "id": "host-small", "kind": "host_memory", "parent": "host-ai-memory", "bytes": 1048576 },
+    { "id": "sim-accelerator", "kind": "accelerator", "source": "simulated", "units": 4 },
+    { "id": "sim-vram", "kind": "device_memory", "source": "simulated", "bytes": 1073741824 }
+  ]
+}
+```
+
+| `kind` | Required shape | Result |
+| --- | --- | --- |
+| `cpu` | `units`, optional `parent: cpu-ai` | Logical CPU slice; bounded by remaining `cpu-ai` availability. |
+| `host_memory` | `bytes`, optional `parent: host-ai-memory` | Logical host-memory slice; bounded by remaining host availability. |
+| `accelerator` | `units`, `source: simulated` | Declared simulated units; `total_units` and `available_units` stay zero. |
+| `device_memory`, `pinned_memory`, `unified_memory`, `peer_memory` | `bytes`, `source: simulated` | Declared simulated bytes; `total_bytes` and `available_bytes` stay zero. |
+
+Rules:
+
+- A definition must contain at least one pool. Pool ids must be unique and cannot redefine a
+  built-in or previously created pool.
+- CPU and host-memory slices must use a measured parent. Their sum is capped by the parent's
+  effective availability at the snapshot. Creating a slice reduces the parent's reported
+  availability by the same amount, so the parent plus its slices never exceed the measured
+  capacity.
+- CPU and host-memory slices are marked `artificial: true` and `parent_id` names the measured
+  source. They are not new physical devices and must not be summed with their parent.
+- Accelerator and non-host memory pools must use `source: simulated`. They are marked
+  `artificial: true`, keep physical total and available capacity at zero, and expose
+  `declared_units` or `declared_bytes` for planning and tests only.
+- Simulated pools are always `available: false`. They never satisfy a physical request and host
+  RAM is never substituted for device memory.
+- A definition that exceeds measured capacity is rejected with exit code `2`; malformed or
+  semantically invalid definitions are rejected with exit code `64`.
+
 ### Reservation scope
 
 `capabilities.reservations` is true because `ReservationBook` prevents conflicting executions in
@@ -171,7 +223,8 @@ node daemon may provide an authoritative shared service.
 3. Reject requests that need an unavailable pool.
 4. Do not map an artificial accelerator request to the CPU pool.
 5. Do not present a logical pool as additional physical capacity.
-6. Pin the schema major version and ignore unknown additive fields.
+6. Use `parent_id` and `artificial` to avoid double-counting a logical slice with its parent.
+7. Pin the schema major version and ignore unknown additive fields.
 
 ## 6. Limits
 
@@ -180,3 +233,5 @@ node daemon may provide an authoritative shared service.
 - No multi-node fabric, topology or transport.
 - No GPU, device-memory, profiler or framework adapter beyond the native CLI.
 - No performance estimate; units are scheduling units, not measured throughput.
+- Artificial definitions are evaluated against one measured snapshot. They are not persistent
+  hardware, a reservation, or a claim that a simulated device exists.

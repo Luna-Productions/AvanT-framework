@@ -3,10 +3,13 @@
 
 #include "avant/fabric/fabric.hpp"
 
+#include <algorithm>
 #include <cmath>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "avant/core/json.hpp"
 #include "avant/core/time.hpp"
@@ -39,7 +42,182 @@ void write_strings(std::ostringstream& out,
   out << indent << "]";
 }
 
+Result<std::uint64_t> optional_unsigned_member(const json::Value& object,
+                                               std::string_view name,
+                                               bool& present) {
+  present = false;
+  const json::Value* value = object.find(name);
+  if (value == nullptr) {
+    return std::uint64_t{0};
+  }
+  present = true;
+  if (!value->is_number()) {
+    return Status(StatusCode::invalid_argument,
+                  "field '" + std::string(name) + "' must be a number");
+  }
+  constexpr double kUint64ExclusiveLimit = 18446744073709551616.0;
+  if (value->number < 0.0 || std::floor(value->number) != value->number ||
+      value->number >= kUint64ExclusiveLimit) {
+    return Status(StatusCode::invalid_argument,
+                  "field '" + std::string(name) +
+                      "' must be a non-negative integer");
+  }
+  return static_cast<std::uint64_t>(value->number);
+}
+
+Result<std::string> optional_string_member(const json::Value& object,
+                                           std::string_view name,
+                                           bool& present) {
+  present = false;
+  const json::Value* value = object.find(name);
+  if (value == nullptr) {
+    return std::string{};
+  }
+  present = true;
+  if (!value->is_string()) {
+    return Status(StatusCode::invalid_argument,
+                  "field '" + std::string(name) + "' must be a string");
+  }
+  return value->string;
+}
+
+const ComputePool* find_compute_pool(const FabricReport& report,
+                                     std::string_view id) {
+  for (const auto& pool : report.compute_pools) {
+    if (pool.id == id) {
+      return &pool;
+    }
+  }
+  return nullptr;
+}
+
+const MemoryPool* find_memory_pool(const FabricReport& report,
+                                   std::string_view id) {
+  for (const auto& pool : report.memory_pools) {
+    if (pool.id == id) {
+      return &pool;
+    }
+  }
+  return nullptr;
+}
+
+bool pool_id_exists(const FabricReport& report, std::string_view id) {
+  return find_compute_pool(report, id) != nullptr ||
+         find_memory_pool(report, id) != nullptr;
+}
+
+std::string memory_domain_for_kind(std::string_view kind) {
+  if (kind == "device_memory") {
+    return "device_memory";
+  }
+  if (kind == "pinned_memory") {
+    return "pinned_host";
+  }
+  if (kind == "unified_memory") {
+    return "unified_memory";
+  }
+  if (kind == "peer_memory") {
+    return "peer_memory";
+  }
+  return {};
+}
+
 }  // namespace
+
+Result<HardwareDefinition> parse_hardware_definition(std::string_view text) {
+  auto document = json::parse(text);
+  if (!document.ok()) {
+    return document.status();
+  }
+  if (!document.value().is_object()) {
+    return Status(StatusCode::invalid_argument,
+                  "hardware definition must be a JSON object");
+  }
+  const auto& root = document.value();
+  const json::Value* schema = root.find("schema");
+  if (schema == nullptr || !schema->is_string() ||
+      schema->string != kHardwareDefinitionSchema) {
+    return Status(StatusCode::invalid_argument,
+                  "hardware definition schema must be '" +
+                      std::string(kHardwareDefinitionSchema) + "'");
+  }
+  const json::Value* pools = root.find("pools");
+  if (pools == nullptr || !pools->is_array()) {
+    return Status(StatusCode::invalid_argument,
+                  "hardware definition requires a 'pools' array");
+  }
+  if (pools->array.empty()) {
+    return Status(StatusCode::invalid_argument,
+                  "hardware definition must contain at least one pool");
+  }
+
+  HardwareDefinition definition;
+  definition.schema = schema->string;
+  for (const auto& element : pools->array) {
+    if (!element.is_object()) {
+      return Status(StatusCode::invalid_argument,
+                    "every hardware pool must be an object");
+    }
+    const auto* id = element.find("id");
+    const auto* kind = element.find("kind");
+    if (id == nullptr || !id->is_string() || id->string.empty()) {
+      return Status(StatusCode::invalid_argument,
+                    "every hardware pool requires a non-empty 'id'");
+    }
+    if (kind == nullptr || !kind->is_string() || kind->string.empty()) {
+      return Status(StatusCode::invalid_argument,
+                    "hardware pool '" + id->string +
+                        "' requires a non-empty 'kind'");
+    }
+    for (const auto& existing : definition.pools) {
+      if (existing.id == id->string) {
+        return Status(StatusCode::invalid_argument,
+                      "duplicate hardware pool id '" + id->string + "'");
+      }
+    }
+
+    bool has_source = false;
+    auto source = optional_string_member(element, "source", has_source);
+    if (!source.ok()) {
+      return source.status();
+    }
+    bool has_parent = false;
+    auto parent = optional_string_member(element, "parent", has_parent);
+    if (!parent.ok()) {
+      return parent.status();
+    }
+    bool has_units = false;
+    auto units = optional_unsigned_member(element, "units", has_units);
+    if (!units.ok()) {
+      return units.status();
+    }
+    bool has_bytes = false;
+    auto bytes = optional_unsigned_member(element, "bytes", has_bytes);
+    if (!bytes.ok()) {
+      return bytes.status();
+    }
+    bool has_detail = false;
+    auto detail = optional_string_member(element, "detail", has_detail);
+    if (!detail.ok()) {
+      return detail.status();
+    }
+    if (has_source && source.value().empty()) {
+      return Status(StatusCode::invalid_argument,
+                    "hardware pool '" + id->string +
+                        "' has an empty 'source'");
+    }
+    if (has_parent && parent.value().empty()) {
+      return Status(StatusCode::invalid_argument,
+                    "hardware pool '" + id->string +
+                        "' has an empty 'parent'");
+    }
+
+    definition.pools.push_back(
+        {id->string, kind->string, source.value(), parent.value(),
+         units.value(), bytes.value(), detail.value()});
+  }
+  return definition;
+}
 
 Result<FabricReport> discover_fabric() {
   auto cpu = discover_cpu();
@@ -79,7 +257,10 @@ Result<FabricReport> discover_fabric() {
           .total_units = report.cpu.logical_cores,
           .available_units = effective_units,
           .effective_units = effective_cores,
+          .declared_units = 0,
           .capacity_source = report.cpu.cpu_limit_source,
+          .parent_id = "",
+          .artificial = false,
           .available = effective_cores > 0.0,
           .workloads = {"cpu-matmul"},
           .framework_adapters = {"native-cli"},
@@ -99,7 +280,10 @@ Result<FabricReport> discover_fabric() {
           .total_units = 0,
           .available_units = 0,
           .effective_units = 0.0,
+          .declared_units = 0,
           .capacity_source = "unavailable",
+          .parent_id = "",
+          .artificial = false,
           .available = false,
           .workloads = {},
           .framework_adapters = {},
@@ -117,7 +301,10 @@ Result<FabricReport> discover_fabric() {
           .total_bytes = memory.total_bytes,
           .available_bytes = memory.effective_available_bytes,
           .effective_total_bytes = memory.effective_total_bytes,
+          .declared_bytes = 0,
           .limit_source = memory.limit_source,
+          .parent_id = "",
+          .artificial = false,
           .available = memory.available_known,
           .virtualized = false,
           .detail =
@@ -132,7 +319,10 @@ Result<FabricReport> discover_fabric() {
           .total_bytes = 0,
           .available_bytes = 0,
           .effective_total_bytes = 0,
+          .declared_bytes = 0,
           .limit_source = "unavailable",
+          .parent_id = "",
+          .artificial = false,
           .available = false,
           .virtualized = false,
           .detail =
@@ -146,7 +336,10 @@ Result<FabricReport> discover_fabric() {
           .total_bytes = 0,
           .available_bytes = 0,
           .effective_total_bytes = 0,
+          .declared_bytes = 0,
           .limit_source = "unavailable",
+          .parent_id = "",
+          .artificial = false,
           .available = false,
           .virtualized = false,
           .detail =
@@ -160,7 +353,10 @@ Result<FabricReport> discover_fabric() {
           .total_bytes = 0,
           .available_bytes = 0,
           .effective_total_bytes = 0,
+          .declared_bytes = 0,
           .limit_source = "unavailable",
+          .parent_id = "",
+          .artificial = false,
           .available = false,
           .virtualized = false,
           .detail =
@@ -174,7 +370,10 @@ Result<FabricReport> discover_fabric() {
           .total_bytes = 0,
           .available_bytes = 0,
           .effective_total_bytes = 0,
+          .declared_bytes = 0,
           .limit_source = "unavailable",
+          .parent_id = "",
+          .artificial = false,
           .available = false,
           .virtualized = false,
           .detail =
@@ -203,11 +402,284 @@ Result<FabricReport> discover_fabric() {
   return report;
 }
 
+Result<FabricReport> create_fabric(const HardwareDefinition& definition) {
+  if (definition.schema != kHardwareDefinitionSchema) {
+    return Status(StatusCode::invalid_argument,
+                  "hardware definition schema must be '" +
+                      std::string(kHardwareDefinitionSchema) + "'");
+  }
+  if (definition.pools.empty()) {
+    return Status(StatusCode::invalid_argument,
+                  "hardware definition must contain at least one pool");
+  }
+
+  auto discovered = discover_fabric();
+  if (!discovered.ok()) {
+    return discovered.status();
+  }
+  FabricReport report = std::move(discovered.value());
+
+  std::optional<ComputePool> cpu_parent;
+  if (const auto* pool = find_compute_pool(report, "cpu-ai")) {
+    cpu_parent = *pool;
+  }
+  std::optional<MemoryPool> host_memory_parent;
+  if (const auto* pool = find_memory_pool(report, "host-ai-memory")) {
+    host_memory_parent = *pool;
+  }
+
+  std::uint64_t used_cpu_units = 0;
+  std::uint64_t used_host_memory = 0;
+  bool created_logical = false;
+  bool created_simulated = false;
+  for (const auto& spec : definition.pools) {
+    if (spec.id.empty()) {
+      return Status(StatusCode::invalid_argument,
+                    "hardware pool id must not be empty");
+    }
+    if (pool_id_exists(report, spec.id)) {
+      return Status(StatusCode::invalid_argument,
+                    "hardware pool id '" + spec.id +
+                        "' conflicts with an existing measured or created pool");
+    }
+
+    if (spec.kind == "cpu") {
+      if (!spec.source.empty() && spec.source != "physical") {
+        return Status(StatusCode::invalid_argument,
+                      "CPU pool '" + spec.id +
+                          "' must use source 'physical' because no CPU "
+                          "virtualization backend is implemented");
+      }
+      if (!spec.parent.empty() && spec.parent != "cpu-ai") {
+        return Status(StatusCode::invalid_argument,
+                      "CPU pool '" + spec.id + "' parent must be 'cpu-ai'");
+      }
+      if (spec.units == 0 || spec.bytes != 0) {
+        return Status(StatusCode::invalid_argument,
+                      "CPU pool '" + spec.id +
+                          "' requires positive 'units' and no 'bytes'");
+      }
+      if (!cpu_parent || !cpu_parent->available ||
+          cpu_parent->available_units == 0) {
+        return Status(StatusCode::resource_exhausted,
+                      "measured cpu-ai capacity is unavailable");
+      }
+      if (spec.units > cpu_parent->available_units - used_cpu_units) {
+        return Status(
+            StatusCode::resource_exhausted,
+            "CPU pool '" + spec.id +
+                "' exceeds the remaining measured cpu-ai capacity of " +
+                std::to_string(cpu_parent->available_units - used_cpu_units) +
+                " worker-thread unit(s)");
+      }
+      used_cpu_units += spec.units;
+      ComputePool pool;
+      pool.id = spec.id;
+      pool.kind = "ai-compute";
+      pool.unit = "worker-thread";
+      pool.backend = cpu_parent->backend;
+      pool.source = "physical";
+      pool.physical_source = "cpu-ai";
+      pool.total_units = spec.units;
+      pool.available_units = spec.units;
+      pool.effective_units = static_cast<double>(spec.units);
+      pool.capacity_source = cpu_parent->capacity_source;
+      pool.parent_id = "cpu-ai";
+      pool.artificial = true;
+      pool.available = true;
+      pool.workloads = cpu_parent->workloads;
+      pool.framework_adapters = cpu_parent->framework_adapters;
+      pool.detail = spec.detail.empty()
+                        ? "Logical CPU slice over measured cpu-ai. It "
+                          "partitions parent capacity and does not add CPU "
+                          "capacity."
+                        : spec.detail;
+      report.compute_pools.push_back(std::move(pool));
+      created_logical = true;
+      continue;
+    }
+
+    if (spec.kind == "host_memory") {
+      if (!spec.source.empty() && spec.source != "physical") {
+        return Status(StatusCode::invalid_argument,
+                      "host-memory pool '" + spec.id +
+                          "' must use source 'physical'");
+      }
+      if (!spec.parent.empty() && spec.parent != "host-ai-memory") {
+        return Status(StatusCode::invalid_argument,
+                      "host-memory pool '" + spec.id +
+                          "' parent must be 'host-ai-memory'");
+      }
+      if (spec.bytes == 0 || spec.units != 0) {
+        return Status(StatusCode::invalid_argument,
+                      "host-memory pool '" + spec.id +
+                          "' requires positive 'bytes' and no 'units'");
+      }
+      if (!host_memory_parent || !host_memory_parent->available ||
+          host_memory_parent->available_bytes == 0) {
+        return Status(StatusCode::resource_exhausted,
+                      "measured host-ai-memory capacity is unavailable");
+      }
+      if (spec.bytes >
+          host_memory_parent->available_bytes - used_host_memory) {
+        return Status(
+            StatusCode::resource_exhausted,
+            "host-memory pool '" + spec.id +
+                "' exceeds the remaining measured host-ai-memory capacity of " +
+                std::to_string(host_memory_parent->available_bytes -
+                               used_host_memory) +
+                " byte(s)");
+      }
+      used_host_memory += spec.bytes;
+      MemoryPool pool;
+      pool.id = spec.id;
+      pool.domain = "host_ram";
+      pool.source = "physical";
+      pool.total_bytes = spec.bytes;
+      pool.available_bytes = spec.bytes;
+      pool.effective_total_bytes = spec.bytes;
+      pool.limit_source = "parent:host-ai-memory";
+      pool.parent_id = "host-ai-memory";
+      pool.artificial = true;
+      pool.available = true;
+      pool.virtualized = false;
+      pool.detail = spec.detail.empty()
+                        ? "Logical host-memory slice over measured "
+                          "host-ai-memory. It is host-backed and is not "
+                          "device VRAM."
+                        : spec.detail;
+      report.memory_pools.push_back(std::move(pool));
+      created_logical = true;
+      continue;
+    }
+
+    if (spec.kind == "accelerator") {
+      if (!spec.source.empty() && spec.source != "simulated") {
+        return Status(StatusCode::invalid_argument,
+                      "accelerator pool '" + spec.id +
+                          "' must use source 'simulated'; no accelerator "
+                          "backend is implemented");
+      }
+      if (!spec.parent.empty()) {
+        return Status(StatusCode::invalid_argument,
+                      "simulated accelerator pool '" + spec.id +
+                          "' must not declare a parent");
+      }
+      if (spec.units == 0 || spec.bytes != 0) {
+        return Status(StatusCode::invalid_argument,
+                      "accelerator pool '" + spec.id +
+                          "' requires positive 'units' and no 'bytes'");
+      }
+      ComputePool pool;
+      pool.id = spec.id;
+      pool.kind = "ai-compute";
+      pool.unit = "accelerator";
+      pool.source = "simulated";
+      pool.physical_source = "none";
+      pool.declared_units = spec.units;
+      pool.capacity_source = "simulated";
+      pool.artificial = true;
+      pool.available = false;
+      pool.detail = spec.detail.empty()
+                        ? "Simulated accelerator hardware. Declared units are "
+                          "for planning and tests only; the pool remains "
+                          "unavailable and cannot satisfy a physical "
+                          "accelerator request."
+                        : spec.detail;
+      report.compute_pools.push_back(std::move(pool));
+      created_simulated = true;
+      continue;
+    }
+
+    const std::string domain = memory_domain_for_kind(spec.kind);
+    if (!domain.empty()) {
+      if (!spec.source.empty() && spec.source != "simulated") {
+        return Status(StatusCode::invalid_argument,
+                      "simulated memory pool '" + spec.id +
+                          "' must use source 'simulated'");
+      }
+      if (!spec.parent.empty()) {
+        return Status(StatusCode::invalid_argument,
+                      "simulated memory pool '" + spec.id +
+                          "' must not declare a parent");
+      }
+      if (spec.bytes == 0 || spec.units != 0) {
+        return Status(StatusCode::invalid_argument,
+                      "memory pool '" + spec.id +
+                          "' requires positive 'bytes' and no 'units'");
+      }
+      MemoryPool pool;
+      pool.id = spec.id;
+      pool.domain = domain;
+      pool.source = "simulated";
+      pool.declared_bytes = spec.bytes;
+      pool.limit_source = "simulated";
+      pool.artificial = true;
+      pool.available = false;
+      pool.virtualized = false;
+      pool.detail = spec.detail.empty()
+                        ? "Simulated " + domain +
+                              " hardware. Declared bytes are for planning and "
+                              "tests only; the pool remains unavailable and "
+                              "cannot satisfy physical memory requests."
+                        : spec.detail;
+      report.memory_pools.push_back(std::move(pool));
+      created_simulated = true;
+      continue;
+    }
+
+    return Status(StatusCode::invalid_argument,
+                  "hardware pool '" + spec.id + "' has unsupported kind '" +
+                      spec.kind + "'");
+  }
+
+  if (used_cpu_units > 0) {
+    for (auto& pool : report.compute_pools) {
+      if (pool.id == "cpu-ai") {
+        pool.available_units -= used_cpu_units;
+        pool.effective_units =
+            std::max(0.0, pool.effective_units -
+                              static_cast<double>(used_cpu_units));
+      }
+    }
+  }
+  if (used_host_memory > 0) {
+    for (auto& pool : report.memory_pools) {
+      if (pool.id == "host-ai-memory") {
+        pool.available_bytes -= used_host_memory;
+      }
+    }
+  }
+  report.definition_schema = definition.schema;
+  if (created_logical) {
+    report.limitations.push_back(
+        "Created logical pools partition measured parent capacity and do not "
+        "add CPUs or RAM. Their sum is bounded by the parent snapshot.");
+  }
+  if (created_simulated) {
+    report.limitations.push_back(
+        "Created simulated pools declare a shape for planning and tests. They "
+        "remain unavailable and cannot satisfy physical requests.");
+  }
+  return report;
+}
+
 std::string to_json(const FabricReport& report) {
   std::ostringstream out;
   out << "{\n";
   out << "  \"schema\": " << json::quote(report.schema) << ",\n";
   out << "  \"generated_at\": " << json::quote(report.generated_at) << ",\n";
+  out << "  \"definition\": ";
+  if (report.definition_schema.empty()) {
+    out << "null";
+  } else {
+    out << "{\n";
+    out << "    \"schema\": " << json::quote(report.definition_schema)
+        << ",\n";
+    out << "    \"applied\": true\n";
+    out << "  }";
+  }
+  out << ",\n";
   out << "  \"host\": {\n";
   out << "    \"os\": " << json::quote(report.os) << ",\n";
   out << "    \"architecture\": " << json::quote(report.architecture) << "\n";
@@ -245,7 +717,17 @@ std::string to_json(const FabricReport& report) {
     out << "      \"total_units\": " << pool.total_units << ",\n";
     out << "      \"available_units\": " << pool.available_units << ",\n";
     out << "      \"effective_units\": " << pool.effective_units << ",\n";
+    out << "      \"declared_units\": " << pool.declared_units << ",\n";
     out << "      \"capacity_source\": " << json::quote(pool.capacity_source)
+        << ",\n";
+    out << "      \"parent_id\": ";
+    if (pool.parent_id.empty()) {
+      out << "null";
+    } else {
+      out << json::quote(pool.parent_id);
+    }
+    out << ",\n";
+    out << "      \"artificial\": " << (pool.artificial ? "true" : "false")
         << ",\n";
     out << "      \"available\": " << (pool.available ? "true" : "false")
         << ",\n";
@@ -270,7 +752,17 @@ std::string to_json(const FabricReport& report) {
     out << "      \"available_bytes\": " << pool.available_bytes << ",\n";
     out << "      \"effective_total_bytes\": " << pool.effective_total_bytes
         << ",\n";
+    out << "      \"declared_bytes\": " << pool.declared_bytes << ",\n";
     out << "      \"limit_source\": " << json::quote(pool.limit_source)
+        << ",\n";
+    out << "      \"parent_id\": ";
+    if (pool.parent_id.empty()) {
+      out << "null";
+    } else {
+      out << json::quote(pool.parent_id);
+    }
+    out << ",\n";
+    out << "      \"artificial\": " << (pool.artificial ? "true" : "false")
         << ",\n";
     out << "      \"available\": " << (pool.available ? "true" : "false")
         << ",\n";

@@ -1,8 +1,8 @@
 # AvanT API contracts
 
-**Status:** `avant.capabilities/v1`, `avant.fabric/v1`, `avant.plan/v1`,
-`avant.execution/v1` and `avant.request/v1` are implemented. The C ABI and a daemon API are
-proposed and not implemented.
+**Status:** `avant.capabilities/v1`, `avant.fabric/v1`, `avant.hardware/v1`,
+`avant.plan/v1`, `avant.execution/v1`, `avant.request/v1` and `avant.version/v1` are
+implemented. The C ABI and a daemon API are proposed and not implemented.
 
 ## 1. Versioning rules
 
@@ -159,6 +159,10 @@ Rules:
 - `accelerator-ai` and `device-ai-memory` are present with zero capacity and
   `available: false` when no backend exists.
 - `framework_adapters[].status` is `implemented`, `proposed`, `experimental` or `blocked`.
+- `artificial` is true only for pools created by an `avant.hardware/v1` definition.
+- `parent_id` names the measured parent of a logical slice; `declared_units` and
+  `declared_bytes` describe simulated pools and are zero otherwise.
+- The top-level `definition` is null or `{"schema":"avant.hardware/v1","applied":true}`.
 - Capacity is a snapshot; no reservation is implied.
 
 ## 4. `avant.request/v1`
@@ -188,6 +192,43 @@ most one of `vram_bytes`, `vram_mb` or `vram_gb`; omitted VRAM means zero. Requi
 object keys, non-canonical numbers such as `01`, fractional CPU cores, unknown schema versions,
 missing fields, conflicting units and non-positive values. A serialized request round-trips through
 the same parser.
+
+## 4.1 `avant.hardware/v1`
+
+`avant fabric create --spec FILE|-` (or `avant fabric --spec FILE|-`) applies a declarative
+artificial-hardware definition to the measured fabric. The definition is input, not a second
+fabric schema; the output remains `avant.fabric/v1`.
+
+```json
+{
+  "schema": "avant.hardware/v1",
+  "pools": [
+    { "id": "cpu-small", "kind": "cpu", "parent": "cpu-ai", "units": 1 },
+    { "id": "host-small", "kind": "host_memory", "parent": "host-ai-memory", "bytes": 1048576 },
+    { "id": "sim-accelerator", "kind": "accelerator", "source": "simulated", "units": 4 },
+    { "id": "sim-vram", "kind": "device_memory", "source": "simulated", "bytes": 1073741824 }
+  ]
+}
+```
+
+Rules:
+
+- `pools` must contain at least one object. `id` and `kind` are required. Ids are unique and
+  cannot redefine a built-in or already-created pool.
+- `kind: cpu` requires positive `units`; `kind: host_memory` requires positive `bytes`.
+  Their optional `parent` must be `cpu-ai` or `host-ai-memory`. The sum of slices is capped by
+  the parent's effective availability, and the parent's reported availability is reduced by the
+  same amount.
+- `kind: accelerator` requires positive `units`; `kind: device_memory`, `pinned_memory`,
+  `unified_memory` and `peer_memory` require positive `bytes`. These kinds require
+  `source: simulated` and must not declare a parent.
+- Simulated pools keep physical `total_units`/`total_bytes` and
+  `available_units`/`available_bytes` at zero, set `available: false`, and expose
+  `declared_units` or `declared_bytes`.
+- CPU and host-memory slices set `artificial: true`, `parent_id`, and remain bounded by measured
+  capacity. They do not add physical capacity.
+- Invalid definitions exit `64`; capacity overcommit exits `2`. Output is always a complete
+  `avant.fabric/v1` report with the built-in measured pools retained.
 
 ## 5. `avant.plan/v1`
 

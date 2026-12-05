@@ -248,6 +248,161 @@ void test_fabric() {
          "fabric JSON names device memory");
 }
 
+void test_artificial_hardware() {
+  auto baseline = avant::discover_fabric();
+  expect(baseline.ok(), "baseline fabric discovery succeeds");
+  if (!baseline.ok()) {
+    return;
+  }
+  std::uint64_t baseline_cpu_available = 0;
+  for (const auto& pool : baseline.value().compute_pools) {
+    if (pool.id == "cpu-ai") {
+      baseline_cpu_available = pool.available_units;
+    }
+  }
+
+  const auto definition = avant::parse_hardware_definition(R"({
+    "schema": "avant.hardware/v1",
+    "pools": [
+      {"id": "cpu-small", "kind": "cpu", "parent": "cpu-ai", "units": 1},
+      {"id": "mem-small", "kind": "host_memory", "parent": "host-ai-memory",
+       "bytes": 1048576},
+      {"id": "sim-accelerator", "kind": "accelerator",
+       "source": "simulated", "units": 4},
+      {"id": "sim-vram", "kind": "device_memory",
+       "source": "simulated", "bytes": 1073741824}
+    ]
+  })");
+  expect(definition.ok(), "hardware definition parses");
+  if (!definition.ok()) {
+    return;
+  }
+  auto created = avant::create_fabric(definition.value());
+  expect(created.ok(), "artificial hardware creation succeeds");
+  if (!created.ok()) {
+    return;
+  }
+  const auto& report = created.value();
+  expect(report.definition_schema == avant::kHardwareDefinitionSchema,
+         "created fabric records the applied definition schema");
+
+  const auto find_compute = [](const avant::FabricReport& fabric,
+                               std::string_view id) {
+    for (const auto& pool : fabric.compute_pools) {
+      if (pool.id == id) {
+        return &pool;
+      }
+    }
+    return static_cast<const avant::ComputePool*>(nullptr);
+  };
+  const auto find_memory = [](const avant::FabricReport& fabric,
+                              std::string_view id) {
+    for (const auto& pool : fabric.memory_pools) {
+      if (pool.id == id) {
+        return &pool;
+      }
+    }
+    return static_cast<const avant::MemoryPool*>(nullptr);
+  };
+
+  const auto* cpu_parent = find_compute(report, "cpu-ai");
+  const auto* cpu_slice = find_compute(report, "cpu-small");
+  expect(cpu_parent != nullptr && cpu_slice != nullptr,
+         "created CPU slice and parent exist");
+  if (cpu_parent != nullptr && cpu_slice != nullptr) {
+    expect(cpu_slice->artificial && cpu_slice->available &&
+               cpu_slice->parent_id == "cpu-ai" &&
+               cpu_slice->source == "physical" &&
+               cpu_slice->total_units == 1 &&
+               cpu_slice->available_units == 1,
+           "CPU slice is marked artificial and bounded by cpu-ai");
+    expect(cpu_parent->available_units + cpu_slice->available_units ==
+               baseline_cpu_available,
+           "CPU slice partitions parent availability instead of adding it");
+  }
+
+  const auto* memory_slice = find_memory(report, "mem-small");
+  expect(memory_slice != nullptr && memory_slice->artificial &&
+             memory_slice->available && memory_slice->parent_id ==
+                                             "host-ai-memory" &&
+             memory_slice->total_bytes == 1048576,
+         "host-memory slice is marked artificial and host-backed");
+
+  const auto* simulated_compute = find_compute(report, "sim-accelerator");
+  expect(simulated_compute != nullptr && simulated_compute->artificial &&
+             simulated_compute->source == "simulated" &&
+             simulated_compute->declared_units == 4 &&
+             simulated_compute->total_units == 0 &&
+             simulated_compute->available_units == 0 &&
+             !simulated_compute->available,
+         "simulated accelerator declares units but stays unavailable");
+
+  const auto* simulated_memory = find_memory(report, "sim-vram");
+  expect(simulated_memory != nullptr && simulated_memory->artificial &&
+             simulated_memory->source == "simulated" &&
+             simulated_memory->declared_bytes == 1073741824 &&
+             simulated_memory->total_bytes == 0 &&
+             !simulated_memory->available,
+         "simulated device memory declares bytes but stays unavailable");
+
+  const std::string json = avant::to_json(report);
+  expect(json.find("\"definition\": {") != std::string::npos,
+         "created fabric JSON records the applied definition");
+  expect(json.find("\"artificial\": true") != std::string::npos,
+         "created fabric JSON marks artificial pools");
+  expect(json.find("\"declared_units\": 4") != std::string::npos,
+         "created fabric JSON exposes declared simulated units");
+
+  expect(!avant::parse_hardware_definition(
+              R"({"schema":"avant.hardware/v1","pools":[]})")
+              .ok(),
+         "empty hardware definition is rejected");
+  expect(!avant::parse_hardware_definition(
+              R"({"schema":"avant.hardware/v2","pools":[{"id":"a","kind":"cpu","units":1}]})")
+              .ok(),
+         "wrong hardware definition schema is rejected");
+  expect(!avant::parse_hardware_definition(
+              R"({"schema":"avant.hardware/v1","pools":[{"id":"a","kind":"cpu","units":1},{"id":"a","kind":"cpu","units":1}]})")
+              .ok(),
+         "duplicate hardware pool ids are rejected");
+  auto builtin = avant::parse_hardware_definition(
+      R"({"schema":"avant.hardware/v1","pools":[{"id":"cpu-ai","kind":"cpu","units":1}]})");
+  expect(builtin.ok(), "builtin-id definition parses before capacity validation");
+  if (builtin.ok()) {
+    auto rejected = avant::create_fabric(builtin.value());
+    expect(!rejected.ok() &&
+               rejected.status().code() == avant::StatusCode::invalid_argument,
+           "builtin pool id cannot be redefined");
+  }
+  auto overcommit = avant::parse_hardware_definition(
+      R"({"schema":"avant.hardware/v1","pools":[{"id":"too-many","kind":"cpu","units":4294967295}]})");
+  expect(overcommit.ok(), "overcommit definition parses before capacity validation");
+  if (overcommit.ok()) {
+    auto rejected = avant::create_fabric(overcommit.value());
+    expect(!rejected.ok() &&
+               rejected.status().code() == avant::StatusCode::resource_exhausted,
+           "CPU overcommit is rejected as resource_exhausted");
+  }
+  auto physical_simulated = avant::parse_hardware_definition(
+      R"({"schema":"avant.hardware/v1","pools":[{"id":"sim","kind":"accelerator","source":"physical","units":1}]})");
+  expect(physical_simulated.ok(), "source validation happens at creation");
+  if (physical_simulated.ok()) {
+    auto rejected = avant::create_fabric(physical_simulated.value());
+    expect(!rejected.ok() &&
+               rejected.status().code() == avant::StatusCode::invalid_argument,
+           "simulated accelerator cannot claim physical source");
+  }
+  auto unknown_kind = avant::parse_hardware_definition(
+      R"({"schema":"avant.hardware/v1","pools":[{"id":"mystery","kind":"mystery","units":1}]})");
+  expect(unknown_kind.ok(), "unknown kind parses before semantic validation");
+  if (unknown_kind.ok()) {
+    auto rejected = avant::create_fabric(unknown_kind.value());
+    expect(!rejected.ok() &&
+               rejected.status().code() == avant::StatusCode::invalid_argument,
+           "unknown hardware kind is rejected");
+  }
+}
+
 void test_memory_engine() {
   auto engine = avant::HostMemoryEngine::create(1024 * 1024);
   expect(engine.ok(), "host memory engine initializes");
@@ -664,6 +819,7 @@ int main() {
   test_cgroup_parsing();
   test_cpu_and_capabilities();
   test_fabric();
+  test_artificial_hardware();
   test_memory_engine();
   test_reservations();
   test_runtime();

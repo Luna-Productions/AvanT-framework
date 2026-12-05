@@ -31,6 +31,7 @@ Add `build/dev` to `PATH`, or install with `cmake --install build/dev --prefix /
 | --- | --- |
 | `avant doctor` | Report measured host CPU, host RAM and backend availability. |
 | `avant fabric` | Report logical AI pools, memory domains, adapters and boundaries. |
+| `avant fabric create --spec FILE\|-` | Apply an `avant.hardware/v1` definition of bounded logical or simulated pools. |
 | `avant plan` | Evaluate a workload, framework and CPU/RAM/GPU request, or a `avant.request/v1` document. |
 | `avant run` | Execute the deterministic `cpu-matmul` workload with optional timeout and report measurements. |
 | `avant --logo` | Print the monochrome ASCII AvanT mark and exit. |
@@ -58,6 +59,8 @@ avant
 avant --logo
 avant doctor
 avant fabric --json | jq .schema
+avant fabric create --spec tests/fixtures/hardware-v1.json --json | jq .
+cat tests/fixtures/hardware-v1.json | avant fabric create --spec - --json
 avant plan --cpu-cores 4 --ram-gb 16
 avant plan --cpu-cores 2 --ram-mb 512 --workload cpu-matmul --framework native-cli
 avant plan --cpu-cores 2 --ram-mb 512 --json
@@ -89,6 +92,14 @@ non-positive values are rejected with exit code `64`.
 before it measures the host. `run` applies the same duplicate-option checks and
 rejects zero-sized `--ram-mb` values.
 
+`fabric --spec FILE|-` and `fabric create --spec FILE|-` apply an
+`avant.hardware/v1` definition. CPU and host-memory entries must name a measured
+parent and are bounded by its remaining availability. Accelerator and non-host
+memory entries must use `source: simulated`; they expose declared units or bytes
+but remain unavailable. The report marks created pools with `artificial: true`
+and `parent_id`, and records the applied schema in `definition`. Capacity
+overcommit exits `2`; malformed or semantically invalid definitions exit `64`.
+
 `run --timeout-ms N` uses cooperative cancellation. A timeout or cancellation still emits a valid
 `avant.execution/v1` report with `succeeded: false`, `state: timed_out` or `cancelled`, and exit
 code `3`. A timeout does not leave workers running in the background.
@@ -113,7 +124,7 @@ lifecycle, reservation and memory fields. These are additive fields.
 Successful JSON payloads retain their existing contracts:
 
 - `avant.capabilities/v1` from `doctor`
-- `avant.fabric/v1` from `fabric`
+- `avant.fabric/v1` from `fabric` (including applied `avant.hardware/v1` definitions)
 - `avant.plan/v1` from `plan`
 - `avant.execution/v1` from `run`
 - `avant.version/v1` from `version` (or the global `--version --json`)
@@ -131,5 +142,6 @@ Successful JSON payloads retain their existing contracts:
 ## Boundaries
 
 The CLI reports what the build measures. It does not create physical capacity, invent GPU or VRAM
-values, or claim framework compatibility that is not implemented. A feasible plan is an advisory
-decision over a snapshot; it is not a reservation or a running workload.
+values, or claim framework compatibility that is not implemented. `avant.hardware/v1` creates
+bounded logical slices and explicitly simulated pools; it does not make them physical. A feasible
+plan is an advisory decision over a snapshot; it is not a reservation or a running workload.

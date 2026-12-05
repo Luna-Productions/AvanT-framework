@@ -51,7 +51,7 @@ vendor SDKs, but no vendor SDK is exposed through a public AvanT header.
 | `core` | Status, result, IDs, version, time, configuration primitives | Nothing | Implemented (subset) |
 | `hardware` | Physical device model, discovery, topology, capabilities | `core` | Implemented for Linux CPU/RAM |
 | `memory` | Address spaces, allocators, pools, transfers, accounting | `core`, `hardware` | Host allocator and accounting implemented; other domains unavailable |
-| `fabric` | Logical AI pools, memory domains, framework adapters, measured provenance | `core`, `hardware` | Implemented as a read-only measured report |
+| `fabric` | Logical AI pools, memory domains, framework adapters, measured provenance | `core`, `hardware` | Implemented as a measured report plus bounded `avant.hardware/v1` artificial-pool creation |
 | `scheduler` | Requirement validation, feasibility, placement, reservations | `core`, `hardware` | Registry, request validation and advisory planner; process-local reservations live in runtime |
 | `runtime` | Sessions, execution lifecycle, cancellation, events | `core`, `hardware`, `memory`, `scheduler`, `backends` | CPU lifecycle, cancellation, timeout and process-local reservations implemented |
 | `backends` | CPU, CUDA, Vulkan, HIP, SYCL execution adapters | `core`, `hardware`, `memory` | CPU matrix backend implemented; GPU proposed |

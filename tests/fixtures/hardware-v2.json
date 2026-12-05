@@ -1,0 +1,6 @@
+{
+  "schema": "avant.hardware/v2",
+  "pools": [
+    { "id": "bad", "kind": "cpu", "units": 1 }
+  ]
+}

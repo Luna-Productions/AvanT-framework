@@ -1,0 +1,33 @@
+{
+  "schema": "avant.hardware/v1",
+  "pools": [
+    {
+      "id": "cpu-slice-small",
+      "kind": "cpu",
+      "parent": "cpu-ai",
+      "units": 1,
+      "detail": "One-thread logical CPU slice for a small interactive workload."
+    },
+    {
+      "id": "host-slice-small",
+      "kind": "host_memory",
+      "parent": "host-ai-memory",
+      "bytes": 1048576,
+      "detail": "One MiB logical host-memory slice."
+    },
+    {
+      "id": "sim-accelerator",
+      "kind": "accelerator",
+      "source": "simulated",
+      "units": 4,
+      "detail": "Four simulated accelerator units for planning tests."
+    },
+    {
+      "id": "sim-device-memory",
+      "kind": "device_memory",
+      "source": "simulated",
+      "bytes": 1073741824,
+      "detail": "One GiB simulated device memory for planning tests."
+    }
+  ]
+}

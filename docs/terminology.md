@@ -109,6 +109,13 @@ A measured, versioned view of the logical compute and memory pools that a host c
 together with their physical sources, available workloads, framework adapters and limitations.
 The fabric is a contract, not a new computer.
 
+### Artificial hardware definition
+
+A versioned `avant.hardware/v1` document that declares logical or simulated pools. A CPU or
+host-memory entry **MUST** name a measured parent and is bounded by that parent's effective
+capacity. An accelerator or non-host memory entry **MUST** be tagged `simulated`, **MUST** remain
+unavailable, and **MUST NOT** satisfy a physical request.
+
 ### Logical AI pool
 
 A named schedulable pool over physical capacity, for example `cpu-ai` over host CPU or a future

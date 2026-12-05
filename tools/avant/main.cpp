@@ -144,7 +144,7 @@ void print_root_help() {
       << "  avant completion <bash|zsh|fish>\n\n"
       << "Commands:\n"
       << "  doctor       Report measured host CPU and host memory capabilities.\n"
-      << "  fabric       Report logical AI pools backed by measured physical capacity.\n"
+      << "  fabric       Report or create logical AI pools backed by measured capacity.\n"
       << "  plan         Evaluate a resource request against the measured host.\n"
       << "  run          Execute a real CPU workload and report measured results.\n"
       << "  completion   Print shell completion for bash, zsh or fish.\n"
@@ -161,6 +161,7 @@ void print_root_help() {
       << "Examples:\n"
       << "  avant doctor\n"
       << "  avant fabric --json\n"
+      << "  avant fabric create --spec hardware.json --json\n"
       << "  avant plan --cpu-cores 4 --ram-gb 16\n"
       << "  avant plan --cpu-cores 2 --ram-mb 512 --workload cpu-matmul\n"
       << "  avant plan --cpu-cores 2 --ram-mb 512 --gpu-count 1 --vram-mb 1024\n"
@@ -182,11 +183,17 @@ bool print_command_help(std::string_view command) {
     return true;
   }
   if (command == "fabric") {
-    std::cout << "Usage: avant fabric [--json]\n\n"
+    std::cout << "Usage: avant fabric [--json]\n"
+              << "       avant fabric --spec FILE|- [--json]\n"
+              << "       avant fabric create --spec FILE|- [--json]\n\n"
               << "Report the artificial compute fabric: logical compute pools,\n"
               << "host/device memory domains, framework adapters and boundaries.\n"
               << "Unavailable accelerator and device-memory pools are reported with\n"
-              << "zero capacity rather than omitted or simulated.\n";
+              << "zero capacity rather than omitted.\n\n"
+              << "--spec applies an avant.hardware/v1 definition. CPU and host-memory\n"
+              << "entries partition measured parent capacity. Accelerator and\n"
+              << "non-host memory entries are explicitly simulated and remain\n"
+              << "unavailable; they never satisfy physical requests.\n";
     return true;
   }
   if (command == "plan") {
@@ -336,6 +343,25 @@ bool parse_uint(std::string_view text, std::uint64_t& value) {
   return result.ec == std::errc{} && result.ptr == end;
 }
 
+bool read_text_input(std::string_view path, std::string& contents,
+                     std::string& error) {
+  if (path == "-") {
+    std::ostringstream input;
+    input << std::cin.rdbuf();
+    contents = input.str();
+    return true;
+  }
+  std::ifstream file{std::string(path)};
+  if (!file) {
+    error = "cannot read file: " + std::string(path);
+    return false;
+  }
+  std::ostringstream input;
+  input << file.rdbuf();
+  contents = input.str();
+  return true;
+}
+
 std::string human_bytes(std::uint64_t bytes) {
   constexpr double kGiB = 1024.0 * 1024.0 * 1024.0;
   constexpr double kMiB = 1024.0 * 1024.0;
@@ -425,29 +451,42 @@ void print_fabric(const avant::FabricReport& report, const Style& style) {
   std::cout << style.title("AvanT " + std::string(avant::kVersion) +
                            " artificial compute fabric")
             << "\n";
-  print_kv({{"Host", report.os + "/" + report.architecture}}, style);
+  std::vector<std::pair<std::string, std::string>> identity = {
+      {"Host", report.os + "/" + report.architecture}};
+  if (!report.definition_schema.empty()) {
+    identity.emplace_back("Definition", report.definition_schema);
+  }
+  print_kv(identity, style);
   std::cout << "\n" << style.bold("Compute pools") << "\n";
   std::vector<std::vector<std::string>> compute_rows;
   for (const auto& pool : report.compute_pools) {
     compute_rows.push_back(
         {pool.id, pool.kind, pool.unit,
+         pool.source.empty() ? "-" : pool.source,
+         pool.parent_id.empty() ? "-" : pool.parent_id,
          pool.available ? "available" : "unavailable",
          std::to_string(pool.available_units) + " / " +
              std::to_string(pool.total_units),
+         pool.declared_units == 0 ? "-" : std::to_string(pool.declared_units),
          pool.backend.empty() ? "-" : pool.backend});
   }
-  print_table({"POOL", "KIND", "UNIT", "STATUS", "AVAILABLE", "BACKEND"},
+  print_table({"POOL", "KIND", "UNIT", "SOURCE", "PARENT", "STATUS",
+               "AVAILABLE", "DECLARED", "BACKEND"},
               compute_rows, style);
   std::cout << "\n" << style.bold("Memory pools") << "\n";
   std::vector<std::vector<std::string>> memory_rows;
   for (const auto& pool : report.memory_pools) {
     memory_rows.push_back(
-        {pool.id, pool.domain, pool.available ? "available" : "unavailable",
+        {pool.id, pool.domain, pool.source.empty() ? "-" : pool.source,
+         pool.parent_id.empty() ? "-" : pool.parent_id,
+         pool.available ? "available" : "unavailable",
          human_bytes(pool.available_bytes) + " / " +
              human_bytes(pool.total_bytes),
+         pool.declared_bytes == 0 ? "-" : human_bytes(pool.declared_bytes),
          pool.virtualized ? "yes" : "no"});
   }
-  print_table({"POOL", "DOMAIN", "STATUS", "AVAILABLE", "VIRTUAL"},
+  print_table({"POOL", "DOMAIN", "SOURCE", "PARENT", "STATUS", "AVAILABLE",
+               "DECLARED", "VIRTUAL"},
               memory_rows, style);
   std::cout << "\n" << style.bold("Framework adapters") << "\n";
   std::vector<std::vector<std::string>> adapter_rows;
@@ -552,6 +591,7 @@ _avant() {
     --logo) COMPREPLY=(); return 0 ;;
     --workload) COMPREPLY=( $(compgen -W "cpu-matmul" -- "${cur}") ); return 0 ;;
     --framework) COMPREPLY=( $(compgen -W "native-cli" -- "${cur}") ); return 0 ;;
+    --spec) COMPREPLY=( $(compgen -f -- "${cur}") ); return 0 ;;
   esac
   COMPREPLY=( $(compgen -W "--json --format --no-color --logo --help --version --request --timeout-ms --matrix-size --threads --ram-mb --cpu-cores --ram-gb --gpu-count --vram-gb --vram-mb --workload --framework" -- "${cur}") )
 }
@@ -570,6 +610,7 @@ _avant() {
       case $words[2] in
         completion) _values 'shell' bash zsh fish ;;
         plan) _arguments '--workload=[workload]' '--framework=[framework]' '--cpu-cores=[CPU cores]' '--ram-gb=[RAM GiB]' '--ram-mb=[RAM MiB]' '--gpu-count=[GPU count]' '--vram-gb=[VRAM GiB]' '--vram-mb=[VRAM MiB]' '--request=[request JSON]' '--json[emit JSON]' '--no-color[accepted; output is monochrome]' ;;
+        fabric) _arguments 'create[create artificial hardware]' '--spec=[hardware definition]' '--json[emit JSON]' '--no-color[accepted; output is monochrome]' ;;
         run) _arguments '--workload=[workload]' '--matrix-size=[matrix size]' '--threads=[threads]' '--ram-mb=[RAM MiB]' '--timeout-ms=[timeout]' '--json[emit JSON]' '--no-color[accepted; output is monochrome]' ;;
         *) _arguments '--json[emit JSON]' '--format=[text or json]' '--no-color[accepted; output is monochrome]' '--logo[print ASCII logo]' ;;
       esac
@@ -599,6 +640,7 @@ complete -c avant -n '__fish_seen_subcommand_from plan' -l gpu-count -r -d 'GPU 
 complete -c avant -n '__fish_seen_subcommand_from plan' -l vram-gb -r -d 'VRAM GiB'
 complete -c avant -n '__fish_seen_subcommand_from plan' -l vram-mb -r -d 'VRAM MiB'
 complete -c avant -n '__fish_seen_subcommand_from plan' -l request -r -d 'Request JSON'
+complete -c avant -n '__fish_seen_subcommand_from fabric' -l spec -r -d 'Hardware definition'
 complete -c avant -n '__fish_seen_subcommand_from run' -l workload -r -a 'cpu-matmul' -d 'Workload'
 complete -c avant -n '__fish_seen_subcommand_from run' -l timeout-ms -r -d 'Timeout milliseconds'
 )";
@@ -622,18 +664,97 @@ int command_doctor(const Invocation& invocation) {
 }
 
 int command_fabric(const Invocation& invocation) {
-  auto report = avant::discover_fabric();
-  if (!report.ok()) {
-    return fail("fabric", "internal",
-                "fabric failed: " + report.status().to_string(),
-                invocation.global, kExitInternal);
+  const auto emit = [&invocation](
+                        const avant::Result<avant::FabricReport>& report) {
+    if (!report.ok()) {
+      const auto code = report.status().code();
+      if (code == avant::StatusCode::invalid_argument) {
+        return fail("fabric", "usage",
+                    "invalid hardware definition: " +
+                        report.status().to_string(),
+                    invocation.global, kExitUsage);
+      }
+      if (code == avant::StatusCode::resource_exhausted) {
+        return fail("fabric", "infeasible",
+                    "hardware definition exceeds measured capacity: " +
+                        report.status().to_string(),
+                    invocation.global, kExitInfeasible);
+      }
+      return fail("fabric", "internal",
+                  "fabric failed: " + report.status().to_string(),
+                  invocation.global, kExitInternal);
+    }
+    if (invocation.global.json) {
+      std::cout << avant::to_json(report.value()) << "\n";
+    } else {
+      print_fabric(report.value(), make_style(invocation.global));
+    }
+    return kExitOk;
+  };
+
+  bool create = false;
+  bool have_spec = false;
+  std::string spec_path;
+  for (std::size_t index = 0; index < invocation.args.size(); ++index) {
+    const auto arg = invocation.args[index];
+    if (arg == "create") {
+      if (index != 0) {
+        return fail("fabric", "usage",
+                    "'create' must be the first fabric argument",
+                    invocation.global, kExitUsage);
+      }
+      create = true;
+      continue;
+    }
+    if (arg == "--spec" || arg.starts_with("--spec=")) {
+      if (have_spec) {
+        return fail("fabric", "usage",
+                    "--spec may only be specified once", invocation.global,
+                    kExitUsage);
+      }
+      if (arg == "--spec") {
+        if (index + 1 >= invocation.args.size()) {
+          return fail("fabric", "usage", "missing value for --spec",
+                      invocation.global, kExitUsage);
+        }
+        spec_path = std::string(invocation.args[++index]);
+      } else {
+        spec_path = std::string(arg.substr(7));
+      }
+      if (spec_path.empty()) {
+        return fail("fabric", "usage", "--spec requires a file path",
+                    invocation.global, kExitUsage);
+      }
+      have_spec = true;
+      continue;
+    }
+    return fail("fabric", "usage",
+                "unexpected fabric argument: " + std::string(arg),
+                invocation.global, kExitUsage);
   }
-  if (invocation.global.json) {
-    std::cout << avant::to_json(report.value()) << "\n";
-  } else {
-    print_fabric(report.value(), make_style(invocation.global));
+  if (create && !have_spec) {
+    return fail("fabric", "usage", "fabric create requires --spec FILE|-",
+                invocation.global, kExitUsage);
   }
-  return kExitOk;
+
+  if (!have_spec) {
+    return emit(avant::discover_fabric());
+  }
+  std::string contents;
+  std::string read_error;
+  if (!read_text_input(spec_path, contents, read_error)) {
+    return fail("fabric", "usage",
+                "cannot read hardware definition: " + read_error,
+                invocation.global, kExitUsage);
+  }
+  auto definition = avant::parse_hardware_definition(contents);
+  if (!definition.ok()) {
+    return fail("fabric", "usage",
+                "invalid hardware definition: " +
+                    definition.status().to_string(),
+                invocation.global, kExitUsage);
+  }
+  return emit(avant::create_fabric(definition.value()));
 }
 
 int command_run(const Invocation& invocation) {
@@ -1094,14 +1215,16 @@ int main(int argc, char** argv) {
     return kExitOk;
   }
 
-  if (invocation.command == "doctor" || invocation.command == "fabric") {
+  if (invocation.command == "doctor") {
     if (!invocation.args.empty()) {
-      return fail(invocation.command, "usage",
-                  invocation.command + " does not accept positional arguments",
+      return fail("doctor", "usage",
+                  "doctor does not accept positional arguments",
                   invocation.global, kExitUsage);
     }
-    return invocation.command == "doctor" ? command_doctor(invocation)
-                                          : command_fabric(invocation);
+    return command_doctor(invocation);
+  }
+  if (invocation.command == "fabric") {
+    return command_fabric(invocation);
   }
 
   if (invocation.command == "run") {

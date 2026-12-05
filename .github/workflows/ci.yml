@@ -27,6 +27,7 @@ jobs:
         run: |
           ./build/dev/avant doctor --json | python3 -m json.tool > /dev/null
           ./build/dev/avant fabric --json | python3 -m json.tool > /dev/null
+          ./build/dev/avant fabric create --spec tests/fixtures/hardware-v1.json --json | python3 -m json.tool > /dev/null
           ./build/dev/avant plan --cpu-cores 1 --ram-gb 1 --json | python3 -m json.tool > /dev/null
           ./build/dev/avant run --matrix-size 32 --threads 1 --json | python3 -m json.tool > /dev/null
           ./build/dev/avant version --json | python3 -m json.tool > /dev/null
