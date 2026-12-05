@@ -4,7 +4,7 @@
 with a working ZipCloud process adapter. This document does not merge the repositories or make
 ZipCloud a dependency of AvanT.
 
-- **Inspected ZipCloud baseline:** 0.5.0 working tree (2026-12-05).
+- **Inspected ZipCloud baseline:** 0.5.0 plus the 2026-12-05 AI-environment stage.
 - **Inspected AvanT baseline:** 0.3.0 artificial compute fabric (`avant fabric`,
   `avant.fabric/v1`, `avant plan`, `avant run`).
 
@@ -34,7 +34,9 @@ The following was verified in the ZipCloud repository at `dbc516f`.
 | Provider provisioning (RunPod, Lambda, local stub) | **Implemented** | `control/src/Provider.cs` |
 | Provider health and failover | **Implemented** | `ProviderRegistry`, `ProviderReconciler` |
 | Durable allocations and jobs in SQLite | **Implemented** | `control/src/Store.cs` |
-| Job execution / scheduler / node agent | **Not implemented** | Jobs are persisted queue records; no executor |
+| Job execution / scheduler / node agent | **Implemented, opt-in CPU** | `JobExecutor` with `ZIPCLOUD_JOB_EXECUTION`; no node agent or GPU |
+| Durable AI environments | **Implemented** | `EnvironmentService`, `ai_environments`, `env` CLI |
+| Workload-aware AvanT plan | **Implemented** | `--workload`, `--framework`, `selected_backend` |
 | Usage reporting | **Partially implemented** | Allocation-interval history for 14 days; no invoicing ledger |
 | Dataset/checkpoint/object storage | **Not implemented** | No storage service in the control plane |
 | Platform monitoring | **Partially implemented** | Provider health only |
@@ -44,7 +46,8 @@ The following was verified in the ZipCloud repository at `dbc516f`.
 
 Consequences:
 
-1. ZipCloud currently provisions machines; it does not execute workloads.
+1. ZipCloud provisions machines and, with the opt-in executor, runs the bounded AvanT CPU
+   workload. It does not yet schedule arbitrary or GPU workloads.
 2. There is no artifact, dataset or checkpoint service for AvanT to consume.
 3. A production integration must add workload lifecycle, storage references, isolation and
    telemetry ingestion to ZipCloud.
@@ -56,7 +59,7 @@ Consequences:
 | --- | --- |
 | Linux CPU and host RAM discovery | **Implemented** |
 | Capability JSON report | **Implemented** |
-| CPU/RAM feasibility plan | **Implemented, advisory only** |
+| Workload/framework-aware CPU/RAM feasibility plan | **Implemented, advisory only** |
 | CPU matrix-multiplication runtime | **Implemented** |
 | Logical AI fabric (`avant.fabric/v1`) | **Implemented, read-only** |
 | GPU discovery or execution | **Not implemented** |
@@ -156,7 +159,8 @@ Why not P/Invoke directly from the ZipCloud control plane:
 The full sketches are in [api-contracts.md](api-contracts.md). The integration uses:
 
 - `avant.capabilities/v1` — measured capability report.
-- `avant.plan/v1` — request and feasibility decision.
+- `avant.plan/v1` — workload, framework and resource request plus feasibility decision and
+  selected backend.
 - `avant.execution/v1` — implemented CPU execution report; richer request/cancellation proposed.
 - A future C ABI with `avant_client_*` opaque handles.
 
@@ -171,13 +175,17 @@ Contract rules:
 
 ## 8. Resource allocation and execution workflow
 
-### 8.1 Planning-only workflow (implemented)
+### 8.1 Environment and planning workflow (implemented)
 
 1. ZipCloud creates or selects an allocation and provisions a machine.
 2. ZipCloud starts the AvanT agent with a capability request.
 3. AvanT probes the local machine and returns `avant.fabric/v1`.
-4. ZipCloud submits workload requirements and the available inventory.
-5. AvanT returns `avant.plan/v1` with `feasible`, selected device, reasons and warnings.
+4. ZipCloud submits workload and framework identity plus the available inventory.
+5. AvanT returns `avant.plan/v1` with `feasible`, selected device, selected backend, reasons and
+   warnings.
+6. ZipCloud persists the decision as a compute plan and, when requested, as a durable AI
+   environment. An environment-linked training job is executed through `avant run` and stores an
+   `avant.execution/v1` report.
 6. ZipCloud records the decision in `compute_plans` and returns it to the dashboard.
 7. No execution occurs; the plan is advisory.
 

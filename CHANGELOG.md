@@ -3,6 +3,20 @@
 All notable changes to AvanT are documented here. The format follows Keep a Changelog and the
 project uses semantic versioning.
 
+## [Unreleased]
+
+### Added
+
+- `avant plan --workload` and `--framework` for workload-aware planning. Unsupported values are
+  infeasible with explicit reasons.
+- `selected_backend` in feasible `avant.plan/v1` decisions and workload/framework fields in the
+  request object. These are additive fields within the existing contract.
+- CLI tests for unsupported workloads and framework JSON.
+
+### Changed
+
+- Planner tests cover supported and unsupported workload/framework combinations.
+
 ## [0.3.0] - 2026-12-05
 
 ### Added

@@ -44,6 +44,19 @@ add_test(NAME avant_plan_usage_error COMMAND ${CMAKE_COMMAND}
   -DEXPECTED_REGEX=avant.error/v1
   -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
 )
+add_test(NAME avant_plan_workload_rejected COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=plan,--cpu-cores,1,--ram-mb,64,--workload,pytorch-training
+  -DEXPECTED_EXIT=2
+  -DEXPECTED_REGEX=not implemented
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
+add_test(NAME avant_plan_framework_json COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=plan,--cpu-cores,1,--ram-mb,64,--framework,native-cli,--json
+  -DEXPECTED_REGEX=native-cli
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
 add_test(NAME avant_no_color COMMAND ${CMAKE_COMMAND}
   -DCLI=$<TARGET_FILE:avant>
   -DARGS=plan,--cpu-cores,1,--ram-mb,64,--no-color

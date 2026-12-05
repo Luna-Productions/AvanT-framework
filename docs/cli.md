@@ -31,7 +31,7 @@ Add `build/dev` to `PATH`, or install with `cmake --install build/dev --prefix /
 | --- | --- |
 | `avant doctor` | Report measured host CPU, host RAM and backend availability. |
 | `avant fabric` | Report logical AI pools, memory domains, adapters and boundaries. |
-| `avant plan` | Evaluate a CPU/RAM/GPU request against a measured host snapshot. |
+| `avant plan` | Evaluate a workload, framework and CPU/RAM/GPU request against a measured host snapshot. |
 | `avant run` | Execute the deterministic `cpu-matmul` workload and report measurements. |
 | `avant completion` | Print bash, zsh or fish completion. |
 | `avant help [command]` | Show command help. |
@@ -48,6 +48,7 @@ avant doctor
 avant doctor --no-color
 avant fabric --json | jq .schema
 avant plan --cpu-cores 4 --ram-gb 16
+avant plan --cpu-cores 2 --ram-mb 512 --workload cpu-matmul --framework native-cli
 avant plan --cpu-cores 2 --ram-mb 512 --json
 avant plan --cpu-cores 2 --ram-mb 512 --gpu-count 1 --vram-mb 1024
 avant run --matrix-size 256 --threads 2 --json
@@ -57,6 +58,10 @@ avant completion bash > /etc/bash_completion.d/avant
 `plan` exits `0` for a feasible request and `2` for an infeasible request. A GPU request is
 infeasible in this milestone because no accelerator backend is compiled in. It is never silently
 mapped to CPU.
+
+The supported workload is `cpu-matmul` and the supported framework adapter is `native-cli`.
+Unsupported values are infeasible and explain what is missing. A feasible plan reports the selected
+device and backend; it is still advisory and creates no reservation.
 
 ## Machine-readable errors
 
@@ -70,6 +75,9 @@ With `--json`, failures are written to stderr as `avant.error/v1`:
   "message": "plan requires --cpu-cores and one of --ram-gb or --ram-mb"
 }
 ```
+
+`avant.plan/v1` request objects include `workload` and `framework`; feasible decisions also include
+`selected_backend`. These are additive fields.
 
 Successful JSON payloads retain their existing contracts:
 

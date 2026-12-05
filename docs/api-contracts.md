@@ -149,6 +149,8 @@ Rules:
 {
   "schema": "avant.plan/v1",
   "request": {
+    "workload": "cpu-matmul",
+    "framework": "native-cli",
     "cpu_cores": 2,
     "ram_bytes": 1073741824,
     "gpu_count": 0,
@@ -156,6 +158,7 @@ Rules:
   },
   "feasible": true,
   "selected_device": "cpu:0",
+  "selected_backend": "cpu-matmul",
   "reasons": [
     "Request fits within measured host CPU and available host RAM."
   ],
@@ -166,7 +169,9 @@ Rules:
 ```
 
 A GPU request produces `feasible: false`, `selected_device: null`, and a reason that names the
-missing backend. It never substitutes host RAM for VRAM.
+missing backend. It never substitutes host RAM for VRAM. An unsupported workload or framework also
+produces `feasible: false` with an explicit reason. The `workload`, `framework` and
+`selected_backend` fields are additive within `avant.plan/v1`.
 
 ### 4.2 Proposed reservation fields (not implemented)
 

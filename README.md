@@ -30,7 +30,7 @@ compute runtime.
 | Core status/result/time primitives | **Verified and implemented** | `include/avant/core/`, tests |
 | Linux host CPU and host RAM discovery | **Verified and implemented** | `src/hardware/cpu.cpp`, tests |
 | Versioned capability report (JSON) | **Verified and implemented** | `avant doctor --json`, tests |
-| CPU/RAM feasibility planning | **Verified and implemented** | `avant plan`, tests |
+| Workload/framework-aware CPU/RAM feasibility planning | **Verified and implemented** | `avant plan --workload --framework`, tests |
 | CPU matrix-multiply execution | **Verified and implemented** | `avant run`, `avant.execution/v1`, tests |
 | Measured artificial compute fabric | **Verified and implemented** | `avant fabric`, `avant.fabric/v1`, tests |
 | GPU discovery and GPU execution | **Proposed** | Not present in this build |
@@ -84,13 +84,13 @@ Inspect the logical AI fabric backed by measured physical capacity:
 Evaluate a CPU/RAM request against the current host:
 
 ```bash
-./build/dev/avant plan --cpu-cores 4 --ram-gb 16
+./build/dev/avant plan --cpu-cores 4 --ram-gb 16 --workload cpu-matmul --framework native-cli
 ```
 
 A request that asks for a GPU is reported as infeasible in this milestone:
 
 ```bash
-./build/dev/avant plan --cpu-cores 4 --ram-gb 16 --gpu-count 1 --vram-gb 24
+./build/dev/avant plan --cpu-cores 4 --ram-gb 16 --workload cpu-matmul --framework native-cli --gpu-count 1 --vram-gb 24
 ```
 
 Execute a real CPU workload and report measured results:

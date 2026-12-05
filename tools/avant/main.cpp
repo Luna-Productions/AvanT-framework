@@ -136,6 +136,7 @@ void print_root_help() {
       << "  avant doctor\n"
       << "  avant fabric --json\n"
       << "  avant plan --cpu-cores 4 --ram-gb 16\n"
+      << "  avant plan --cpu-cores 2 --ram-mb 512 --workload cpu-matmul\n"
       << "  avant plan --cpu-cores 2 --ram-mb 512 --gpu-count 1 --vram-mb 1024\n"
       << "  avant run --matrix-size 256 --threads 2 --json\n\n"
       << "The run command supports the deterministic cpu-matmul workload.\n"
@@ -163,10 +164,12 @@ void print_command_help(std::string_view command) {
   if (command == "plan") {
     std::cout
         << "Usage: avant plan --cpu-cores N (--ram-gb N | --ram-mb N)\n"
+        << "                    [--workload ID] [--framework ID]\n"
         << "                    [--gpu-count N] [(--vram-gb N | --vram-mb N)] [--json]\n\n"
-        << "Evaluate a resource request against a measured host snapshot. A plan is\n"
-        << "advisory: it creates no reservation. GPU requests are infeasible until a\n"
-        << "real accelerator backend exists.\n\n"
+        << "Evaluate a workload and resource request against a measured host\n"
+        << "snapshot. A plan is advisory: it creates no reservation. Supported\n"
+        << "workloads and frameworks are cpu-matmul and native-cli. GPU requests\n"
+        << "are infeasible until a real accelerator backend exists.\n\n"
         << "Exit code 0 means feasible, 2 means infeasible.\n";
     return;
   }
@@ -492,10 +495,15 @@ void print_plan(const avant::ResourceRequest& request,
   std::cout << style.title("Plan decision") << "\n";
   std::vector<std::pair<std::string, std::string>> fields = {
       {"Result", style.status(decision.feasible ? "feasible" : "infeasible")},
+      {"Workload", request.workload},
+      {"Framework", request.framework},
       {"Request", request_text.str()},
   };
   if (!decision.selected_device.empty()) {
     fields.emplace_back("Selected", decision.selected_device);
+  }
+  if (!decision.selected_backend.empty()) {
+    fields.emplace_back("Backend", decision.selected_backend);
   }
   print_kv(fields, style);
   std::cout << "\n" << style.bold("Reasons") << "\n";
@@ -525,6 +533,7 @@ _avant() {
   case "${prev}" in
     --format) COMPREPLY=( $(compgen -W "text json" -- "${cur}") ); return 0 ;;
     --workload) COMPREPLY=( $(compgen -W "cpu-matmul" -- "${cur}") ); return 0 ;;
+    --framework) COMPREPLY=( $(compgen -W "native-cli" -- "${cur}") ); return 0 ;;
   esac
   COMPREPLY=( $(compgen -W "--json --format --no-color --help --version" -- "${cur}") )
 }
@@ -542,7 +551,7 @@ _avant() {
     args)
       case $words[2] in
         completion) _values 'shell' bash zsh fish ;;
-        plan) _arguments '--cpu-cores=[CPU cores]' '--ram-gb=[RAM GiB]' '--ram-mb=[RAM MiB]' '--gpu-count=[GPU count]' '--vram-gb=[VRAM GiB]' '--vram-mb=[VRAM MiB]' '--json[emit JSON]' '--no-color[disable color]' ;;
+        plan) _arguments '--workload=[workload]' '--framework=[framework]' '--cpu-cores=[CPU cores]' '--ram-gb=[RAM GiB]' '--ram-mb=[RAM MiB]' '--gpu-count=[GPU count]' '--vram-gb=[VRAM GiB]' '--vram-mb=[VRAM MiB]' '--json[emit JSON]' '--no-color[disable color]' ;;
         run) _arguments '--workload=[workload]' '--matrix-size=[matrix size]' '--threads=[threads]' '--ram-mb=[RAM MiB]' '--json[emit JSON]' '--no-color[disable color]' ;;
         *) _arguments '--json[emit JSON]' '--format=[text or json]' '--no-color[disable color]' ;;
       esac
@@ -562,6 +571,8 @@ complete -c avant -l format -r -a 'text json' -d 'Output format'
 complete -c avant -l no-color -d 'Disable color'
 complete -c avant -l help -s h -d 'Show help'
 complete -c avant -l version -s V -d 'Show version'
+complete -c avant -n '__fish_seen_subcommand_from plan' -l workload -r -a 'cpu-matmul' -d 'Workload'
+complete -c avant -n '__fish_seen_subcommand_from plan' -l framework -r -a 'native-cli' -d 'Framework'
 complete -c avant -n '__fish_seen_subcommand_from plan' -l cpu-cores -r -d 'CPU cores'
 complete -c avant -n '__fish_seen_subcommand_from plan' -l ram-gb -r -d 'RAM GiB'
 complete -c avant -n '__fish_seen_subcommand_from plan' -l ram-mb -r -d 'RAM MiB'
@@ -697,6 +708,21 @@ int command_plan(const Invocation& invocation) {
       return fail("plan", "usage", "missing value for " + std::string(arg),
                   invocation.global, kExitUsage);
     }
+    if (arg == "--workload" || arg == "--framework") {
+      const auto value_text = invocation.args[++index];
+      if (value_text.empty()) {
+        return fail("plan", "usage",
+                    std::string(arg) + " requires a non-empty value",
+                    invocation.global, kExitUsage);
+      }
+      if (arg == "--workload") {
+        request.workload = std::string(value_text);
+      } else {
+        request.framework = std::string(value_text);
+      }
+      continue;
+    }
+
     const auto value_text = invocation.args[++index];
     std::uint64_t value = 0;
     if (!parse_uint(value_text, value)) {

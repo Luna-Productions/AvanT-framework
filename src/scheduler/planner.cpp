@@ -73,11 +73,29 @@ Result<PlanDecision> plan(const ResourceRequest& request, const CpuInfo& cpu) {
       "Feasibility is evaluated against a snapshot of host availability; no "
       "reservation is created.");
 
+  if (request.workload != "cpu-matmul") {
+    feasible = false;
+    decision.reasons.push_back(
+        "Workload '" + request.workload +
+        "' is not implemented; supported workloads: cpu-matmul.");
+  }
+
+  if (request.framework != "native-cli") {
+    feasible = false;
+    decision.reasons.push_back(
+        "Framework '" + request.framework +
+        "' has no adapter; supported frameworks: native-cli.");
+  }
+
   if (request.gpu_count > 0 || request.vram_bytes > 0) {
     feasible = false;
     decision.reasons.push_back(
         "GPU execution is not implemented in this build. AvanT does not claim "
         "GPU or VRAM capacity that it cannot measure.");
+  }
+
+  if (!feasible) {
+    decision.feasible = false;
     return decision;
   }
 
@@ -108,6 +126,7 @@ Result<PlanDecision> plan(const ResourceRequest& request, const CpuInfo& cpu) {
 
   decision.feasible = true;
   decision.selected_device = "cpu:0";
+  decision.selected_backend = "cpu-matmul";
   decision.reasons.push_back(
       "Request fits within measured host CPU and available host RAM.");
   return decision;
@@ -119,6 +138,8 @@ std::string to_json(const ResourceRequest& request,
   out << "{\n";
   out << "  \"schema\": " << quoted(kPlanSchema) << ",\n";
   out << "  \"request\": {\n";
+  out << "    \"workload\": " << quoted(request.workload) << ",\n";
+  out << "    \"framework\": " << quoted(request.framework) << ",\n";
   out << "    \"cpu_cores\": " << request.cpu_cores << ",\n";
   out << "    \"ram_bytes\": " << request.ram_bytes << ",\n";
   out << "    \"gpu_count\": " << request.gpu_count << ",\n";
@@ -130,6 +151,13 @@ std::string to_json(const ResourceRequest& request,
     out << "null";
   } else {
     out << quoted(decision.selected_device);
+  }
+  out << ",\n";
+  out << "  \"selected_backend\": ";
+  if (decision.selected_backend.empty()) {
+    out << "null";
+  } else {
+    out << quoted(decision.selected_backend);
   }
   out << ",\n";
   out << "  \"reasons\": ";

@@ -259,6 +259,40 @@ void test_plan() {
            "plan JSON contains the plan schema");
     expect(json.find("\"feasible\": true") != std::string::npos,
            "plan JSON reports feasibility");
+    expect(json.find("\"workload\": \"cpu-matmul\"") != std::string::npos,
+           "plan JSON reports the workload");
+    expect(json.find("\"framework\": \"native-cli\"") != std::string::npos,
+           "plan JSON reports the framework");
+    expect(decision.value().selected_backend == "cpu-matmul",
+           "small CPU plan selects the cpu-matmul backend");
+  }
+
+  avant::ResourceRequest unsupported_workload;
+  unsupported_workload.cpu_cores = 1;
+  unsupported_workload.ram_bytes = 4096;
+  unsupported_workload.workload = "pytorch-training";
+  auto workload_decision = avant::plan(unsupported_workload, cpu.value());
+  expect(workload_decision.ok(), "unsupported workload is a valid decision");
+  if (workload_decision.ok()) {
+    expect(!workload_decision.value().feasible,
+           "unsupported workload is infeasible");
+    expect(workload_decision.value().reasons.front().find("not implemented") !=
+               std::string::npos,
+           "unsupported workload explains the missing implementation");
+  }
+
+  avant::ResourceRequest unsupported_framework;
+  unsupported_framework.cpu_cores = 1;
+  unsupported_framework.ram_bytes = 4096;
+  unsupported_framework.framework = "pytorch";
+  auto framework_decision = avant::plan(unsupported_framework, cpu.value());
+  expect(framework_decision.ok(), "unsupported framework is a valid decision");
+  if (framework_decision.ok()) {
+    expect(!framework_decision.value().feasible,
+           "unsupported framework is infeasible");
+    expect(framework_decision.value().reasons.front().find("no adapter") !=
+               std::string::npos,
+           "unsupported framework explains the missing adapter");
   }
 
   avant::ResourceRequest oversized;

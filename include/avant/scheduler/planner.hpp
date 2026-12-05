@@ -13,6 +13,8 @@
 namespace avant {
 
 struct ResourceRequest {
+  std::string workload = "cpu-matmul";
+  std::string framework = "native-cli";
   unsigned cpu_cores = 1;
   std::uint64_t ram_bytes = 0;
   unsigned gpu_count = 0;
@@ -22,6 +24,7 @@ struct ResourceRequest {
 struct PlanDecision {
   bool feasible = false;
   std::string selected_device;
+  std::string selected_backend;
   std::vector<std::string> reasons;
   std::vector<std::string> warnings;
 };
