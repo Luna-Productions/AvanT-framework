@@ -1,0 +1,96 @@
+cmake_minimum_required(VERSION 3.20...4.5)
+
+project(AvanT VERSION 0.1.0 LANGUAGES CXX)
+
+include(GNUInstallDirs)
+include(CMakePackageConfigHelpers)
+
+option(AVANT_BUILD_TESTS "Build AvanT foundation tests" ON)
+option(AVANT_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
+
+function(avant_set_warnings target)
+  if(MSVC)
+    target_compile_options(${target} PRIVATE /W4)
+    if(AVANT_WARNINGS_AS_ERRORS)
+      target_compile_options(${target} PRIVATE /WX)
+    endif()
+  else()
+    target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic)
+    if(AVANT_WARNINGS_AS_ERRORS)
+      target_compile_options(${target} PRIVATE -Werror)
+    endif()
+  endif()
+endfunction()
+
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+add_library(avant_core
+  src/core/status.cpp
+  src/core/time.cpp
+)
+add_library(AvanT::core ALIAS avant_core)
+set_target_properties(avant_core PROPERTIES EXPORT_NAME core)
+target_compile_features(avant_core PUBLIC cxx_std_20)
+target_include_directories(avant_core
+  PUBLIC
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+    $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+)
+avant_set_warnings(avant_core)
+
+add_library(avant_hardware
+  src/hardware/cpu.cpp
+  src/hardware/capabilities.cpp
+)
+add_library(AvanT::hardware ALIAS avant_hardware)
+set_target_properties(avant_hardware PROPERTIES EXPORT_NAME hardware)
+target_link_libraries(avant_hardware PUBLIC avant_core)
+avant_set_warnings(avant_hardware)
+
+add_library(avant_scheduler
+  src/scheduler/planner.cpp
+)
+add_library(AvanT::scheduler ALIAS avant_scheduler)
+set_target_properties(avant_scheduler PROPERTIES EXPORT_NAME scheduler)
+target_link_libraries(avant_scheduler PUBLIC avant_hardware)
+avant_set_warnings(avant_scheduler)
+
+add_executable(avant tools/avant/main.cpp)
+set_target_properties(avant PROPERTIES EXPORT_NAME cli)
+target_link_libraries(avant PRIVATE avant_scheduler)
+avant_set_warnings(avant)
+
+if(AVANT_BUILD_TESTS)
+  enable_testing()
+  add_subdirectory(tests)
+endif()
+
+install(TARGETS avant_core avant_hardware avant_scheduler avant
+  EXPORT AvanTTargets
+  RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+  LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+  ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+)
+install(DIRECTORY include/avant DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+install(EXPORT AvanTTargets
+  FILE AvanTTargets.cmake
+  NAMESPACE AvanT::
+  DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/AvanT
+)
+
+configure_package_config_file(
+  cmake/AvanTConfig.cmake.in
+  ${CMAKE_CURRENT_BINARY_DIR}/AvanTConfig.cmake
+  INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/AvanT
+)
+write_basic_package_version_file(
+  ${CMAKE_CURRENT_BINARY_DIR}/AvanTConfigVersion.cmake
+  VERSION ${PROJECT_VERSION}
+  COMPATIBILITY SameMajorVersion
+)
+install(FILES
+  ${CMAKE_CURRENT_BINARY_DIR}/AvanTConfig.cmake
+  ${CMAKE_CURRENT_BINARY_DIR}/AvanTConfigVersion.cmake
+  DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/AvanT
+)

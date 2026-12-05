@@ -1,0 +1,217 @@
+# AvanT architecture
+
+**Status:** proposed architecture; only the `core`, `hardware` (Linux CPU/host memory) and
+`scheduler` (advisory feasibility) slices exist in the 0.1.0 foundation.
+
+## 1. Design goals
+
+- Keep physical capability, logical abstraction and execution separate.
+- Make resource accounting explicit and inspectable.
+- Allow backends to expose vendor-specific capabilities without contaminating the core.
+- Keep the public contract small, versioned and language-neutral.
+- Make the first implementation useful without pretending to be a complete runtime.
+
+## 2. Module map
+
+```mermaid
+flowchart TD
+    API["API / CLI / agent"] --> Builder
+    API --> Runtime
+    API --> Profiler
+
+    Builder --> Scheduler
+    Runtime --> Scheduler
+    Runtime --> Memory
+    Runtime --> Backends
+    Scheduler --> Hardware
+    Memory --> Hardware
+    Backends --> Hardware
+    Backends --> Memory
+    Profiler --> Runtime
+    Profiler --> Hardware
+
+    Hardware --> Core
+    Memory --> Core
+    Scheduler --> Core
+    Backends --> Core
+    Runtime --> Core
+    Builder --> Core
+    Profiler --> Core
+```
+
+Dependencies point downward. `core` depends on nothing in AvanT. Backends may depend on
+vendor SDKs, but no vendor SDK is exposed through a public AvanT header.
+
+| Module | Responsibility | Depends on | 0.1.0 status |
+| --- | --- | --- | --- |
+| `core` | Status, result, IDs, version, time, configuration primitives | Nothing | Implemented (subset) |
+| `hardware` | Physical device model, discovery, topology, capabilities | `core` | Implemented for Linux CPU/RAM |
+| `memory` | Address spaces, allocators, pools, transfers, accounting | `core`, `hardware` | Proposed |
+| `scheduler` | Requirement validation, feasibility, placement, reservations | `core`, `hardware` | Advisory planner only |
+| `runtime` | Sessions, execution lifecycle, cancellation, events | `core`, `hardware`, `memory`, `scheduler`, `backends` | Proposed |
+| `backends` | CPU, CUDA, Vulkan, HIP, SYCL execution adapters | `core`, `hardware`, `memory` | Proposed |
+| `profiler` | Metrics, traces, bottleneck analysis, recommendations | `core`, `runtime`, `hardware` | Proposed |
+| `builder` | Declarative configuration, validation, plan composition | `core`, `hardware`, `scheduler` | Proposed |
+| `api` / agent | Versioned external surface, CLI, local daemon | `runtime`, `builder` | CLI subset implemented |
+
+### Why `hardware` and `backends` are separate
+
+Discovery answers **what exists**. A backend answers **how to execute on it**. Merging them
+would force every discovery path to link a vendor runtime and would make a capability report
+impossible on a machine without the corresponding SDK.
+
+### Why CPU/GPU engines are not top-level modules
+
+CPU and GPU are backend families, not separate copies of the scheduler, memory engine and
+runtime. They live under `backends/cpu`, `backends/cuda`, `backends/vulkan`, `backends/hip`
+and `backends/sycl`. This keeps one resource model and one execution lifecycle.
+
+### Why profiler and builder are postponed
+
+A profiler without a runtime produces invented metrics. A builder without a stable plan schema
+produces a configuration language that changes as soon as execution semantics are known. Both
+remain in the architecture, but their first implementation follows a working execution path.
+
+## 3. Resource model
+
+The model uses explicit provenance and ownership.
+
+| Type | Meaning | Must not imply |
+| --- | --- | --- |
+| `PhysicalDevice` | A real CPU package, GPU, accelerator or other device reported by an OS/driver probe | That it is fully available to this workload |
+| `LogicalDevice` | A schedulable view over physical capacity: queue, partition, MIG instance, affinity group | Additional physical capacity |
+| `VirtualizedDevice` | A device provided through a supported virtualization mechanism | Unlimited or unmeasured capacity |
+| `SimulatedDevice` | A model used for planning or testing | Real hardware performance |
+| `ResourcePool` | Capacity in a domain (host RAM, device memory, cores, queues) | Free capacity without a snapshot |
+| `Reservation` | A lease over capacity for a workload | Permanent ownership |
+| `Allocation` | A concrete resource assignment made from a reservation | That the OS/driver will never fail a later operation |
+| `Workload` | The thing to execute, with requirements and artifacts | That any backend can run it |
+| `ExecutionPlan` | A selected backend, devices, memory placement and constraints | That the plan has executed |
+| `Measurement` | A real observation with method and provenance | A guarantee for other hardware |
+
+### 3.1 Accounting invariants
+
+1. `sum(logical capacity) <= physical capacity` for a partition domain, unless the backend
+   explicitly models oversubscription and reports it as such.
+2. Host RAM and device memory are separate domains. A unified-memory backend may move data
+   between them, but the plan must name the domain and the transfer policy.
+3. A reservation has an owner, a scope and a release path. A plan without a reservation is
+   advisory.
+4. A simulated value has `provenance = simulated`; it is never placed in the same field as a
+   measured value without a discriminator.
+5. Every device has a stable identity from the OS/driver probe (UUID, PCI address, MIG UUID,
+   or an explicitly documented fallback).
+6. Unknown capability is `unknown`, not `available`.
+
+### 3.2 Example: MIG
+
+A MIG-capable GPU can be partitioned into isolated GPU instances. Each instance has a fraction
+of memory and SM resources. AvanT may report each MIG instance as a logical device, but the sum
+of all instances cannot exceed the physical GPU's measured capacity. A MIG instance is not a
+second GPU.
+
+## 4. Execution lifecycle
+
+```mermaid
+stateDiagram-v2
+    [*] --> Validating
+    Validating --> Rejected: invalid or infeasible
+    Validating --> Planned: feasible
+    Planned --> Reserving
+    Reserving --> Starting
+    Starting --> Running
+    Running --> Completed
+    Running --> Failed
+    Running --> Cancelling
+    Cancelling --> Cancelled
+    Failed --> Recovering: retry policy
+    Recovering --> Starting
+    Completed --> [*]
+    Cancelled --> [*]
+    Rejected --> [*]
+```
+
+Rules:
+
+- Validation and planning are side-effect free.
+- Reserving is the first state that changes accounting.
+- Starting may fail after a successful plan; that failure must release the reservation.
+- Cancellation is cooperative for running work and immediate for queued work.
+- A failed node/device is not silently replaced with an unmeasured device.
+- Checkpoint and retry policy belong to the workload contract, not to an implicit guess.
+
+## 5. Backend contract
+
+A backend is responsible for:
+
+- discovering its devices and capabilities;
+- reporting memory domains and topology;
+- validating that an artifact can run on a selected device;
+- allocating and releasing device resources;
+- compiling/loading or selecting an executable artifact;
+- submitting work, synchronizing and cancelling;
+- reporting measured events and errors;
+- declaring unsupported features explicitly.
+
+A backend is **not** responsible for tenant identity, billing, object storage, network policy
+or cloud credentials.
+
+The common interface should be small. Vendor-specific features are exposed through a
+capability extension mechanism rather than by adding every vendor concept to the core.
+
+## 6. Memory engine
+
+The memory engine owns:
+
+- address-space and domain identity (`host`, `device`, `pinned`, `unified`, `peer`);
+- allocators and pools with alignment and lifetime rules;
+- accounting of reserved, committed and peak bytes;
+- transfers and synchronization;
+- fragmentation and OOM reporting.
+
+It does not promise that host RAM can satisfy device-memory requirements. Unified memory is a
+backend capability with its own migration and concurrency semantics, not a general replacement
+for VRAM.
+
+## 7. Scheduler
+
+The scheduler answers:
+
+1. Is the request internally valid?
+2. Is the requested capacity available on a compatible device?
+3. Which device/topology is the best fit under the stated constraints?
+4. What must be reserved, and for how long?
+5. What happens if the reservation cannot be honored?
+
+The 0.1.0 planner only answers questions 1 and 2 for host CPU/RAM. It is advisory and does not
+reserve. GPU and distributed placement are future work.
+
+## 8. Public surface
+
+The external surface should be versioned and minimal:
+
+- `avant.capabilities/v1` — measured capabilities and limitations.
+- `avant.plan/v1` — request and feasibility decision.
+- `avant.execution/v1alpha1` — proposed execution lifecycle contract.
+- A future C ABI for trusted native embedding.
+- A future local daemon (UDS) for process-isolated integration.
+
+JSON is the first external contract because it is inspectable, language-neutral and easy to
+version. C++ headers are for native users; they are not a stable ABI.
+
+## 9. Non-goals
+
+- Creating physical capacity.
+- Replacing a model compiler or training framework.
+- Providing cloud identity, billing, storage or network isolation.
+- Promising identical performance across vendors.
+- Running untrusted workloads in the control process.
+- Hiding resource limits behind automatic oversubscription.
+
+## 10. Evolution rules
+
+- Add a module only with an implementation, tests and a documented responsibility.
+- Do not add a backend to the available list until it can discover and execute a test workload.
+- Keep external schemas additive within a major version.
+- Keep vendor headers out of public AvanT headers.
+- Record architecture decisions in `docs/decisions/`.

@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: Linux / GCC / C++20
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build
+
+      - name: Configure
+        run: cmake --preset dev -DAVANT_WARNINGS_AS_ERRORS=ON
+
+      - name: Build
+        run: cmake --build --preset dev
+
+      - name: Test
+        run: ctest --preset dev
+
+      - name: Validate capability JSON
+        run: ./build/dev/avant doctor --json | python3 -m json.tool > /dev/null
+
+      - name: Validate plan JSON
+        run: ./build/dev/avant plan --cpu-cores 1 --ram-gb 1 --json | python3 -m json.tool > /dev/null
+
+      - name: Install
+        run: cmake --install build/dev --prefix "${RUNNER_TEMP}/avant-install"

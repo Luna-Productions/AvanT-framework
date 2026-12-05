@@ -1,0 +1,156 @@
+# AvanT terminology
+
+This document is normative for AvanT documentation and public contracts. The key words
+**MUST**, **MUST NOT**, **SHOULD**, **SHOULD NOT** and **MAY** are used as described in
+RFC 2119.
+
+## 1. Capability terms
+
+### Physical device
+
+A real CPU package, GPU, accelerator, memory domain or interconnect that an operating system
+or driver reports. A physical device has a stable identity, measured capacity and provenance.
+
+AvanT **MUST NOT** invent a physical device.
+
+### Logical device
+
+A schedulable view over physical capacity. Examples: a queue, a MIG instance, a partition, an
+affinity group, or a device exposed through a supported virtualization mechanism.
+
+A logical device **MUST** reference the physical capacity it draws from. A logical device
+**MUST NOT** be presented as additional physical capacity.
+
+### Virtualized device
+
+A device presented through a supported virtualization mechanism such as a hypervisor, SR-IOV,
+or vendor partitioning. It has a measured or contractually bounded capacity and a documented
+isolation model.
+
+AvanT **MUST NOT** treat an unmeasured virtualized device as free capacity.
+
+### Simulated device
+
+A model used for planning, testing or education. A simulated device has no physical execution
+path and **MUST** be tagged `simulated`.
+
+Simulated throughput, latency or capacity **MUST NOT** be reported as measured hardware
+performance.
+
+### Backend
+
+A software adapter that can discover a device family and execute work on it. A backend may
+wrap CUDA, HIP, Vulkan Compute, SYCL, a CPU runtime or another execution technology.
+
+A backend **MUST** report unavailable capabilities explicitly. It **MUST NOT** silently emulate
+a missing device and call the result physical execution.
+
+## 2. Resource terms
+
+### Resource pool
+
+A named capacity domain, for example host RAM in bytes, device memory in bytes, logical CPU
+cores, or compute queues.
+
+A pool has total, reserved, committed and available capacity. Available capacity is a snapshot,
+not a guarantee.
+
+### Reservation
+
+A lease over capacity for a workload. It has an owner, a scope, a start time, an expiry and a
+release path.
+
+A plan without a reservation is **advisory**. A reservation without a release path is invalid.
+
+### Allocation
+
+A concrete assignment of capacity from a reservation, such as a memory block, a device context
+or a set of CPU cores.
+
+An allocation **MUST** be traceable to a reservation and a resource pool.
+
+### Workload
+
+The unit of work to execute. A workload includes an artifact or entry point, resource
+requirements, constraints, inputs and outputs.
+
+A workload **MUST NOT** be assumed to run on every backend. Compatibility is a backend decision.
+
+### Execution plan
+
+A selected backend, device set, memory placement, constraints and warnings. A plan is a
+decision, not evidence that execution occurred.
+
+A feasible plan **MUST** state whether it is advisory or backed by a reservation.
+
+### Measurement
+
+A value observed from a real execution or probe, with hardware, software and method provenance.
+
+### Estimate / simulation
+
+A value derived from a model rather than measured execution. It **MUST** carry
+`provenance = simulated` or `provenance = estimated`.
+
+## 3. Memory terms
+
+### Host RAM
+
+Memory managed by the host operating system and accessible to host CPUs. Host RAM is not VRAM.
+
+### Device memory
+
+Memory attached to an accelerator and managed by its driver. Device memory is a separate domain
+from host RAM.
+
+### Unified memory
+
+A backend-specific memory model in which data may migrate between host and device memory. It is
+not a claim that device memory capacity has increased.
+
+### Pinned / page-locked memory
+
+Host memory locked for direct device access. It consumes host RAM and is a finite resource.
+
+### Peer memory
+
+Device memory accessible from another device through a supported interconnect. Peer access does
+not merge the two devices' capacities into one pool unless the backend explicitly models it.
+
+## 4. Capacity rules
+
+1. A physical capacity report **MUST** identify the probe or source that produced it.
+2. A logical or virtual device **MUST NOT** increase the sum of physical capacity for its domain.
+3. Host RAM **MUST NOT** be reported as VRAM.
+4. Simulated capacity **MUST NOT** satisfy a physical capacity request.
+5. An unknown value **MUST** be reported as unknown, not as available.
+6. A reservation **MUST** be released when execution ends, fails or is cancelled.
+7. A backend **MUST NOT** be listed as available until a real probe and a real execution test
+   have passed on that backend.
+
+## 5. Worked examples
+
+### Example A: one GPU, two MIG instances
+
+A physical GPU has 80 GiB of device memory. The platform creates two MIG instances with 40 GiB
+each. AvanT may report two logical devices, but the total device-memory capacity remains 80 GiB.
+It **MUST NOT** report 160 GiB.
+
+### Example B: host RAM is not VRAM
+
+A host has 128 GiB of RAM and a GPU with 24 GiB of VRAM. A workload requests 64 GiB of VRAM.
+AvanT **MUST** reject the request or report that no compatible device has 64 GiB of device
+memory. It **MUST NOT** satisfy the request with host RAM unless a specific unified-memory
+backend and an explicit policy say so, and even then it **MUST** label the memory domain as
+host-backed, not VRAM.
+
+### Example C: simulation
+
+A planning tool estimates that a model will take 12 ms on a hypothetical accelerator. The
+result is a simulation. It **MUST NOT** appear in a benchmark table as measured latency.
+
+### Example D: logical CPU set
+
+A host has 32 logical cores. AvanT exposes a logical CPU set of 8 cores to a workload. The
+physical capacity remains 32 cores; the logical set is a reservation and an affinity view, not
+24 additional cores.

@@ -1,0 +1,25 @@
+# Build output
+build/
+cmake-build-*/
+compile_commands.json
+
+# Editor and tool state
+.cache/
+.clangd/
+.idea/
+.vs/
+.vscode/
+*.user
+*.suo
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Test and coverage output
+Testing/
+coverage/
+*.gcda
+*.gcno
+*.profraw
+*.profdata

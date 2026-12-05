@@ -1,0 +1,147 @@
+# Engineering guide
+
+## 1. Build requirements
+
+- CMake 3.20 or newer.
+- A C++20 compiler: GCC 12+, Clang 15+, or MSVC 19.30+.
+- Ninja recommended.
+- Linux is the only platform with CPU discovery in 0.1.0.
+
+```bash
+cmake --preset dev
+cmake --build --preset dev
+ctest --preset dev
+```
+
+Release:
+
+```bash
+cmake --preset release
+cmake --build --preset release
+```
+
+Install:
+
+```bash
+cmake --install build/release --prefix /usr/local
+```
+
+## 2. Project conventions
+
+- Namespaces: lowercase, `avant`.
+- Types: `PascalCase` (`CpuInfo`, `PlanDecision`).
+- Functions and variables: `snake_case`.
+- Private data members: trailing underscore (`logical_cores_`).
+- Headers: `.hpp`; sources: `.cpp`.
+- Public headers live under `include/avant/`; implementations under `src/`.
+- Format with `.clang-format`; do not reformat unrelated code in a feature change.
+- Keep public headers free of vendor SDK includes.
+- Prefer `std::string_view` for read-only inputs and `std::string` for owned values.
+- Avoid exceptions in the public API; return `Status` or `Result<T>`.
+- Use `[[nodiscard]]` on fallible or value-returning functions.
+- No `using namespace` in headers.
+- No global mutable state.
+
+## 3. Error handling
+
+- `Status` carries a `StatusCode` and a human-readable message.
+- `Result<T>` carries a value or a non-ok `Status`.
+- Do not ignore a `Status` or `Result`.
+- A public API must not throw across a C ABI boundary.
+- An internal exception, if unavoidable, is caught at the boundary and converted to a status.
+- Error messages state what failed and, where possible, the measured values that caused it.
+- Do not log secrets, tokens or personal data.
+
+## 4. Testing strategy
+
+### Unit tests
+
+Pure logic: status formatting, planner decisions, JSON structure. These run on every platform
+with no special hardware.
+
+### Integration tests
+
+CLI invocation, JSON output, process exit codes, and (in later phases) local daemon calls.
+
+### Hardware tests
+
+GPU and other accelerator tests must be gated by an explicit environment variable, for example
+`AVANT_TEST_CUDA=1`. If the hardware or driver is absent, the test is skipped with a clear
+message. A skipped hardware test is not a passed hardware test.
+
+### Contract tests
+
+When external schemas are introduced, keep fixtures for valid and invalid payloads and test
+forward-compatible unknown fields. Do not let a schema change silently break ZipCloud.
+
+### Performance tests
+
+Keep benchmarks separate from correctness tests. Record hardware, driver, compiler, build type,
+artifact version, warm-up, sample count and variance. Do not compare results from different
+hardware without labeling them.
+
+## 5. Sanitizers and static analysis
+
+Recommended local commands:
+
+```bash
+cmake -S . -B build/asan -G Ninja \
+  -DCMAKE_BUILD_TYPE=Debug \
+  -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer"
+cmake --build build/asan
+ctest --test-dir build/asan --output-on-failure
+```
+
+Run `clang-tidy` with the repository configuration when available. Warnings are enabled with
+`-Wall -Wextra -Wpedantic`; `-Werror` is available through `AVANT_WARNINGS_AS_ERRORS=ON`.
+
+## 6. Capability claims
+
+Documentation and code must use the following labels consistently:
+
+- **Verified and implemented:** a real code path exists and tests pass.
+- **Partially implemented:** some real code exists, with a documented gap.
+- **Proposed:** design only; no code path.
+- **Research required:** open technical questions; no promise.
+- **Not feasible under current assumptions:** explicitly out of scope.
+
+Do not describe a proposed backend as available. Do not put a GPU in a capability report until
+a real probe passes. Do not report host RAM as VRAM.
+
+## 7. Dependencies
+
+- Prefer the standard library.
+- Every dependency must be license-compatible with Apache-2.0.
+- Pin versions and record the source.
+- Do not vendor large libraries without a review.
+- Keep optional backends optional; a CPU-only build must not require a GPU SDK.
+- Do not add a dependency only for a test helper if a small local test harness is sufficient.
+
+## 8. Packaging
+
+- CMake exports `AvanT::core`, `AvanT::hardware` and `AvanT::scheduler`.
+- Public headers are installed under `include/avant`.
+- The `avant` executable is installed under `bin`.
+- Package config and version files are installed under `lib/cmake/AvanT`.
+- Static libraries are the default; shared-library support is a future packaging task.
+
+## 9. Security
+
+- Never execute untrusted workloads in the AvanT control process.
+- Run agents as unprivileged users.
+- Do not store provider credentials in AvanT.
+- Verify artifact digests before execution.
+- Enforce resource limits at the OS level as well as in AvanT accounting.
+- Treat device nodes as privileged resources.
+- Keep the local daemon UDS-only by default.
+- Report vulnerabilities according to [SECURITY.md](../SECURITY.md).
+
+## 10. Review checklist
+
+- Does the change preserve the capacity invariants?
+- Does it add a capability claim without a real probe or test?
+- Are error paths explicit and resource releases guaranteed?
+- Are public headers free of vendor types?
+- Are tests deterministic and hardware-independent where possible?
+- Is the documentation status still accurate?
+- Is the change minimal and within the stated scope?
