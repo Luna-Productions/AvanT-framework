@@ -12,6 +12,11 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
+# AvanT does not use C++20 modules. Disabling the scan keeps CMake from adding
+# -fmodules-ts, which makes GCC 15 compile libstdc++'s own std.cc under our
+# warning flags and fail on -Wundef inside the standard library.
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
+
 option(AVANT_BUILD_TESTS "Build the test suite" ON)
 option(AVANT_BUILD_EXAMPLES "Build examples" ON)
 option(AVANT_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
