@@ -63,13 +63,8 @@ bool stdout_is_terminal() {
 }
 
 struct Style {
-  bool color = false;
-
-  std::string paint(std::string_view code, std::string_view text) const {
-    if (!color || code.empty()) {
-      return std::string(text);
-    }
-    return "\x1b[" + std::string(code) + "m" + std::string(text) + "\x1b[0m";
+  std::string paint(std::string_view, std::string_view text) const {
+    return std::string(text);
   }
 
   std::string bold(std::string_view text) const { return paint("1", text); }
@@ -86,26 +81,15 @@ struct Style {
   }
 
   std::string status(std::string_view value) const {
-    if (value == "available" || value == "feasible" ||
-        value == "succeeded" || value == "implemented") {
-      return paint("32", value);
-    }
-    if (value == "unavailable" || value == "infeasible" ||
-        value == "failed") {
-      return paint("31", value);
-    }
-    if (value == "proposed") {
-      return paint("33", value);
-    }
     return std::string(value);
   }
 };
 
 Style make_style(const GlobalOptions& global) {
   (void)global;
-  // The CLI is intentionally monochrome. Keeping the style object makes the
-  // formatting call sites stable while guaranteeing no ANSI sequences escape.
-  return Style{false};
+  // The CLI is intentionally monochrome; the style object keeps formatting
+  // call sites stable without emitting terminal control sequences.
+  return Style{};
 }
 
 unsigned terminal_width() {
@@ -565,8 +549,8 @@ _avant() {
     args)
       case $words[2] in
         completion) _values 'shell' bash zsh fish ;;
-        plan) _arguments '--workload=[workload]' '--framework=[framework]' '--cpu-cores=[CPU cores]' '--ram-gb=[RAM GiB]' '--ram-mb=[RAM MiB]' '--gpu-count=[GPU count]' '--vram-gb=[VRAM GiB]' '--vram-mb=[VRAM MiB]' '--request=[request JSON]' '--json[emit JSON]' '--no-color[disable color]' ;;
-        run) _arguments '--workload=[workload]' '--matrix-size=[matrix size]' '--threads=[threads]' '--ram-mb=[RAM MiB]' '--timeout-ms=[timeout]' '--json[emit JSON]' '--no-color[disable color]' ;;
+        plan) _arguments '--workload=[workload]' '--framework=[framework]' '--cpu-cores=[CPU cores]' '--ram-gb=[RAM GiB]' '--ram-mb=[RAM MiB]' '--gpu-count=[GPU count]' '--vram-gb=[VRAM GiB]' '--vram-mb=[VRAM MiB]' '--request=[request JSON]' '--json[emit JSON]' '--no-color[accepted; output is monochrome]' ;;
+        run) _arguments '--workload=[workload]' '--matrix-size=[matrix size]' '--threads=[threads]' '--ram-mb=[RAM MiB]' '--timeout-ms=[timeout]' '--json[emit JSON]' '--no-color[accepted; output is monochrome]' ;;
         *) _arguments '--json[emit JSON]' '--format=[text or json]' '--no-color[accepted; output is monochrome]' '--logo[print ASCII logo]' ;;
       esac
       ;;
