@@ -500,7 +500,17 @@ recommendation: `requires_user_approval` is `true` and `applied` is `false`.
     "dtype": "uint64",
     "matrix_size": 128,
     "target_threads": 0,
-    "timeout_ms": 0
+    "timeout_ms": 0,
+    "search": {
+      "max_candidates": 8,
+      "thread_options": [],
+      "unit_options": [],
+      "queue_depth_options": [],
+      "include_parallel": true,
+      "include_software_gpu": true,
+      "include_wide_composition": true,
+      "include_hierarchical_memory": true
+    }
   },
   "analysis": {
     "workload_class": "inference",
@@ -517,10 +527,27 @@ recommendation: `requires_user_approval` is `true` and `applied` is `false`.
     "parallel_opportunity": true,
     "observations": ["Measured 4 effective CPU core(s); ..."]
   },
+  "search": {
+    "max_candidates": 8,
+    "thread_options": [],
+    "unit_options": [],
+    "queue_depth_options": [],
+    "include_parallel": true,
+    "include_software_gpu": true,
+    "include_wide_composition": true,
+    "include_hierarchical_memory": true
+  },
+  "mutations": ["base", "parallel-reference", "software-tensor"],
   "reference_candidate": "reference-serial",
   "recommended_candidate": "parallel-cpu",
   "recommendation_reason": "Recommended 'parallel-cpu' because it produced the lowest measured wall time ...",
   "recommendation_speedup": 1.23,
+  "selection": {
+    "candidate": "",
+    "applied": false,
+    "requires_user_approval": true,
+    "reason": "No candidate was selected; the recommendation requires user approval."
+  },
   "requires_user_approval": true,
   "applied": false,
   "candidates": [
@@ -528,6 +555,7 @@ recommendation: `requires_user_approval` is `true` and `applied` is `false`.
       "id": "parallel-cpu",
       "strategy": "parallel-reference",
       "rationale": "Single matrix unit with multiple worker threads ...",
+      "mutation": "threads=4",
       "kind": "cpu",
       "backend": "cpu-matmul",
       "state": "completed",
@@ -563,9 +591,44 @@ recommendation: `requires_user_approval` is `true` and `applied` is `false`.
 `recommended_candidate` is the successful candidate with the lowest measured `wall_time_us`;
 ties prefer fewer worker threads. `speedup_vs_reference` is measured against
 `reference-serial`. If the reference fails, speedup is `0` and the report still recommends the
-fastest successful candidate, if any. The recommendation is advisory only.
+fastest successful candidate, if any. The recommendation is advisory only. `selection` is a
+separate object: it stays empty with `applied: false` because evolution never selects or
+deploys a candidate without explicit user action. `mutations` lists the distinct candidate
+mutation labels; each candidate also carries its own `mutation`.
 
-## 4.8 `avant.workload/v1` and `avant.workload-execution/v1`
+## 4.8 `avant.transfer/v1`
+
+`avant hardware transfer` emits one measured, verified host-memory transfer over a compiled
+architecture interconnect:
+
+```json
+{
+  "schema": "avant.transfer/v1",
+  "from": "host:0",
+  "to": "host:1",
+  "link_id": "link:memory",
+  "mechanism": "host_memcpy",
+  "synchronization": "synchronous",
+  "local": true,
+  "measured": true,
+  "verified": true,
+  "bytes": 4096,
+  "duration_ns": 2100,
+  "duration_us": 2,
+  "bandwidth_bytes_per_second": 2048000000,
+  "declared_bandwidth_bytes_per_second": 1200000000,
+  "declared_latency_ns": 80,
+  "detail": "Measured host memcpy. The transfer is not modeled as instantaneous; cross-domain and remote transfers are unsupported. Transfer used interconnect 'link:memory'."
+}
+```
+
+`link_id` identifies the interconnect selected for the transfer. `verified` is `true` only
+when the destination bytes equal the source bytes after the copy. `bandwidth_bytes_per_second`
+is derived from the measured duration; declared bandwidth and latency are copied from the
+architecture and are not measurements unless the document marks them measured. A missing or
+non-host interconnect is rejected rather than modeled as an instantaneous transfer.
+
+## 4.9 `avant.workload/v1` and `avant.workload-execution/v1`
 
 A workload graph is a versioned document:
 
@@ -593,7 +656,7 @@ shape/wall-time/checksum records, output tensors and reasons/warnings.
 
 See [compute-engine.md](compute-engine.md) for the full contract and examples.
 
-## 4.9 `avant.operations/v1` and `avant.components/v1`
+## 4.10 `avant.operations/v1` and `avant.components/v1`
 
 `avant hardware operations --json` emits the operation catalog. It is the source of truth for
 the CLI, planner, builder and construction compiler.
@@ -883,6 +946,7 @@ Rules:
 | `avant.architecture/v1` | Implemented (CPU/software-GPU composition) | Additive fields allowed; major bump for breaking |
 | `avant.compiled/v1` | Implemented (software composition) | Additive fields allowed; major bump for breaking |
 | `avant.evolution/v1` | Experimental | Additive fields allowed; candidate policy may change |
+| `avant.transfer/v1` | Implemented (host memcpy) | Additive fields allowed; major bump for breaking |
 | `avant.workload/v1` | Implemented (CPU graphs) | Additive fields allowed; major bump for breaking |
 | `avant.workload-execution/v1` | Implemented (CPU graphs) | Additive fields allowed; major bump for breaking |
 | `avant.operations/v1` | Implemented | Additive fields and catalog entries allowed |

@@ -510,9 +510,18 @@ Result<CompiledDevice> compile_architecture(const ArchitectureSpec& spec) {
     const bool to_known =
         find_processing_unit(device, link.to) != nullptr ||
         find_memory_space(device, link.to) != nullptr;
+    const CompiledMemorySpace* from_memory =
+        find_memory_space(device, link.from);
+    const CompiledMemorySpace* to_memory = find_memory_space(device, link.to);
+    const bool non_host_endpoint =
+        (from_memory != nullptr && !from_memory->host_backed) ||
+        (to_memory != nullptr && !to_memory->host_backed);
     if (!from_known || !to_known) {
       link.detail = "Interconnect endpoint is not a compiled unit or memory "
                     "space.";
+    } else if (non_host_endpoint) {
+      link.detail = "Host memcpy requires host-backed endpoints; no "
+                    "device-memory transport is implemented.";
     } else if (link.mechanism != "host_memcpy" &&
                link.mechanism != "memcpy") {
       link.detail = "Transfer mechanism '" + link.mechanism +

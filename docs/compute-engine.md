@@ -88,6 +88,11 @@ must be represented. The catalog still advertises the supported storage dtypes
 because the kernels execute them deterministically; the quantization rule is part
 of the reference contract.
 
+Processing-unit kinds are logical composition labels, not separate instruction sets. The
+`specialized` kind describes a fused-attention/normalization unit and executes the same
+measured CPU kernels as `tensor`; it exists so architectures can express specialization
+without claiming a physical accelerator.
+
 `operation_catalog()` exposes the structured list. `operation_catalog_json()` and
 `component_catalog_json()` are used by:
 

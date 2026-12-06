@@ -253,13 +253,19 @@ struct MemoryTransferReport {
   std::string schema;
   std::string from;
   std::string to;
+  std::string link_id;
   std::string mechanism;
+  std::string synchronization = "synchronous";
   bool local = true;
   bool measured = false;
   std::uint64_t bytes = 0;
+  std::uint64_t duration_ns = 0;
   std::uint64_t duration_us = 0;
   std::uint64_t bandwidth_bytes_per_second = 0;
+  std::uint64_t declared_bandwidth_bytes_per_second = 0;
+  std::uint64_t declared_latency_ns = 0;
   std::string detail;
+  bool verified = false;
 };
 
 // Owns the host-backed memory spaces of one compiled device. Only host_ram
@@ -288,8 +294,11 @@ class ConstructedMemory {
 
   [[nodiscard]] const SpaceRuntime* find_space(
       std::string_view space_id) const;
+  [[nodiscard]] const CompiledInterconnect* find_link(
+      std::string_view from, std::string_view to) const;
 
   std::vector<SpaceRuntime> spaces_;
+  std::vector<CompiledInterconnect> links_;
 };
 
 [[nodiscard]] std::string to_json(const MemoryTransferReport& report);

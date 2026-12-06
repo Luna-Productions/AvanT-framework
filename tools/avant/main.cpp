@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
@@ -223,6 +224,8 @@ bool print_command_help(std::string_view command) {
         << "              [--matrix-size N] [--threads N] [--timeout-ms N]\n"
         << "              [--operation ID] [--dtype NAME] [--queue ID]\n"
         << "              [--workload FILE] [--memory-space ID]\n"
+        << "       avant hardware transfer --spec FILE|- --from ID --to ID\n"
+        << "              [--bytes N] [--json]\n"
         << "       avant hardware build --profile ID [--json]\n"
         << "       avant hardware build --profile-file FILE|- [--json]\n"
         << "              [--cpu-cores N] [--ram-gb N | --ram-mb N]\n"
@@ -239,6 +242,8 @@ bool print_command_help(std::string_view command) {
         << "construct compiles an avant.architecture/v1 document into a\n"
         << "validated composition of processing units, memory spaces,\n"
         << "interconnects and queues. execute also runs one real workload.\n"
+        << "transfer performs a measured, verified host-memory transfer over a\n"
+        << "compiled interconnect; it never assumes an instantaneous link.\n"
         << "A CPU-backed software GPU is reported as software execution, not\n"
         << "physical GPU acceleration.\n\n"
         << "Profiles: general, inference, training, fine-tuning. Training and\n"
@@ -249,13 +254,20 @@ bool print_command_help(std::string_view command) {
     std::cout
         << "Usage: avant evolve [--workload ID] [--operation ID] [--dtype NAME]\n"
         << "                     [--matrix-size N] [--threads N] [--timeout-ms N]\n"
-        << "                     [--json]\n\n"
-        << "Generate a small architecture space, construct each candidate with\n"
+        << "                     [--max-candidates N] [--thread-options LIST]\n"
+        << "                     [--unit-options LIST] [--queue-depths LIST]\n"
+        << "                     [--no-parallel] [--no-software-gpu]\n"
+        << "                     [--no-wide] [--no-hierarchical] [--json]\n\n"
+        << "Generate a bounded architecture space, construct each candidate with\n"
         << "the artificial hardware construction engine, execute real local\n"
         << "workloads, and select the fastest measured candidate. This command is\n"
-        << "experimental: it is a rule-based architecture search, not an\n"
-        << "autotuner, and it never reports software GPU execution as physical\n"
-        << "GPU acceleration.\n\n"
+        << "experimental: it is a deterministic rule-based mutation search, not\n"
+        << "an autotuner, and it never reports software GPU execution as\n"
+        << "physical GPU acceleration.\n\n"
+        << "Search options accept comma-separated positive integers, for example\n"
+        << "--thread-options 1,2,4 --unit-options 1,2 --queue-depths 1,4,8.\n"
+        << "The recommendation is not applied; construction and deployment need\n"
+        << "explicit user approval.\n\n"
         << "Workload labels: general, inference, training, fine-tuning,\n"
         << "attention, memory-intensive. Every operation in the compute catalog\n"
         << "executes with its advertised dtypes on CPU. matmul with uint64 keeps\n"
@@ -410,6 +422,32 @@ bool parse_uint(std::string_view text, std::uint64_t& value) {
   const char* end = text.data() + text.size();
   const auto result = std::from_chars(begin, end, value);
   return result.ec == std::errc{} && result.ptr == end;
+}
+
+bool parse_uint_list(std::string_view text, std::vector<unsigned>& values,
+                     unsigned maximum) {
+  values.clear();
+  std::size_t start = 0;
+  while (start <= text.size()) {
+    const std::size_t comma = text.find(',', start);
+    const std::string_view item =
+        text.substr(start, comma == std::string_view::npos
+                               ? text.size() - start
+                               : comma - start);
+    if (item.empty()) {
+      return false;
+    }
+    std::uint64_t parsed = 0;
+    if (!parse_uint(item, parsed) || parsed == 0 || parsed > maximum) {
+      return false;
+    }
+    values.push_back(static_cast<unsigned>(parsed));
+    if (comma == std::string_view::npos) {
+      break;
+    }
+    start = comma + 1;
+  }
+  return !values.empty();
 }
 
 bool read_text_input(std::string_view path, std::string& contents,
@@ -1007,7 +1045,7 @@ _avant() {
     --framework) COMPREPLY=( $(compgen -W "native-cli" -- "${cur}") ); return 0 ;;
     --spec) COMPREPLY=( $(compgen -f -- "${cur}") ); return 0 ;;
   esac
-  COMPREPLY=( $(compgen -W "--json --format --no-color --logo --help --version --request --timeout-ms --matrix-size --threads --ram-mb --cpu-cores --ram-gb --gpu-count --vram-gb --vram-mb --workload --operation --profile --profile-file --dtype --framework --queue --memory-space" -- "${cur}") )
+  COMPREPLY=( $(compgen -W "--json --format --no-color --logo --help --version --request --timeout-ms --matrix-size --threads --ram-mb --cpu-cores --ram-gb --gpu-count --vram-gb --vram-mb --workload --operation --profile --profile-file --dtype --framework --queue --memory-space --from --to --bytes --max-candidates --thread-options --unit-options --queue-depths --no-parallel --no-software-gpu --no-wide --no-hierarchical" -- "${cur}") )
 }
 complete -F _avant avant
 )";
@@ -1025,8 +1063,8 @@ _avant() {
         completion) _values 'shell' bash zsh fish ;;
         plan) _arguments '--workload=[workload]' '--operation=[operation]' '--framework=[framework]' '--cpu-cores=[CPU cores]' '--ram-gb=[RAM GiB]' '--ram-mb=[RAM MiB]' '--gpu-count=[GPU count]' '--vram-gb=[VRAM GiB]' '--vram-mb=[VRAM MiB]' '--request=[request JSON]' '--json[emit JSON]' '--no-color[accepted; output is monochrome]' ;;
         fabric) _arguments 'create[create artificial hardware]' '--spec=[hardware definition]' '--json[emit JSON]' '--no-color[accepted; output is monochrome]' ;;
-        evolve) _arguments '--workload=[workload class]' '--operation=[operation]' '--dtype=[dtype]' '--matrix-size=[matrix size]' '--threads=[target threads]' '--timeout-ms=[timeout]' '--json[emit JSON]' '--no-color[accepted; output is monochrome]' ;;
-        hardware) _arguments 'profiles[list hardware profiles]' 'operations[list CPU tensor operations]' 'components[list processing-unit kinds]' 'construct[compile an architecture]' 'compile[compile an architecture]' 'execute[construct and execute]' 'build[validate a hardware profile]' '--spec=[hardware definition]' '--profile=[profile]' '--profile-file=[profile JSON]' '--cpu-cores=[CPU cores]' '--ram-gb=[RAM GiB]' '--ram-mb=[RAM MiB]' '--gpu-count=[GPU count]' '--vram-gb=[VRAM GiB]' '--vram-mb=[VRAM MiB]' '--operation=[operation]' '--dtype=[dtype]' '--queue=[queue id]' '--workload=[workload document]' '--memory-space=[memory space id]' '--json[emit JSON]' '--no-color[accepted; output is monochrome]' ;;
+        evolve) _arguments '--workload=[workload class]' '--operation=[operation]' '--dtype=[dtype]' '--matrix-size=[matrix size]' '--threads=[target threads]' '--timeout-ms=[timeout]' '--max-candidates=[candidate limit]' '--thread-options=[comma-separated threads]' '--unit-options=[comma-separated units]' '--queue-depths=[comma-separated depths]' '--no-parallel[exclude parallel candidates]' '--no-software-gpu[exclude software GPU candidates]' '--no-wide[exclude wide composition]' '--no-hierarchical[exclude hierarchy probe]' '--json[emit JSON]' '--no-color[accepted; output is monochrome]' ;;
+        hardware) _arguments 'profiles[list hardware profiles]' 'operations[list CPU tensor operations]' 'components[list processing-unit kinds]' 'construct[compile an architecture]' 'compile[compile an architecture]' 'execute[construct and execute]' 'transfer[measure a memory transfer]' 'build[validate a hardware profile]' '--spec=[hardware definition]' '--profile=[profile]' '--profile-file=[profile JSON]' '--cpu-cores=[CPU cores]' '--ram-gb=[RAM GiB]' '--ram-mb=[RAM MiB]' '--gpu-count=[GPU count]' '--vram-gb=[VRAM GiB]' '--vram-mb=[VRAM MiB]' '--operation=[operation]' '--dtype=[dtype]' '--queue=[queue id]' '--workload=[workload document]' '--memory-space=[memory space id]' '--from=[source space]' '--to=[destination space]' '--bytes=[transfer bytes]' '--json[emit JSON]' '--no-color[accepted; output is monochrome]' ;;
         run) _arguments '--workload=[workload]' '--matrix-size=[matrix size]' '--threads=[threads]' '--ram-mb=[RAM MiB]' '--timeout-ms=[timeout]' '--json[emit JSON]' '--no-color[accepted; output is monochrome]' ;;
         *) _arguments '--json[emit JSON]' '--format=[text or json]' '--no-color[accepted; output is monochrome]' '--logo[print ASCII logo]' ;;
       esac
@@ -1053,6 +1091,14 @@ complete -c avant -n '__fish_seen_subcommand_from evolve' -l dtype -r -d 'Data t
 complete -c avant -n '__fish_seen_subcommand_from evolve' -l matrix-size -r -d 'Matrix size'
 complete -c avant -n '__fish_seen_subcommand_from evolve' -l threads -r -d 'Target threads'
 complete -c avant -n '__fish_seen_subcommand_from evolve' -l timeout-ms -r -d 'Timeout milliseconds'
+complete -c avant -n '__fish_seen_subcommand_from evolve' -l max-candidates -r -d 'Candidate limit'
+complete -c avant -n '__fish_seen_subcommand_from evolve' -l thread-options -r -d 'Comma-separated thread options'
+complete -c avant -n '__fish_seen_subcommand_from evolve' -l unit-options -r -d 'Comma-separated unit counts'
+complete -c avant -n '__fish_seen_subcommand_from evolve' -l queue-depths -r -d 'Comma-separated queue depths'
+complete -c avant -n '__fish_seen_subcommand_from evolve' -l no-parallel -d 'Exclude parallel candidates'
+complete -c avant -n '__fish_seen_subcommand_from evolve' -l no-software-gpu -d 'Exclude software GPU candidates'
+complete -c avant -n '__fish_seen_subcommand_from evolve' -l no-wide -d 'Exclude wide composition'
+complete -c avant -n '__fish_seen_subcommand_from evolve' -l no-hierarchical -d 'Exclude hierarchy probe'
 complete -c avant -n '__fish_seen_subcommand_from plan' -l workload -r -a 'cpu-matmul cpu-tensor' -d 'Workload'
 complete -c avant -n '__fish_seen_subcommand_from plan' -l framework -r -a 'native-cli' -d 'Framework'
 complete -c avant -n '__fish_seen_subcommand_from plan' -l cpu-cores -r -d 'CPU cores'
@@ -1063,7 +1109,7 @@ complete -c avant -n '__fish_seen_subcommand_from plan' -l vram-gb -r -d 'VRAM G
 complete -c avant -n '__fish_seen_subcommand_from plan' -l vram-mb -r -d 'VRAM MiB'
 complete -c avant -n '__fish_seen_subcommand_from plan' -l request -r -d 'Request JSON'
 complete -c avant -n '__fish_seen_subcommand_from fabric' -l spec -r -d 'Hardware definition'
-complete -c avant -n '__fish_seen_subcommand_from hardware' -a 'profiles operations components construct compile execute build' -d 'Hardware subcommand'
+complete -c avant -n '__fish_seen_subcommand_from hardware' -a 'profiles operations components construct compile execute transfer build' -d 'Hardware subcommand'
 complete -c avant -n '__fish_seen_subcommand_from hardware' -l spec -r -d 'Hardware definition'
 complete -c avant -n '__fish_seen_subcommand_from hardware' -l profile -r -a 'general inference training fine-tuning' -d 'Hardware profile'
 complete -c avant -n '__fish_seen_subcommand_from hardware' -l profile-file -r -d 'Profile JSON'
@@ -1072,6 +1118,9 @@ complete -c avant -n '__fish_seen_subcommand_from hardware' -l dtype -r -d 'Data
 complete -c avant -n '__fish_seen_subcommand_from hardware' -l queue -r -d 'Queue id'
 complete -c avant -n '__fish_seen_subcommand_from hardware' -l workload -r -d 'Workload JSON'
 complete -c avant -n '__fish_seen_subcommand_from hardware' -l memory-space -r -d 'Memory space id'
+complete -c avant -n '__fish_seen_subcommand_from hardware' -l from -r -d 'Source memory space'
+complete -c avant -n '__fish_seen_subcommand_from hardware' -l to -r -d 'Destination memory space'
+complete -c avant -n '__fish_seen_subcommand_from hardware' -l bytes -r -d 'Transfer size in bytes'
 complete -c avant -n '__fish_seen_subcommand_from hardware' -l matrix-size -r -d 'Matrix size'
 complete -c avant -n '__fish_seen_subcommand_from hardware' -l threads -r -d 'Threads'
 complete -c avant -n '__fish_seen_subcommand_from hardware' -l timeout-ms -r -d 'Timeout milliseconds'
@@ -1212,6 +1261,9 @@ void print_evolution(const avant::EvolutionReport& report, const Style& style) {
              report.recommendation_speedup > 0.0
                  ? format_units(report.recommendation_speedup) + "x"
                  : "-"},
+            {"Selected", report.selection.candidate.empty()
+                             ? "none"
+                             : report.selection.candidate},
             {"Applied", report.applied ? "yes" : "no (approval required)"}},
            style);
   std::cout << "\n" << style.bold("Workload analysis") << "\n";
@@ -1230,15 +1282,16 @@ void print_evolution(const avant::EvolutionReport& report, const Style& style) {
   };
   std::vector<std::vector<std::string>> rows;
   for (const auto& candidate : report.candidates) {
-    rows.push_back({candidate.id, candidate.strategy, candidate.kind,
-                    candidate.executable ? "yes" : "no",
+    rows.push_back({candidate.id, candidate.strategy, candidate.mutation,
+                    candidate.kind, candidate.executable ? "yes" : "no",
                     candidate.succeeded ? "yes" : "no",
                     candidate.wall_time_us == 0
                         ? "-"
                         : std::to_string(candidate.wall_time_us),
                     speedup_text(candidate.speedup_vs_reference)});
   }
-  print_table({"ID", "STRATEGY", "KIND", "EXEC", "RUN", "WALL_US", "SPEEDUP"},
+  print_table({"ID", "STRATEGY", "MUTATION", "KIND", "EXEC", "RUN", "WALL_US",
+               "SPEEDUP"},
               rows, style);
   if (!report.recommendation_reason.empty()) {
     std::cout << "\n" << report.recommendation_reason << "\n";
@@ -1276,6 +1329,10 @@ int command_evolve(const Invocation& invocation) {
   bool have_matrix = false;
   bool have_threads = false;
   bool have_timeout = false;
+  bool have_max_candidates = false;
+  bool have_thread_options = false;
+  bool have_unit_options = false;
+  bool have_queue_depths = false;
 
   for (std::size_t index = 0; index < invocation.args.size(); ++index) {
     const auto arg = invocation.args[index];
@@ -1284,9 +1341,27 @@ int command_evolve(const Invocation& invocation) {
                   "unexpected evolve argument: " + std::string(arg),
                   invocation.global, kExitUsage);
     }
+    if (arg == "--no-parallel") {
+      request.search.include_parallel = false;
+      continue;
+    }
+    if (arg == "--no-software-gpu") {
+      request.search.include_software_gpu = false;
+      continue;
+    }
+    if (arg == "--no-wide") {
+      request.search.include_wide_composition = false;
+      continue;
+    }
+    if (arg == "--no-hierarchical") {
+      request.search.include_hierarchical_memory = false;
+      continue;
+    }
     if (arg != "--workload" && arg != "--operation" && arg != "--dtype" &&
         arg != "--matrix-size" && arg != "--threads" &&
-        arg != "--timeout-ms") {
+        arg != "--timeout-ms" && arg != "--max-candidates" &&
+        arg != "--thread-options" && arg != "--unit-options" &&
+        arg != "--queue-depths") {
       return fail("evolve", "usage", "unknown evolve option: " + std::string(arg),
                   invocation.global, kExitUsage);
     }
@@ -1337,12 +1412,54 @@ int command_evolve(const Invocation& invocation) {
       have_dtype = true;
       continue;
     }
+    if (arg == "--thread-options" || arg == "--unit-options" ||
+        arg == "--queue-depths") {
+      bool* seen = arg == "--thread-options"
+                       ? &have_thread_options
+                       : (arg == "--unit-options" ? &have_unit_options
+                                                  : &have_queue_depths);
+      if (*seen) {
+        return fail("evolve", "usage",
+                    std::string(arg) + " may only be specified once",
+                    invocation.global, kExitUsage);
+      }
+      std::vector<unsigned>& values = arg == "--thread-options"
+                                          ? request.search.thread_options
+                                          : (arg == "--unit-options"
+                                                 ? request.search.unit_options
+                                                 : request.search.queue_depth_options);
+      const unsigned maximum = arg == "--unit-options" ? 16U : 1024U;
+      if (!parse_uint_list(value_text, values, maximum)) {
+        return fail("evolve", "usage",
+                    std::string(arg) +
+                        " requires a comma-separated list of positive integers",
+                    invocation.global, kExitUsage);
+      }
+      *seen = true;
+      continue;
+    }
+
     std::uint64_t value = 0;
     if (!parse_uint(value_text, value)) {
       return fail("evolve", "usage",
                   "invalid value for " + std::string(arg) + ": " +
                       std::string(value_text),
                   invocation.global, kExitUsage);
+    }
+    if (arg == "--max-candidates") {
+      if (have_max_candidates) {
+        return fail("evolve", "usage",
+                    "--max-candidates may only be specified once",
+                    invocation.global, kExitUsage);
+      }
+      if (value == 0 || value > 32) {
+        return fail("evolve", "usage",
+                    "--max-candidates must be between 1 and 32",
+                    invocation.global, kExitUsage);
+      }
+      request.search.max_candidates = static_cast<unsigned>(value);
+      have_max_candidates = true;
+      continue;
     }
     if (arg == "--matrix-size") {
       if (have_matrix) {
@@ -1695,6 +1812,230 @@ int command_hardware_construction(const Invocation& invocation,
   return result.value().succeeded ? kExitOk : kExitExecutionFailed;
 }
 
+int command_hardware_transfer(const Invocation& invocation) {
+  constexpr std::uint64_t kMaxTransferBytes = 64ULL * 1024ULL * 1024ULL;
+  std::string spec_path;
+  std::string from;
+  std::string to;
+  std::uint64_t bytes = 4096;
+  bool have_spec = false;
+  bool have_from = false;
+  bool have_to = false;
+  bool have_bytes = false;
+
+  for (std::size_t index = 1; index < invocation.args.size(); ++index) {
+    const auto arg = invocation.args[index];
+    if (arg == "--spec" || arg.starts_with("--spec=")) {
+      if (have_spec) {
+        return fail("hardware", "usage",
+                    "--spec may only be specified once", invocation.global,
+                    kExitUsage);
+      }
+      if (arg == "--spec") {
+        if (index + 1 >= invocation.args.size()) {
+          return fail("hardware", "usage", "missing value for --spec",
+                      invocation.global, kExitUsage);
+        }
+        spec_path = std::string(invocation.args[++index]);
+      } else {
+        spec_path = std::string(arg.substr(7));
+      }
+      if (spec_path.empty()) {
+        return fail("hardware", "usage", "--spec requires a file path",
+                    invocation.global, kExitUsage);
+      }
+      have_spec = true;
+      continue;
+    }
+    std::string_view option = arg;
+    std::string_view value_text;
+    const auto equals = arg.find('=');
+    if (equals != std::string_view::npos) {
+      option = arg.substr(0, equals);
+      value_text = arg.substr(equals + 1);
+    }
+    if (option != "--from" && option != "--to" && option != "--bytes") {
+      return fail("hardware", "usage",
+                  "unknown transfer option: " + std::string(arg),
+                  invocation.global, kExitUsage);
+    }
+    if (value_text.empty() && equals == std::string_view::npos) {
+      if (index + 1 >= invocation.args.size()) {
+        return fail("hardware", "usage",
+                    "missing value for " + std::string(option),
+                    invocation.global, kExitUsage);
+      }
+      value_text = invocation.args[++index];
+    }
+    if (value_text.empty()) {
+      return fail("hardware", "usage",
+                  std::string(option) + " requires a non-empty value",
+                  invocation.global, kExitUsage);
+    }
+    if (option == "--from") {
+      if (have_from) {
+        return fail("hardware", "usage",
+                    "--from may only be specified once", invocation.global,
+                    kExitUsage);
+      }
+      from = std::string(value_text);
+      have_from = true;
+      continue;
+    }
+    if (option == "--to") {
+      if (have_to) {
+        return fail("hardware", "usage",
+                    "--to may only be specified once", invocation.global,
+                    kExitUsage);
+      }
+      to = std::string(value_text);
+      have_to = true;
+      continue;
+    }
+    if (have_bytes) {
+      return fail("hardware", "usage",
+                  "--bytes may only be specified once", invocation.global,
+                  kExitUsage);
+    }
+    if (!parse_uint(value_text, bytes) || bytes == 0 ||
+        bytes > kMaxTransferBytes) {
+      return fail("hardware", "usage",
+                  "--bytes must be between 1 and " +
+                      std::to_string(kMaxTransferBytes),
+                  invocation.global, kExitUsage);
+    }
+    have_bytes = true;
+  }
+
+  if (!have_spec || !have_from || !have_to) {
+    return fail("hardware", "usage",
+                "hardware transfer requires --spec FILE, --from SPACE and "
+                "--to SPACE",
+                invocation.global, kExitUsage);
+  }
+
+  std::string contents;
+  std::string read_error;
+  if (!read_text_input(spec_path, contents, read_error)) {
+    return fail("hardware", "usage",
+                "cannot read architecture document: " + read_error,
+                invocation.global, kExitUsage);
+  }
+  auto parsed = avant::parse_architecture(contents);
+  if (!parsed.ok()) {
+    return fail("hardware", "usage",
+                "invalid architecture document: " +
+                    parsed.status().to_string(),
+                invocation.global, kExitUsage);
+  }
+  auto compiled = avant::compile_architecture(parsed.value());
+  if (!compiled.ok()) {
+    return fail("hardware", "internal",
+                "architecture compilation failed: " +
+                    compiled.status().to_string(),
+                invocation.global, kExitInternal);
+  }
+  if (!compiled.value().executable) {
+    if (invocation.global.json) {
+      std::cout << avant::to_json(compiled.value()) << "\n";
+    } else {
+      print_compiled(compiled.value(), make_style(invocation.global));
+    }
+    return kExitInfeasible;
+  }
+
+  auto memory = avant::ConstructedMemory::create(compiled.value());
+  if (!memory.ok()) {
+    return fail("hardware", "infeasible",
+                "constructed memory failed: " +
+                    memory.status().to_string(),
+                invocation.global, kExitInfeasible);
+  }
+  auto source = memory.value().allocate(from, bytes);
+  if (!source.ok()) {
+    const bool unknown_space =
+        source.status().code() == avant::StatusCode::not_found;
+    return fail("hardware", unknown_space ? "usage" : "infeasible",
+                "source allocation failed: " + source.status().to_string(),
+                invocation.global,
+                unknown_space ? kExitUsage : kExitInfeasible);
+  }
+  auto destination = memory.value().allocate(to, bytes);
+  if (!destination.ok()) {
+    const bool unknown_space =
+        destination.status().code() == avant::StatusCode::not_found;
+    return fail("hardware", unknown_space ? "usage" : "infeasible",
+                "destination allocation failed: " +
+                    destination.status().to_string(),
+                invocation.global,
+                unknown_space ? kExitUsage : kExitInfeasible);
+  }
+
+  auto* source_bytes = source.value().as<unsigned char>();
+  auto* destination_bytes = destination.value().as<unsigned char>();
+  for (std::uint64_t index = 0; index < bytes; ++index) {
+    source_bytes[index] =
+        static_cast<unsigned char>((index * 31ULL + 7ULL) % 251ULL);
+  }
+  auto transfer = memory.value().transfer(from, to, source_bytes,
+                                           destination_bytes, bytes);
+  if (!transfer.ok()) {
+    const auto code = transfer.status().code();
+    const auto message = "transfer rejected: " + transfer.status().to_string();
+    if (code == avant::StatusCode::invalid_argument ||
+        code == avant::StatusCode::not_found) {
+      return fail("hardware", "usage", message, invocation.global, kExitUsage);
+    }
+    if (code == avant::StatusCode::resource_exhausted ||
+        code == avant::StatusCode::unsupported) {
+      return fail("hardware", "infeasible", message, invocation.global,
+                  kExitInfeasible);
+    }
+    return fail("hardware", "execution_failed", message, invocation.global,
+                kExitExecutionFailed);
+  }
+  if (!transfer.value().verified) {
+    return fail("hardware", "internal",
+                "transfer verification failed: destination bytes differ",
+                invocation.global, kExitInternal);
+  }
+
+  if (invocation.global.json) {
+    std::cout << avant::to_json(transfer.value()) << "\n";
+  } else {
+    const auto style = make_style(invocation.global);
+    std::cout << style.title("Measured memory transfer") << "\n";
+    print_kv({{"From", transfer.value().from},
+              {"To", transfer.value().to},
+              {"Link", transfer.value().link_id.empty()
+                           ? "-"
+                           : transfer.value().link_id},
+              {"Mechanism", transfer.value().mechanism},
+              {"Synchronization", transfer.value().synchronization},
+              {"Bytes", human_bytes(transfer.value().bytes)},
+              {"Duration ns", std::to_string(transfer.value().duration_ns)},
+              {"Duration us",
+               transfer.value().duration_us == 0
+                   ? "<1"
+                   : std::to_string(transfer.value().duration_us)},
+              {"Measured bandwidth",
+               human_bytes(transfer.value().bandwidth_bytes_per_second) + "/s"},
+              {"Declared bandwidth",
+               transfer.value().declared_bandwidth_bytes_per_second == 0
+                   ? "unmeasured"
+                   : human_bytes(
+                         transfer.value().declared_bandwidth_bytes_per_second) +
+                         "/s"},
+              {"Declared latency ns",
+               transfer.value().declared_latency_ns == 0
+                   ? "unmeasured"
+                   : std::to_string(transfer.value().declared_latency_ns)},
+              {"Verified", transfer.value().verified ? "yes" : "no"}},
+             style);
+  }
+  return kExitOk;
+}
+
 int command_hardware(const Invocation& invocation) {
   const auto emit_devices = [&invocation](
                                 const avant::Result<avant::DeviceReport>&
@@ -1773,6 +2114,9 @@ int command_hardware(const Invocation& invocation) {
   }
   if (subcommand == "execute") {
     return command_hardware_construction(invocation, true);
+  }
+  if (subcommand == "transfer") {
+    return command_hardware_transfer(invocation);
   }
   if (subcommand == "profiles") {
     if (invocation.args.size() != 1) {

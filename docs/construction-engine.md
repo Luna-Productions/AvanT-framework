@@ -141,9 +141,14 @@ owner, an alignment, a locality and an allocator name.
 - `allocate(space, bytes, alignment)` with RAII ownership and limit enforcement.
 - `stats(space)` with current and peak bytes.
 - `transfer(from, to, source, destination, bytes)` for measured host-to-host `memcpy`.
+  The returned `MemoryTransferReport` records the selected link, mechanism,
+  synchronization, measured duration in nanoseconds and microseconds, derived bandwidth,
+  declared bandwidth/latency when present, and `verified` after comparing the destination
+  bytes.
 
-Cross-domain transfer is unsupported. Host RAM is never presented as VRAM. A failed
-allocation or transfer does not fabricate capacity.
+A memory-to-memory transfer requires a declared interconnect whose endpoints are both
+host-backed. Cross-domain transfer is unsupported. Host RAM is never presented as VRAM. A
+failed allocation or transfer does not fabricate capacity.
 
 ## 5. Interconnect
 
@@ -156,10 +161,25 @@ Interconnect descriptors connect processing units and memory spaces. They record
 - optional bandwidth and latency, with `measured` indicating whether the values came from
   a real observation.
 
-The engine supports host `memcpy` only. PCIe, NVLink, network and asynchronous transfer
-requests are rejected. A transfer is never modeled as instantaneous: `ConstructedMemory`
-measures duration and derives bandwidth when the operation is performed. Unknown bandwidth
-or latency is reported as zero with `measured: false`, not invented.
+The engine supports host `memcpy` only. An interconnect with a non-host-backed endpoint is
+compiled as unsupported because no device-memory transport exists. PCIe, NVLink, network and
+asynchronous transfer requests are rejected. A transfer is never modeled as instantaneous:
+`ConstructedMemory` measures duration and derives bandwidth when the operation is performed,
+then verifies the destination bytes. Unknown bandwidth or latency is reported as zero with
+`measured: false`, not invented.
+
+### Measuring a transfer
+
+```bash
+avant hardware transfer --spec FILE|- --from host:0 --to host:1 \
+  --bytes 4096 --json
+```
+
+`hardware transfer` compiles the architecture, allocates two host buffers in the named
+spaces, performs the copy, verifies the bytes and emits `avant.transfer/v1`. It exits `0` on
+a verified transfer, `2` when the architecture or allocation is infeasible, and `64` when the
+link or option is invalid. The report is evidence from one local run; it is not a benchmark
+of a physical interconnect.
 
 ## 6. Queues and scheduling
 
@@ -257,9 +277,10 @@ Exit codes:
 
 `execute_workload(device, request)` accepts an `avant.workload/v1` document and
 executes it on a compiled device. It selects a host-backed memory space (default:
-the first available one, or `request.memory_space`), selects a queue, checks the
-worker-thread limit, creates a `ConstructedMemory`, and supplies the compute layer
-with:
+the first available space whose connected units support every graph node, then the
+first space with any executable unit, or `request.memory_space`), selects a queue,
+checks the worker-thread limit, creates a `ConstructedMemory`, and supplies the
+compute layer with:
 
 - an allocator backed by the selected memory space;
 - a unit selector that matches operation and dtype against executable processing

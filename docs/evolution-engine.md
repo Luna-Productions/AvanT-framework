@@ -13,16 +13,27 @@ existing construction engine rather than creating a second device model or CLI.
 
 ```bash
 avant evolve [--workload ID] [--operation ID] [--dtype NAME]
-             [--matrix-size N] [--threads N] [--timeout-ms N] [--json]
+             [--matrix-size N] [--threads N] [--timeout-ms N]
+             [--max-candidates N] [--thread-options LIST]
+             [--unit-options LIST] [--queue-depths LIST]
+             [--no-parallel] [--no-software-gpu] [--no-wide]
+             [--no-hierarchical] [--json]
 ```
 
-Example:
+Examples:
 
 ```bash
 ./build/dev/avant evolve --workload inference --matrix-size 128 --json
 ./build/dev/avant evolve --workload memory-intensive --matrix-size 256
 ./build/dev/avant evolve --workload attention --operation attention --dtype f64 --matrix-size 64
+./build/dev/avant evolve --matrix-size 64 --max-candidates 6 \
+  --thread-options 1,2,4 --unit-options 1,2 --queue-depths 1,4 --json
+./build/dev/avant evolve --matrix-size 64 --no-software-gpu --no-parallel
 ```
+
+`--max-candidates` is bounded to `1..32`. List options are comma-separated positive
+integers; values are clamped to measured CPU capacity and unit counts are bounded to `1..16`.
+Omitting all search options preserves the legacy candidate set.
 
 The command is part of the existing `avant` binary. It does not create a second CLI.
 
@@ -59,9 +70,9 @@ analyze_workload()
       v
 generate_candidates()
   - serial reference
-  - parallel CPU
-  - software tensor GPU
-  - wide software GPU
+  - parallel CPU (one candidate per thread option)
+  - software tensor GPU (unit count x queue depth)
+  - wide software GPU (legacy default space)
   - hierarchical host memory (memory-intensive only)
       |
       v
@@ -95,12 +106,16 @@ cannot be compiled or executed is retained in the report with its rejection evid
 | `hierarchical-host` | One operation-appropriate unit, two host memory spaces | Tests explicit memory hierarchy construction | Executor uses one staging space; no hierarchy speedup claimed |
 
 The unit kind follows the requested operation: matrix for `matmul`, vector for element-wise
-and activation work, reduction for reductions, transform for layout changes, and tensor for
-attention and normalization. The backend follows the operation set: `cpu-matmul` for the
-legacy integer matrix path, `cpu-kernel` for tensor graphs.
+and activation work, reduction for reductions, transform for layout changes, tensor for
+attention and normalization, and general for operations outside the specialized catalog.
+Architecture documents may also declare `specialized` units with an explicit operation set.
+The backend follows the operation set: `cpu-matmul` for the legacy integer matrix path,
+`cpu-kernel` for tensor graphs.
 
 The candidate space is deterministic for the same measured host snapshot. It is deliberately
-small so the report stays explainable.
+bounded so the report stays explainable. Explicit search options add named mutations such as
+`threads=4`, `units=2,threads_per_unit=2,queue_depth=4` and `memory_spaces=2`; the legacy
+candidate set keeps stable IDs and uses its strategy name as the mutation label.
 
 ## 4. Measurement rules
 
@@ -150,7 +165,17 @@ counters, transfer costs and topology evidence.
     "dtype": "uint64",
     "matrix_size": 128,
     "target_threads": 0,
-    "timeout_ms": 0
+    "timeout_ms": 0,
+    "search": {
+      "max_candidates": 8,
+      "thread_options": [],
+      "unit_options": [],
+      "queue_depth_options": [],
+      "include_parallel": true,
+      "include_software_gpu": true,
+      "include_wide_composition": true,
+      "include_hierarchical_memory": true
+    }
   },
   "analysis": {
     "workload_class": "inference",
@@ -167,16 +192,34 @@ counters, transfer costs and topology evidence.
     "parallel_opportunity": true,
     "observations": ["..."]
   },
+  "search": {
+    "max_candidates": 8,
+    "thread_options": [],
+    "unit_options": [],
+    "queue_depth_options": [],
+    "include_parallel": true,
+    "include_software_gpu": true,
+    "include_wide_composition": true,
+    "include_hierarchical_memory": true
+  },
+  "mutations": ["base", "parallel-reference", "software-tensor"],
   "reference_candidate": "reference-serial",
   "recommended_candidate": "parallel-cpu",
   "recommendation_reason": "Recommended 'parallel-cpu' because it produced the lowest measured wall time ...",
   "recommendation_speedup": 1.23,
+  "selection": {
+    "candidate": "",
+    "applied": false,
+    "requires_user_approval": true,
+    "reason": "No candidate was selected; the recommendation requires user approval."
+  },
   "requires_user_approval": true,
   "applied": false,
   "candidates": [
     {
       "id": "reference-serial",
       "strategy": "serial-reference",
+      "mutation": "base",
       "kind": "cpu",
       "backend": "cpu-matmul",
       "state": "completed",
@@ -209,8 +252,9 @@ counters, transfer costs and topology evidence.
 ```
 
 Fields are additive; consumers must ignore unknown members. A report with
-`recommended_candidate: ""` means no architecture was recommended. `applied` is always
-`false`; `requires_user_approval` is always `true`.
+`recommended_candidate: ""` means no architecture was recommended. `selection` is always
+empty in this build because evolution never selects or applies a candidate on its own;
+`applied` is always `false` and `requires_user_approval` is always `true`.
 
 ## 7. What is implemented
 

@@ -842,7 +842,13 @@ void test_compute_engine() {
              avant::compute::unit_kind_supports_operation("reduction",
                                                            "reduce_sum") &&
              avant::compute::unit_kind_supports_operation("transform",
-                                                           "transpose"),
+                                                           "transpose") &&
+             avant::compute::unit_kind_supports_operation("specialized",
+                                                           "attention") &&
+             avant::compute::unit_kind_supports_operation("specialized",
+                                                           "softmax") &&
+             avant::compute::unit_kind_supports_operation("general",
+                                                           "matmul"),
          "processing-unit kinds map to their operation groups");
 
   auto memory = avant::HostMemoryEngine::create(4ULL * 1024ULL * 1024ULL);
@@ -1101,7 +1107,8 @@ void test_compute_engine() {
     ],
     "interconnects": [
       {"id": "link:0", "from": "vpu:0", "to": "host:0", "mechanism": "host_memcpy", "local": true},
-      {"id": "link:1", "from": "tpu:0", "to": "tensor:0", "mechanism": "host_memcpy", "local": true}
+      {"id": "link:1", "from": "tpu:0", "to": "tensor:0", "mechanism": "host_memcpy", "local": true},
+      {"id": "link:2", "from": "vpu:0", "to": "tensor:0", "mechanism": "host_memcpy", "local": true}
     ],
     "queues": [{"id": "queue:0", "depth": 4, "policy": "fifo"}],
     "scheduling": {"policy": "fifo", "isolation": "process-local"}
@@ -1149,6 +1156,15 @@ void test_compute_engine() {
          "registry snapshot returns an owned device copy");
   expect(!registry.snapshot("missing-device").ok(),
          "registry snapshot reports an unknown device");
+  avant::DeviceWorkloadRequest auto_request;
+  auto_request.document = workload;
+  auto_request.threads = 1;
+  auto auto_report = avant::execute_workload(
+      registry, "heterogeneous-compute-test", auto_request);
+  expect(auto_report.ok() && auto_report.value().succeeded &&
+             auto_report.value().memory_space == "tensor:0",
+         "workload auto-selects a memory space that supports every node");
+
   avant::DeviceWorkloadRequest request;
   request.document = workload;
   request.memory_space = "tensor:0";
@@ -1347,6 +1363,143 @@ void test_construction_engine() {
         expect(memory.value().stats("host:0").current_bytes == 0,
                "allocation release returns all accounted bytes");
       }
+    }
+  }
+
+  const std::string split_spec = R"({
+    "schema": "avant.architecture/v1",
+    "id": "split-memory-test",
+    "kind": "cpu",
+    "backend": "cpu-kernel",
+    "processing_units": [
+      {"id": "mpu:matrix", "kind": "matrix", "count": 1, "threads": 1,
+       "operations": ["matmul"], "dtypes": ["f64"]},
+      {"id": "vpu:vector", "kind": "vector", "count": 1, "threads": 1,
+       "operations": ["add"], "dtypes": ["f64"]}
+    ],
+    "memory_spaces": [
+      {"id": "host:matrix", "domain": "host_ram", "bytes": 8388608},
+      {"id": "host:vector", "domain": "host_ram", "bytes": 8388608}
+    ],
+    "interconnects": [
+      {"id": "link:matrix", "from": "mpu:matrix", "to": "host:matrix"},
+      {"id": "link:vector", "from": "vpu:vector", "to": "host:vector"},
+      {"id": "link:memory", "from": "host:matrix", "to": "host:vector",
+       "mechanism": "host_memcpy", "synchronization": "synchronous",
+       "bandwidth_bytes_per_second": 1000000000, "latency_ns": 100,
+       "measured": true}
+    ],
+    "queues": [{"id": "queue:0", "depth": 2, "policy": "fifo"}]
+  })";
+  auto split_parsed = avant::parse_architecture(split_spec);
+  expect(split_parsed.ok(), "split-memory architecture parses");
+  if (split_parsed.ok()) {
+    auto split = avant::compile_architecture(split_parsed.value());
+    expect(split.ok() && split.value().executable,
+           "split-memory architecture compiles");
+    if (split.ok()) {
+      auto memory = avant::ConstructedMemory::create(split.value());
+      expect(memory.ok(), "split-memory spaces construct");
+      if (memory.ok()) {
+        auto left = memory.value().allocate("host:matrix", 4096);
+        auto right = memory.value().allocate("host:vector", 4096);
+        expect(left.ok() && right.ok(), "split-memory allocations succeed");
+        if (left.ok() && right.ok()) {
+          auto* source = left.value().as<unsigned char>();
+          auto* destination = right.value().as<unsigned char>();
+          for (std::size_t index = 0; index < 4096; ++index) {
+            source[index] = static_cast<unsigned char>(index % 251);
+          }
+          auto transfer = memory.value().transfer(
+              "host:matrix", "host:vector", source, destination, 4096);
+          expect(transfer.ok() && transfer.value().link_id == "link:memory" &&
+                     transfer.value().measured && transfer.value().verified &&
+                     transfer.value().duration_ns >=
+                         transfer.value().duration_us * 1000ULL &&
+                     transfer.value().declared_bandwidth_bytes_per_second ==
+                         1000000000 &&
+                     transfer.value().declared_latency_ns == 100 &&
+                     std::memcmp(source, destination, 4096) == 0,
+                 "cross-space transfer uses the compiled interconnect");
+          auto zero_transfer = memory.value().transfer(
+              "host:matrix", "host:vector", source, destination, 0);
+          expect(!zero_transfer.ok() &&
+                     zero_transfer.status().code() ==
+                         avant::StatusCode::invalid_argument,
+                 "zero-byte transfer is rejected");
+          auto overlapping = memory.value().transfer(
+              "host:matrix", "host:matrix", source, source + 1, 8);
+          expect(!overlapping.ok() &&
+                     overlapping.status().code() ==
+                         avant::StatusCode::invalid_argument,
+                 "overlapping transfer is rejected");
+        }
+      }
+
+      auto add_graph = avant::compute::make_benchmark_graph("add", "f64", 8);
+      expect(add_graph.ok(), "add workload graph builds");
+      if (add_graph.ok()) {
+        avant::DeviceWorkloadRequest wrong_space;
+        wrong_space.document = avant::compute::to_json(add_graph.value());
+        wrong_space.memory_space = "host:matrix";
+        auto rejected = avant::execute_workload(split.value(), wrong_space);
+        expect(rejected.ok() && !rejected.value().succeeded,
+               "workload rejects a memory space with no compatible unit");
+
+        avant::DeviceWorkloadRequest right_space;
+        right_space.document = avant::compute::to_json(add_graph.value());
+        right_space.memory_space = "host:vector";
+        auto accepted = avant::execute_workload(split.value(), right_space);
+        expect(accepted.ok() && accepted.value().succeeded &&
+                   accepted.value().memory_space == "host:vector",
+               "workload executes through the connected memory space");
+      }
+
+      avant::DeviceExecutionRequest matrix;
+      matrix.operation = "matmul";
+      matrix.dtype = "f64";
+      matrix.matrix_size = 8;
+      auto matrix_report = avant::execute_device(split.value(), matrix);
+      expect(matrix_report.ok() && matrix_report.value().succeeded &&
+                 matrix_report.value().memory_space == "host:matrix",
+             "device execution selects memory connected to its unit");
+    }
+  }
+
+  auto specialized = avant::parse_architecture(R"({
+    "schema": "avant.architecture/v1",
+    "id": "specialized-attention-test",
+    "kind": "cpu",
+    "backend": "cpu-kernel",
+    "processing_units": [
+      {"id": "spu:0", "kind": "specialized", "count": 1, "threads": 1,
+       "operations": ["attention"], "dtypes": ["f64"]}
+    ],
+    "memory_spaces": [
+      {"id": "host:0", "domain": "host_ram", "bytes": 8388608}
+    ],
+    "interconnects": [
+      {"id": "link:host", "from": "spu:0", "to": "host:0"}
+    ],
+    "queues": [{"id": "queue:0"}]
+  })");
+  expect(specialized.ok(), "specialized architecture parses");
+  if (specialized.ok()) {
+    auto compiled = avant::compile_architecture(specialized.value());
+    expect(compiled.ok() && compiled.value().executable &&
+               compiled.value().processing_units.front().backend ==
+                   "cpu-kernel",
+           "specialized attention unit compiles on the CPU kernel backend");
+    if (compiled.ok()) {
+      avant::DeviceExecutionRequest request;
+      request.operation = "attention";
+      request.dtype = "f64";
+      request.matrix_size = 4;
+      request.threads = 1;
+      auto report = avant::execute_device(compiled.value(), request);
+      expect(report.ok() && report.value().succeeded &&
+                 report.value().processing_unit == "spu:0",
+             "specialized attention unit executes a real workload");
     }
   }
 
@@ -1820,6 +1973,53 @@ void test_evolution_engine() {
     expect(has_reference, "candidate space includes a serial reference");
     expect(has_parallel, "candidate space includes a parallel CPU candidate");
     expect(has_tensor, "candidate space includes a software tensor candidate");
+
+    const auto defaults = avant::generate_default_candidates(analysis.value());
+    expect(!defaults.empty() && defaults.front().mutation == "base",
+           "default candidate wrapper labels the reference mutation");
+    bool default_mutations = true;
+    for (const auto& candidate : defaults) {
+      default_mutations = default_mutations && !candidate.mutation.empty();
+    }
+    expect(default_mutations,
+           "default candidate wrapper labels every mutation");
+
+    avant::EvolutionSearchSpace search;
+    search.max_candidates = 6;
+    search.thread_options = {1, 2};
+    search.unit_options = {1, 2};
+    search.queue_depth_options = {1, 4};
+    const auto mutated =
+        avant::generate_candidates(analysis.value(), search);
+    expect(mutated.size() == 6,
+           "bounded search honors the candidate limit");
+    bool has_two_units = false;
+    bool has_depth_four = false;
+    for (const auto& candidate : mutated) {
+      expect(!candidate.mutation.empty(),
+             "mutated candidate describes its mutation");
+      has_two_units = has_two_units ||
+                      candidate.mutation.find("units=2") != std::string::npos;
+      has_depth_four =
+          has_depth_four ||
+          candidate.mutation.find("queue_depth=4") != std::string::npos;
+    }
+    expect(has_two_units && has_depth_four,
+           "mutations cover unit count and queue depth axes");
+
+    auto no_software = analysis.value();
+    avant::EvolutionSearchSpace filtered;
+    filtered.max_candidates = 4;
+    filtered.thread_options = {1, 2};
+    filtered.include_software_gpu = false;
+    const auto filtered_candidates =
+        avant::generate_candidates(no_software, filtered);
+    bool filtered_tensor = false;
+    for (const auto& candidate : filtered_candidates) {
+      filtered_tensor = filtered_tensor || candidate.spec.kind == "software_gpu";
+    }
+    expect(!filtered_tensor,
+           "search flags can exclude software GPU candidates");
   }
 
   auto memory_request = request;
@@ -1853,6 +2053,10 @@ void test_evolution_engine() {
            "recommended candidate is not slower than the serial reference");
     expect(report.value().requires_user_approval && !report.value().applied,
            "evolution never applies a recommendation without user approval");
+    expect(report.value().selection.candidate.empty() &&
+               !report.value().selection.applied &&
+               report.value().selection.requires_user_approval,
+           "recommendation stays separate from explicit selection");
     bool any_success = false;
     for (const auto& candidate : report.value().candidates) {
       any_success = any_success || candidate.succeeded;
@@ -1877,6 +2081,27 @@ void test_evolution_engine() {
     expect(json.find("\"maturity\": \"experimental\"") !=
                std::string::npos,
            "evolution JSON labels maturity");
+    expect(json.find("\"selection\": {") != std::string::npos,
+           "evolution JSON exposes selection separately");
+  }
+
+  avant::EvolutionRequest custom = request;
+  custom.search.max_candidates = 5;
+  custom.search.thread_options = {1, 2};
+  custom.search.unit_options = {1, 2};
+  custom.search.queue_depth_options = {1, 4};
+  auto custom_report = avant::evolve_architecture(custom);
+  expect(custom_report.ok(), "configurable evolution succeeds");
+  if (custom_report.ok()) {
+    expect(custom_report.value().search.max_candidates == 5 &&
+               custom_report.value().search.unit_options.size() == 2,
+           "report preserves the requested search space");
+    expect(!custom_report.value().mutations.empty(),
+           "report lists generated mutations");
+    const std::string custom_json = avant::to_json(custom_report.value());
+    expect(custom_json.find("\"search\": {") != std::string::npos &&
+               custom_json.find("\"mutations\":") != std::string::npos,
+           "evolution JSON exposes search space and mutations");
   }
 
   avant::EvolutionRequest unsupported;

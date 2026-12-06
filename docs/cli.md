@@ -52,6 +52,7 @@ Add `build/dev` to `PATH`, or install with `cmake --install build/dev --prefix /
 | `avant hardware construct --spec FILE\|-` | Compile an `avant.architecture/v1` composition (`avant.compiled/v1`). |
 | `avant hardware compile --spec FILE\|-` | Alias for `construct`. |
 | `avant hardware execute --spec FILE\|-` | Compile, register and execute one workload. Emits `avant.execution/v1` for the legacy matrix path or `avant.workload-execution/v1` with `--workload`. |
+| `avant hardware transfer --spec FILE\|- --from ID --to ID` | Measure and verify a host-memory transfer over a compiled interconnect (`avant.transfer/v1`). |
 | `avant evolve` | Generate, construct, measure and compare artificial architectures (`avant.evolution/v1`, experimental). |
 | `avant plan` | Evaluate a workload, operation, framework and CPU/RAM/GPU request, or a `avant.request/v1` document. |
 | `avant run` | Execute the deterministic `cpu-matmul` workload with optional timeout and report measurements. |
@@ -97,9 +98,14 @@ avant hardware execute --spec tests/fixtures/architecture-software-gpu-v1.json -
 avant hardware execute --spec tests/fixtures/heterogeneous-architecture.json \
   --workload tests/fixtures/workload-attention.json --memory-space tensor:0 --threads 2 --json
 cat tests/fixtures/architecture-cpu-v1.json | avant hardware execute --spec - --json
+avant hardware transfer --spec tests/fixtures/architecture-memory-transfer.json \
+  --from host:0 --to host:1 --bytes 4096 --json
 avant evolve --workload inference --matrix-size 128
 avant evolve --workload inference --matrix-size 128 --json | jq '.recommended_candidate'
 avant evolve --workload attention --operation attention --dtype f64 --matrix-size 64
+avant evolve --matrix-size 64 --max-candidates 6 --thread-options 1,2,4 \
+  --unit-options 1,2 --queue-depths 1,4 --json
+avant evolve --matrix-size 64 --no-software-gpu --no-parallel --json
 avant hardware build --profile training --json
 avant plan --cpu-cores 4 --ram-gb 16
 avant plan --cpu-cores 2 --ram-mb 512 --workload cpu-matmul --operation matmul --framework native-cli
@@ -151,20 +157,28 @@ capability is unavailable, and `64` for an invalid document. A compiled device i
 real workload; a successful execution moves it to `available` and reports the selected
 processing unit, queue, memory space, backend and execution class. With `--workload FILE|-`,
 it parses an `avant.workload/v1` graph and emits `avant.workload-execution/v1`; with
-`--memory-space ID` it selects a host-backed memory space such as `tensor:0`. A
+`--memory-space ID` it selects a host-backed memory space such as `tensor:0`;
+without it, the runtime chooses the first host-backed space whose connected units
+support every node in the graph. A
 `software_gpu` composition executes through the CPU backend and reports
-`software_emulation: true`; it is never presented as physical GPU acceleration. See
+`software_emulation: true`; it is never presented as physical GPU acceleration.
+`hardware transfer` performs a bounded host-memory copy over a compiled interconnect,
+returns measured duration and bandwidth, and verifies the destination bytes before
+reporting `verified: true`. A missing or non-host interconnect is rejected. See
 [construction-engine.md](construction-engine.md) and
 [compute-engine.md](compute-engine.md).
 
-`evolve` analyzes the requested workload against measured local capacity, generates a small
+`evolve` analyzes the requested workload against measured local capacity, generates a bounded
 rule-based architecture space, constructs each candidate, executes every executable candidate
-and recommends the fastest measured result. It emits `avant.evolution/v1` with `maturity:
-experimental`, real wall-time and checksum evidence, candidate rejection reasons, bottlenecks,
-recommendations, limitations and an explicit approval gate (`requires_user_approval: true`,
-`applied: false`). It exits `0` when a recommendation is produced, `2` when none is
-executable, and `3` when execution was attempted but none succeeded. It never labels a
-CPU-backed software GPU as physical acceleration. See
+and recommends the fastest measured result. `--max-candidates`, `--thread-options`,
+`--unit-options` and `--queue-depths` bound the mutation space; `--no-parallel`,
+`--no-software-gpu`, `--no-wide` and `--no-hierarchical` remove candidate families. It emits
+`avant.evolution/v1` with `maturity: experimental`, the requested `search` space, per-candidate
+`mutation` labels, real wall-time and checksum evidence, candidate rejection reasons,
+bottlenecks, recommendations, limitations, a separate `selection` object and an explicit
+approval gate (`requires_user_approval: true`, `applied: false`). It exits `0` when a
+recommendation is produced, `2` when none is executable, and `3` when execution was attempted
+but none succeeded. It never labels a CPU-backed software GPU as physical acceleration. See
 [evolution-engine.md](evolution-engine.md).
 
 `fabric --spec FILE|-` and `fabric create --spec FILE|-` apply an
@@ -210,6 +224,7 @@ Successful JSON payloads retain their existing contracts:
 - `avant.compiled/v1` from `hardware construct` / `hardware compile`
 - `avant.execution/v1` from `hardware execute`
 - `avant.workload-execution/v1` from `hardware execute --workload`
+- `avant.transfer/v1` from `hardware transfer`
 - `avant.evolution/v1` from `evolve`
 - `avant.plan/v1` from `plan`
 - `avant.execution/v1` from `run`

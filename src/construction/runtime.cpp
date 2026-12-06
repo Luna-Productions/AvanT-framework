@@ -5,8 +5,10 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdint>
 #include <cstring>
 #include <limits>
+#include <map>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -30,29 +32,105 @@ bool dtype_matches(std::string_view left, std::string_view right) {
              compute::dtype_name(parsed_right.value());
 }
 
+bool unit_linked_to_space(const CompiledDevice& device,
+                          std::string_view unit_id,
+                          std::string_view space_id);
+
 const CompiledProcessingUnit* select_unit(const CompiledDevice& device,
-                                          const DeviceExecutionRequest& request) {
+                                          const DeviceExecutionRequest& request,
+                                          std::string_view space_id = {}) {
   for (const auto& unit : device.processing_units) {
-    if (unit.executable && contains(unit.operations, request.operation) &&
-        std::any_of(unit.dtypes.begin(), unit.dtypes.end(),
-                    [&request](const std::string& configured) {
-                      return dtype_matches(configured, request.dtype);
-                    })) {
-      return &unit;
+    if (!unit.executable || !contains(unit.operations, request.operation) ||
+        !std::any_of(unit.dtypes.begin(), unit.dtypes.end(),
+                     [&request](const std::string& configured) {
+                       return dtype_matches(configured, request.dtype);
+                     })) {
+      continue;
     }
+    if (!space_id.empty() && !unit_linked_to_space(device, unit.id, space_id)) {
+      continue;
+    }
+    return &unit;
   }
   return nullptr;
 }
 
-const CompiledMemorySpace* select_memory(const CompiledDevice& device,
-                                         std::string_view id = {}) {
-  for (const auto& space : device.memory_spaces) {
-    if (space.available && space.host_backed &&
-        (id.empty() || space.id == id)) {
-      return &space;
+bool unit_linked_to_space(const CompiledDevice& device,
+                          std::string_view unit_id,
+                          std::string_view space_id) {
+  for (const auto& link : device.interconnects) {
+    if (!link.supported) {
+      continue;
+    }
+    if ((link.from == unit_id && link.to == space_id) ||
+        (link.from == space_id && link.to == unit_id)) {
+      return true;
     }
   }
-  return nullptr;
+  return false;
+}
+
+bool space_has_executable_unit(const CompiledDevice& device,
+                               std::string_view space_id) {
+  for (const auto& unit : device.processing_units) {
+    if (unit.executable && unit_linked_to_space(device, unit.id, space_id)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool space_supports_graph(const CompiledDevice& device,
+                          std::string_view space_id,
+                          const compute::ComputeGraph& graph) {
+  std::map<std::string, compute::DType> dtypes;
+  for (const auto& input : graph.inputs) {
+    dtypes[input.id] = input.dtype;
+  }
+  std::vector<bool> resolved(graph.nodes.size(), false);
+  std::size_t remaining = graph.nodes.size();
+  bool progress = true;
+  while (remaining > 0 && progress) {
+    progress = false;
+    for (std::size_t index = 0; index < graph.nodes.size(); ++index) {
+      if (resolved[index]) {
+        continue;
+      }
+      const auto& node = graph.nodes[index];
+      if (!std::all_of(node.inputs.begin(), node.inputs.end(),
+                       [&dtypes](const std::string& input) {
+                         return dtypes.contains(input);
+                       })) {
+        continue;
+      }
+      const std::string dtype_name =
+          compute::dtype_name(dtypes[node.inputs.front()]);
+      bool found = false;
+      for (const auto& unit : device.processing_units) {
+        if (!unit.executable || !contains(unit.operations, node.operation) ||
+            !unit_linked_to_space(device, unit.id, space_id) ||
+            (unit.backend == "cpu-kernel" && device.backend == "cpu-matmul")) {
+          continue;
+        }
+        if (std::any_of(unit.dtypes.begin(), unit.dtypes.end(),
+                        [&dtype_name](const std::string& configured) {
+                          return dtype_matches(configured, dtype_name);
+                        })) {
+          found = true;
+          break;
+        }
+      }
+      if (!found) {
+        return false;
+      }
+      dtypes[node.id] = dtypes[node.inputs.front()];
+      resolved[index] = true;
+      --remaining;
+      progress = true;
+    }
+  }
+  // A cycle cannot be routed; leave it to execution to report the cycle.
+  return true;
 }
 
 const CompiledQueue* select_queue(const CompiledDevice& device,
@@ -181,17 +259,28 @@ Result<ExecutionReport> execute_device(
                       "' is not executable; construction did not validate a "
                       "runtime path");
   }
-  const CompiledProcessingUnit* unit = select_unit(device, request);
-  if (unit == nullptr) {
-    return Status(StatusCode::unsupported,
-                  "no executable processing unit supports operation '" +
-                      request.operation + "' with dtype '" + request.dtype +
-                      "'");
+  const CompiledProcessingUnit* unit = nullptr;
+  const CompiledMemorySpace* memory = nullptr;
+  for (const auto& space : device.memory_spaces) {
+    if (!space.available || !space.host_backed) {
+      continue;
+    }
+    unit = select_unit(device, request, space.id);
+    if (unit != nullptr) {
+      memory = &space;
+      break;
+    }
   }
-  const CompiledMemorySpace* memory = select_memory(device);
-  if (memory == nullptr) {
+  if (unit == nullptr) {
+    if (select_unit(device, request) == nullptr) {
+      return Status(StatusCode::unsupported,
+                    "no executable processing unit supports operation '" +
+                        request.operation + "' with dtype '" + request.dtype +
+                        "'");
+    }
     return Status(StatusCode::resource_exhausted,
-                  "compiled device has no available host-memory space");
+                  "no executable processing unit has a connected available "
+                  "host-memory space");
   }
   const CompiledQueue* queue = select_queue(device, request.queue_id);
   if (queue == nullptr) {
@@ -228,6 +317,7 @@ Result<ExecutionReport> execute_device(
     workload.threads = request.threads;
     workload.timeout_ms = request.timeout_ms;
     workload.queue_id = request.queue_id;
+    workload.memory_space = memory->id;
     auto report = execute_workload(device, workload);
     if (!report.ok()) {
       return report.status();
@@ -302,7 +392,41 @@ Result<compute::GraphExecutionReport> execute_workload(
   if (!graph.ok()) {
     return graph.status();
   }
-  const CompiledMemorySpace* memory = select_memory(device, request.memory_space);
+  const CompiledMemorySpace* memory = nullptr;
+  if (request.memory_space.empty()) {
+    for (const auto& space : device.memory_spaces) {
+      if (space.available && space.host_backed &&
+          space_supports_graph(device, space.id, graph.value())) {
+        memory = &space;
+        break;
+      }
+    }
+    if (memory == nullptr) {
+      for (const auto& space : device.memory_spaces) {
+        if (space.available && space.host_backed &&
+            space_has_executable_unit(device, space.id)) {
+          memory = &space;
+          break;
+        }
+      }
+    }
+    if (memory == nullptr) {
+      for (const auto& space : device.memory_spaces) {
+        if (space.available && space.host_backed) {
+          memory = &space;
+          break;
+        }
+      }
+    }
+  } else {
+    for (const auto& space : device.memory_spaces) {
+      if (space.available && space.host_backed &&
+          space.id == request.memory_space) {
+        memory = &space;
+        break;
+      }
+    }
+  }
   if (memory == nullptr) {
     if (!request.memory_space.empty()) {
       return Status(StatusCode::not_found,
@@ -361,8 +485,9 @@ Result<compute::GraphExecutionReport> execute_workload(
   context.memory_stats = [&memory_runtime, space_id] {
     return memory_runtime.value().stats(space_id);
   };
-  context.select_unit = [&device](std::string_view operation,
-                                  compute::DType dtype) -> Result<compute::UnitRoute> {
+  context.select_unit =
+      [&device, space_id](std::string_view operation,
+                          compute::DType dtype) -> Result<compute::UnitRoute> {
     const std::string dtype_name = compute::dtype_name(dtype);
     for (const auto& unit : device.processing_units) {
       if (unit.executable && contains(unit.operations, operation) &&
@@ -370,6 +495,9 @@ Result<compute::GraphExecutionReport> execute_workload(
                       [&dtype_name](const std::string& configured) {
                         return dtype_matches(configured, dtype_name);
                       })) {
+        if (!unit_linked_to_space(device, unit.id, space_id)) {
+          continue;
+        }
         if (unit.backend == "cpu-kernel" && device.backend == "cpu-matmul") {
           return Status(StatusCode::unsupported,
                         "unit '" + unit.id +
@@ -380,9 +508,10 @@ Result<compute::GraphExecutionReport> execute_workload(
       }
     }
     return Status(StatusCode::unsupported,
-                  "no executable processing unit supports operation '" +
-                      std::string(operation) + "' with dtype '" +
-                      dtype_name + "'");
+                  "no executable processing unit connected to memory space '" +
+                      std::string(space_id) + "' supports operation '" +
+                      std::string(operation) + "' with dtype '" + dtype_name +
+                      "'");
   };
   auto report = compute::execute_graph(graph.value(), context);
   if (!report.ok()) {
@@ -426,6 +555,17 @@ const ConstructedMemory::SpaceRuntime* ConstructedMemory::find_space(
   return nullptr;
 }
 
+const CompiledInterconnect* ConstructedMemory::find_link(
+    std::string_view from, std::string_view to) const {
+  for (const auto& link : links_) {
+    if ((link.from == from && link.to == to) ||
+        (link.from == to && link.to == from)) {
+      return &link;
+    }
+  }
+  return nullptr;
+}
+
 Result<ConstructedMemory> ConstructedMemory::create(
     const CompiledDevice& device) {
   ConstructedMemory memory;
@@ -439,6 +579,11 @@ Result<ConstructedMemory> ConstructedMemory::create(
     }
     memory.spaces_.push_back(SpaceRuntime{space.id, space.domain, true,
                                           std::move(engine.value())});
+  }
+  for (const auto& link : device.interconnects) {
+    if (link.supported) {
+      memory.links_.push_back(link);
+    }
   }
   return memory;
 }
@@ -475,6 +620,14 @@ Result<MemoryTransferReport> ConstructedMemory::transfer(
     return Status(StatusCode::resource_exhausted,
                   "transfer size exceeds the host address space");
   }
+  const auto source_address = reinterpret_cast<std::uintptr_t>(source);
+  const auto destination_address =
+      reinterpret_cast<std::uintptr_t>(destination);
+  if (source_address < destination_address + bytes &&
+      destination_address < source_address + bytes) {
+    return Status(StatusCode::invalid_argument,
+                  "transfer source and destination must not overlap");
+  }
   const SpaceRuntime* source_space = find_space(from);
   const SpaceRuntime* destination_space = find_space(to);
   if (source_space == nullptr || destination_space == nullptr) {
@@ -486,29 +639,57 @@ Result<MemoryTransferReport> ConstructedMemory::transfer(
                   "transfer endpoints must be host-backed memory spaces");
   }
 
+  const CompiledInterconnect* link = nullptr;
+  if (from != to) {
+    link = find_link(from, to);
+    if (link == nullptr) {
+      return Status(StatusCode::not_found,
+                    "no supported interconnect connects memory spaces '" +
+                        std::string(from) + "' and '" + std::string(to) +
+                        "'");
+    }
+  }
+
   const auto start = std::chrono::steady_clock::now();
-  std::memcpy(destination, source, static_cast<std::size_t>(bytes));
+  std::memmove(destination, source, static_cast<std::size_t>(bytes));
   const auto finish = std::chrono::steady_clock::now();
-  const auto duration_us = static_cast<std::uint64_t>(
-      std::chrono::duration_cast<std::chrono::microseconds>(finish - start)
+  const auto elapsed_ns = static_cast<std::uint64_t>(
+      std::chrono::duration_cast<std::chrono::nanoseconds>(finish - start)
           .count());
+  const auto duration_ns = std::max<std::uint64_t>(1, elapsed_ns);
+  const auto duration_us = duration_ns / 1000ULL;
   MemoryTransferReport report;
   report.schema = "avant.transfer/v1";
   report.from = std::string(from);
   report.to = std::string(to);
-  report.mechanism = "host_memcpy";
-  report.local = true;
+  report.mechanism = link == nullptr ? "host_memcpy" : link->mechanism;
+  report.local = link == nullptr ? true : link->local;
   report.measured = true;
+  report.verified = std::memcmp(destination, source,
+                                static_cast<std::size_t>(bytes)) == 0;
   report.bytes = bytes;
+  report.duration_ns = duration_ns;
   report.duration_us = duration_us;
-  if (duration_us > 0 && bytes <= std::numeric_limits<std::uint64_t>::max() /
-                                        1'000'000ULL) {
+  if (link != nullptr) {
+    report.link_id = link->id;
+    report.synchronization = link->synchronization;
+    report.declared_bandwidth_bytes_per_second =
+        link->bandwidth_bytes_per_second;
+    report.declared_latency_ns = link->latency_ns;
+  }
+  if (duration_ns > 0 &&
+      bytes <= std::numeric_limits<std::uint64_t>::max() / 1'000'000'000ULL) {
     report.bandwidth_bytes_per_second =
-        (bytes * 1'000'000ULL) / duration_us;
+        (bytes * 1'000'000'000ULL) / duration_ns;
   }
   report.detail =
       "Measured host memcpy. The transfer is not modeled as instantaneous; "
       "cross-domain and remote transfers are unsupported.";
+  if (link != nullptr) {
+    report.detail += " Transfer used interconnect '" + link->id + "'.";
+  } else {
+    report.detail += " Same-space transfers do not require an interconnect.";
+  }
   return report;
 }
 
@@ -527,13 +708,22 @@ std::string to_json(const MemoryTransferReport& report) {
   out << "  \"schema\": " << json::quote(report.schema) << ",\n";
   out << "  \"from\": " << json::quote(report.from) << ",\n";
   out << "  \"to\": " << json::quote(report.to) << ",\n";
+  out << "  \"link_id\": " << json::quote(report.link_id) << ",\n";
   out << "  \"mechanism\": " << json::quote(report.mechanism) << ",\n";
+  out << "  \"synchronization\": " << json::quote(report.synchronization)
+      << ",\n";
   out << "  \"local\": " << (report.local ? "true" : "false") << ",\n";
   out << "  \"measured\": " << (report.measured ? "true" : "false") << ",\n";
+  out << "  \"verified\": " << (report.verified ? "true" : "false") << ",\n";
   out << "  \"bytes\": " << report.bytes << ",\n";
+  out << "  \"duration_ns\": " << report.duration_ns << ",\n";
   out << "  \"duration_us\": " << report.duration_us << ",\n";
   out << "  \"bandwidth_bytes_per_second\": "
       << report.bandwidth_bytes_per_second << ",\n";
+  out << "  \"declared_bandwidth_bytes_per_second\": "
+      << report.declared_bandwidth_bytes_per_second << ",\n";
+  out << "  \"declared_latency_ns\": " << report.declared_latency_ns
+      << ",\n";
   out << "  \"detail\": " << json::quote(report.detail) << "\n";
   out << "}\n";
   return out.str();

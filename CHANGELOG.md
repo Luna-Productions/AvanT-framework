@@ -15,13 +15,25 @@ project uses semantic versioning.
   execution reports.
 - CPU kernels for `matmul`, element-wise arithmetic, activations, scaling,
   reductions, transpose, reshape, softmax, layer normalization and attention.
-- Heterogeneous CPU processing units: `tensor`, `vector`, `reduction` and
-  `transform` kinds are executable through `cpu-kernel`.
+- Heterogeneous CPU processing units: `tensor`, `vector`, `reduction`,
+  `transform`, `specialized` and `general` kinds are executable through
+  `cpu-kernel`.
 - Host-backed `tensor_memory`, `shared_memory` and `unified_memory` spaces for
   constructed devices and workload execution.
 - `cpu-tensor` workload registry entry and `cpu-kernel` execution backend.
 - `avant hardware operations` and `avant hardware components` catalog commands.
-- `avant hardware execute --workload FILE|-` and `--memory-space ID`.
+- Interconnect endpoint validation that rejects non-host-backed transfer
+  mechanisms instead of modeling them as instantaneous.
+- `avant hardware execute --workload FILE|-` and `--memory-space ID`; without an
+  explicit space, the runtime selects the first host-backed space whose connected
+  units support every graph node.
+- `avant hardware transfer --spec FILE|- --from ID --to ID --bytes N` and the
+  `avant.transfer/v1` contract for measured, verified host-memory transfers over
+  compiled interconnects.
+- Bounded evolution search controls: `--max-candidates`, `--thread-options`,
+  `--unit-options`, `--queue-depths`, `--no-parallel`, `--no-software-gpu`,
+  `--no-wide` and `--no-hierarchical`, with per-candidate `mutation` labels and a
+  separate `selection` object.
 - Compute and workload unit tests, heterogeneous and attention CLI fixtures, and
   `docs/compute-engine.md`.
 - `node_count` evidence in `avant.execution/v1` and `avant.evolution/v1` reports.

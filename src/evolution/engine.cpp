@@ -188,12 +188,25 @@ void write_strings(std::ostringstream& out,
   out << indent << "]";
 }
 
+void write_numbers(std::ostringstream& out,
+                   const std::vector<unsigned>& values) {
+  out << "[";
+  for (std::size_t index = 0; index < values.size(); ++index) {
+    if (index != 0) {
+      out << ", ";
+    }
+    out << values[index];
+  }
+  out << "]";
+}
+
 void write_candidate(std::ostringstream& out,
                      const CandidateMeasurement& candidate) {
   out << "    {\n";
   out << "      \"id\": " << json::quote(candidate.id) << ",\n";
   out << "      \"strategy\": " << json::quote(candidate.strategy) << ",\n";
   out << "      \"rationale\": " << json::quote(candidate.rationale) << ",\n";
+  out << "      \"mutation\": " << json::quote(candidate.mutation) << ",\n";
   out << "      \"kind\": " << json::quote(candidate.kind) << ",\n";
   out << "      \"backend\": " << json::quote(candidate.backend) << ",\n";
   out << "      \"state\": " << json::quote(candidate.state) << ",\n";
@@ -341,7 +354,7 @@ Result<WorkloadAnalysis> analyze_workload(const EvolutionRequest& request) {
   return analysis;
 }
 
-std::vector<CandidateArchitecture> generate_candidates(
+std::vector<CandidateArchitecture> generate_legacy_candidates(
     const WorkloadAnalysis& analysis) {
   std::vector<CandidateArchitecture> candidates;
   const std::uint64_t memory_bytes =
@@ -419,6 +432,209 @@ std::vector<CandidateArchitecture> generate_candidates(
   return candidates;
 }
 
+bool search_is_default(const EvolutionSearchSpace& search) {
+  return search.max_candidates == 8 && search.thread_options.empty() &&
+         search.unit_options.empty() && search.queue_depth_options.empty() &&
+         search.include_parallel && search.include_software_gpu &&
+         search.include_wide_composition &&
+         search.include_hierarchical_memory;
+}
+
+std::vector<unsigned> bounded_options(const std::vector<unsigned>& options,
+                                      unsigned fallback, unsigned maximum) {
+  std::vector<unsigned> result;
+  const auto append = [&result, maximum](unsigned value) {
+    const unsigned bounded = std::max(1U, std::min(value, maximum));
+    if (std::find(result.begin(), result.end(), bounded) == result.end()) {
+      result.push_back(bounded);
+    }
+  };
+  if (options.empty()) {
+    append(fallback);
+  } else {
+    for (const unsigned value : options) {
+      append(value);
+    }
+  }
+  return result;
+}
+
+CandidateArchitecture tensor_mutation(const WorkloadAnalysis& analysis,
+                                      std::string id, std::string strategy,
+                                      std::string rationale,
+                                      std::string mutation, unsigned units,
+                                      unsigned threads_per_unit,
+                                      unsigned queue_depth) {
+  CandidateArchitecture candidate;
+  candidate.id = std::move(id);
+  candidate.strategy = std::move(strategy);
+  candidate.rationale = std::move(rationale);
+  candidate.mutation = std::move(mutation);
+  candidate.spec = base_spec(candidate.id, "software_gpu", "software",
+                             analysis.workload_class);
+  candidate.spec.backend_id = candidate_backend(analysis);
+  for (unsigned index = 0; index < units; ++index) {
+    add_unit(candidate.spec, "tensor:" + std::to_string(index),
+             ProcessingUnitKind::tensor, 1, threads_per_unit, analysis);
+  }
+  add_memory(candidate.spec, "host:0",
+             candidate_memory_bytes(analysis.working_set_bytes), candidate.id);
+  for (unsigned index = 0; index < units; ++index) {
+    add_link(candidate.spec, "link:" + std::to_string(index),
+             "tensor:" + std::to_string(index), "host:0");
+  }
+  add_queue(candidate.spec, "queue:0", queue_depth);
+  return candidate;
+}
+
+std::vector<CandidateArchitecture> generate_search_candidates(
+    const WorkloadAnalysis& analysis, const EvolutionSearchSpace& search) {
+  std::vector<CandidateArchitecture> candidates;
+  const unsigned measured_threads = static_cast<unsigned>(
+      std::max(1.0, std::floor(analysis.effective_cores)));
+  const unsigned max_candidates =
+      std::max(1U, std::min(search.max_candidates, 32U));
+  const auto thread_options = bounded_options(
+      search.thread_options, analysis.target_threads, measured_threads);
+  const auto unit_options = bounded_options(search.unit_options, 1U, 16U);
+  const auto queue_options =
+      bounded_options(search.queue_depth_options, 4U, 64U);
+  const unsigned widest_threads =
+      *std::max_element(thread_options.begin(), thread_options.end());
+
+  CandidateArchitecture serial = single_unit_candidate(
+      analysis, "reference-serial", "serial-reference",
+      "Single matrix unit with one worker thread. This is the measured "
+      "baseline, not a claim of optimality.",
+      "cpu", "physical", unit_kind_for_operation(analysis.operation), 1, 1);
+  serial.mutation = "base";
+  candidates.push_back(std::move(serial));
+
+  if (search.include_parallel) {
+    for (const unsigned threads : thread_options) {
+      if (threads <= 1) {
+        continue;
+      }
+      const bool primary = threads == analysis.target_threads;
+      CandidateArchitecture candidate = single_unit_candidate(
+          analysis, primary ? "parallel-cpu"
+                            : "parallel-cpu-t" + std::to_string(threads),
+          "parallel-reference",
+          "Single matrix unit with " + std::to_string(threads) +
+              " worker thread(s) over the measured host CPU.",
+          "cpu", "physical", unit_kind_for_operation(analysis.operation),
+          threads, 4);
+      candidate.mutation = "threads=" + std::to_string(threads);
+      candidates.push_back(std::move(candidate));
+    }
+  }
+
+  if (search.include_software_gpu) {
+    for (const unsigned units : unit_options) {
+      if (units > measured_threads) {
+        continue;
+      }
+      const unsigned per_unit =
+          std::max(1U, widest_threads / std::max(1U, units));
+      if (units * per_unit > measured_threads) {
+        continue;
+      }
+      for (const unsigned depth : queue_options) {
+        const bool legacy = units == 1 &&
+                            per_unit == analysis.target_threads && depth == 4;
+        const std::string id =
+            legacy ? "tensor-software-gpu"
+                   : "tensor-software-gpu-u" + std::to_string(units) + "-t" +
+                         std::to_string(per_unit) + "-q" +
+                         std::to_string(depth);
+        CandidateArchitecture candidate = tensor_mutation(
+            analysis, id, "software-tensor",
+            "A software GPU composed from " + std::to_string(units) +
+                " tensor processing unit(s), " +
+                std::to_string(per_unit) +
+                " thread(s) per unit and FIFO depth " +
+                std::to_string(depth) +
+                ". It executes on the CPU backend and is not physical GPU "
+                "acceleration.",
+            "units=" + std::to_string(units) + ",threads_per_unit=" +
+                std::to_string(per_unit) + ",queue_depth=" +
+                std::to_string(depth),
+            units, per_unit, depth);
+        candidates.push_back(std::move(candidate));
+      }
+    }
+  }
+
+  if (search.include_software_gpu && search.include_wide_composition &&
+      search.unit_options.empty() && analysis.target_threads > 1) {
+    const unsigned per_unit = std::max(1U, analysis.target_threads / 2U);
+    CandidateArchitecture wide = tensor_mutation(
+        analysis, "wide-tensor-software-gpu", "wide-software-tensor",
+        "Two tensor units share a host-memory space and a dispatch queue. The "
+        "current runtime still executes one request synchronously, so this "
+        "candidate tests composition rather than concurrent multi-device "
+        "execution.",
+        "units=2,threads_per_unit=" + std::to_string(per_unit) +
+            ",queue_depth=8",
+        2, per_unit, 8);
+    candidates.push_back(std::move(wide));
+  }
+
+  if (search.include_hierarchical_memory &&
+      analysis.workload_class == "memory-intensive") {
+    const std::uint64_t memory_bytes =
+        candidate_memory_bytes(analysis.working_set_bytes);
+    if (memory_bytes <= std::numeric_limits<std::uint64_t>::max() / 2) {
+      CandidateArchitecture hierarchical;
+      hierarchical.id = "hierarchical-host";
+      hierarchical.strategy = "hierarchical-memory";
+      hierarchical.rationale =
+          "Two explicit host-memory spaces connected to one matrix unit. The "
+          "current executor uses one staging space, so this is an "
+          "architectural probe, not a claim of hierarchy performance.";
+      hierarchical.mutation = "memory_spaces=2";
+      hierarchical.spec = base_spec(hierarchical.id, "cpu", "physical",
+                                    analysis.workload_class);
+      hierarchical.spec.backend_id = candidate_backend(analysis);
+      add_unit(hierarchical.spec, "unit:0",
+               unit_kind_for_operation(analysis.operation), 1,
+               analysis.target_threads, analysis);
+      add_memory(hierarchical.spec, "host:0", memory_bytes, hierarchical.id);
+      add_memory(hierarchical.spec, "host:1", memory_bytes, hierarchical.id);
+      add_link(hierarchical.spec, "link:0", "unit:0", "host:0");
+      add_link(hierarchical.spec, "link:1", "unit:0", "host:1");
+      add_queue(hierarchical.spec, "queue:0", 2);
+      candidates.push_back(std::move(hierarchical));
+    }
+  }
+
+  if (candidates.size() > max_candidates) {
+    candidates.resize(max_candidates);
+  }
+  return candidates;
+}
+
+std::vector<CandidateArchitecture> generate_default_candidates(
+    const WorkloadAnalysis& analysis) {
+  return generate_candidates(analysis, EvolutionSearchSpace{});
+}
+
+std::vector<CandidateArchitecture> generate_candidates(
+    const WorkloadAnalysis& analysis, const EvolutionSearchSpace& search) {
+  if (search_is_default(search)) {
+    auto candidates = generate_legacy_candidates(analysis);
+    for (auto& candidate : candidates) {
+      if (candidate.mutation.empty()) {
+        candidate.mutation = candidate.id == "reference-serial"
+                                 ? "base"
+                                 : candidate.strategy;
+      }
+    }
+    return candidates;
+  }
+  return generate_search_candidates(analysis, search);
+}
+
 Result<EvolutionReport> evolve_architecture(const EvolutionRequest& request) {
   auto analysis = analyze_workload(request);
   if (!analysis.ok()) {
@@ -430,8 +646,10 @@ Result<EvolutionReport> evolve_architecture(const EvolutionRequest& request) {
   report.generated_at = utc_now_iso8601();
   report.request = request;
   report.analysis = analysis.value();
+  report.search = request.search;
 
-  const auto candidates = generate_candidates(analysis.value());
+  const auto candidates =
+      generate_candidates(analysis.value(), request.search);
   if (candidates.empty()) {
     return Status(StatusCode::internal,
                   "architecture evolution generated no candidates");
@@ -443,6 +661,7 @@ Result<EvolutionReport> evolve_architecture(const EvolutionRequest& request) {
     measurement.id = candidate.id;
     measurement.strategy = candidate.strategy;
     measurement.rationale = candidate.rationale;
+    measurement.mutation = candidate.mutation;
 
     auto compiled = compile_architecture(candidate.spec);
     if (!compiled.ok()) {
@@ -503,6 +722,10 @@ Result<EvolutionReport> evolve_architecture(const EvolutionRequest& request) {
           "Execution did not succeed: " + result.value().termination_reason);
     }
     report.candidates.push_back(std::move(measurement));
+  }
+
+  for (const auto& candidate : report.candidates) {
+    add_unique(report.mutations, candidate.mutation);
   }
 
   const CandidateMeasurement* reference = nullptr;
@@ -693,8 +916,10 @@ Result<EvolutionReport> evolve_architecture(const EvolutionRequest& request) {
              "its composition and execution report.");
 
   report.limitations = {
-      "Candidate generation is a small rule-based space, not a general "
-      "architecture search or autotuner.",
+      "Candidate generation is a bounded rule-based mutation space, not a "
+      "general architecture search or autotuner.",
+      "The search space is deterministic and user-bounded; it does not learn "
+      "from prior runs or mutate kernels.",
       "Every successful candidate still executes on host CPU kernels; no "
       "physical accelerator is measured.",
       "The recommendation is not applied. Construct or deploy a candidate "
@@ -723,7 +948,31 @@ std::string to_json(const EvolutionReport& report) {
   out << "    \"dtype\": " << json::quote(report.request.dtype) << ",\n";
   out << "    \"matrix_size\": " << report.request.matrix_size << ",\n";
   out << "    \"target_threads\": " << report.request.target_threads << ",\n";
-  out << "    \"timeout_ms\": " << report.request.timeout_ms << "\n";
+  out << "    \"timeout_ms\": " << report.request.timeout_ms << ",\n";
+  out << "    \"search\": {\n";
+  out << "      \"max_candidates\": "
+      << report.request.search.max_candidates << ",\n";
+  out << "      \"thread_options\": ";
+  write_numbers(out, report.request.search.thread_options);
+  out << ",\n";
+  out << "      \"unit_options\": ";
+  write_numbers(out, report.request.search.unit_options);
+  out << ",\n";
+  out << "      \"queue_depth_options\": ";
+  write_numbers(out, report.request.search.queue_depth_options);
+  out << ",\n";
+  out << "      \"include_parallel\": "
+      << (report.request.search.include_parallel ? "true" : "false") << ",\n";
+  out << "      \"include_software_gpu\": "
+      << (report.request.search.include_software_gpu ? "true" : "false")
+      << ",\n";
+  out << "      \"include_wide_composition\": "
+      << (report.request.search.include_wide_composition ? "true" : "false")
+      << ",\n";
+  out << "      \"include_hierarchical_memory\": "
+      << (report.request.search.include_hierarchical_memory ? "true" : "false")
+      << "\n";
+  out << "    }\n";
   out << "  },\n";
   out << "  \"analysis\": {\n";
   out << "    \"workload_class\": "
@@ -750,6 +999,30 @@ std::string to_json(const EvolutionReport& report) {
   out << "    \"observations\": ";
   write_strings(out, report.analysis.observations, "    ");
   out << "\n  },\n";
+  out << "  \"search\": {\n";
+  out << "    \"max_candidates\": " << report.search.max_candidates << ",\n";
+  out << "    \"thread_options\": ";
+  write_numbers(out, report.search.thread_options);
+  out << ",\n";
+  out << "    \"unit_options\": ";
+  write_numbers(out, report.search.unit_options);
+  out << ",\n";
+  out << "    \"queue_depth_options\": ";
+  write_numbers(out, report.search.queue_depth_options);
+  out << ",\n";
+  out << "    \"include_parallel\": "
+      << (report.search.include_parallel ? "true" : "false") << ",\n";
+  out << "    \"include_software_gpu\": "
+      << (report.search.include_software_gpu ? "true" : "false") << ",\n";
+  out << "    \"include_wide_composition\": "
+      << (report.search.include_wide_composition ? "true" : "false") << ",\n";
+  out << "    \"include_hierarchical_memory\": "
+      << (report.search.include_hierarchical_memory ? "true" : "false")
+      << "\n";
+  out << "  },\n";
+  out << "  \"mutations\": ";
+  write_strings(out, report.mutations, "  ");
+  out << ",\n";
   out << "  \"reference_candidate\": "
       << json::quote(report.reference_candidate) << ",\n";
   out << "  \"recommended_candidate\": "
@@ -758,6 +1031,16 @@ std::string to_json(const EvolutionReport& report) {
       << json::quote(report.recommendation_reason) << ",\n";
   out << "  \"recommendation_speedup\": "
       << number(report.recommendation_speedup) << ",\n";
+  out << "  \"selection\": {\n";
+  out << "    \"candidate\": " << json::quote(report.selection.candidate)
+      << ",\n";
+  out << "    \"applied\": "
+      << (report.selection.applied ? "true" : "false") << ",\n";
+  out << "    \"requires_user_approval\": "
+      << (report.selection.requires_user_approval ? "true" : "false")
+      << ",\n";
+  out << "    \"reason\": " << json::quote(report.selection.reason) << "\n";
+  out << "  },\n";
   out << "  \"requires_user_approval\": "
       << (report.requires_user_approval ? "true" : "false") << ",\n";
   out << "  \"applied\": " << (report.applied ? "true" : "false")

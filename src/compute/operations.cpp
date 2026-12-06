@@ -682,6 +682,12 @@ const std::vector<ComponentInfo>& component_catalog() {
        kAllDtypes,
        "General-purpose CPU unit that can execute a small cross-category "
        "operation set."},
+      {"specialized", "cpu-kernel",
+       {"attention", "layer_norm", "softmax"},
+       kAllDtypes,
+       "Logical fused-attention specialization. It dispatches the same "
+       "measured CPU kernels; the kind describes composition, not a distinct "
+       "instruction set."},
   };
   return catalog;
 }

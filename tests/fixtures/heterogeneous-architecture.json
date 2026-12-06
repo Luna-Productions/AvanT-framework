@@ -66,6 +66,7 @@
   ],
   "interconnects": [
     {"id": "link:v-host", "from": "vpu:0", "to": "host:0", "mechanism": "host_memcpy", "local": true},
+    {"id": "link:v-tensor", "from": "vpu:0", "to": "tensor:0", "mechanism": "host_memcpy", "local": true},
     {"id": "link:t-host", "from": "tpu:0", "to": "host:0", "mechanism": "host_memcpy", "local": true},
     {"id": "link:t-tensor", "from": "tpu:0", "to": "tensor:0", "mechanism": "host_memcpy", "local": true},
     {"id": "link:r-tensor", "from": "rdu:0", "to": "tensor:0", "mechanism": "host_memcpy", "local": true}

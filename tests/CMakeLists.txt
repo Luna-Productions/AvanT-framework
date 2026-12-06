@@ -534,3 +534,68 @@ add_test(NAME avant_evolve_help COMMAND ${CMAKE_COMMAND}
   -DEXPECTED_REGEX=experimental
   -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
 )
+
+add_test(NAME avant_hardware_transfer_json COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=hardware,transfer,--spec,${CMAKE_CURRENT_SOURCE_DIR}/fixtures/architecture-memory-transfer.json,--from,host:0,--to,host:1,--bytes,4096,--json
+  -DEXPECTED_REGEX=avant.transfer/v1
+  -DEXPECTED_NO_ANSI=1
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
+add_test(NAME avant_hardware_transfer_verified COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=hardware,transfer,--spec,${CMAKE_CURRENT_SOURCE_DIR}/fixtures/architecture-memory-transfer.json,--from,host:0,--to,host:1,--json
+  "-DEXPECTED_REGEX=\"verified\": true"
+  -DEXPECTED_NO_ANSI=1
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
+add_test(NAME avant_hardware_transfer_link_metadata COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=hardware,transfer,--spec,${CMAKE_CURRENT_SOURCE_DIR}/fixtures/architecture-memory-transfer.json,--from,host:0,--to,host:1,--json
+  -DEXPECTED_REGEX=link:memory
+  -DEXPECTED_NO_ANSI=1
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
+add_test(NAME avant_hardware_transfer_missing_link COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=hardware,transfer,--spec,${CMAKE_CURRENT_SOURCE_DIR}/fixtures/heterogeneous-architecture.json,--from,host:0,--to,tensor:0,--json
+  -DEXPECTED_EXIT=64
+  "-DEXPECTED_REGEX=no supported interconnect"
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
+
+add_test(NAME avant_evolve_search_json COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  "-DARGS=evolve|--matrix-size|16|--threads|2|--max-candidates|5|--thread-options|1,2|--unit-options|1,2|--queue-depths|1,4|--json"
+  "-DARGS_DELIMITER=|"
+  -DEXPECTED_REGEX=mutations
+  -DEXPECTED_NO_ANSI=1
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
+add_test(NAME avant_evolve_search_flags_json COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=evolve,--matrix-size,16,--no-software-gpu,--no-parallel,--json
+  "-DEXPECTED_REGEX=include_software_gpu.*false"
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
+add_test(NAME avant_evolve_no_software_gpu COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=evolve,--matrix-size,16,--no-software-gpu,--no-parallel,--json
+  "-DEXPECTED_REGEX=include_software_gpu.*false"
+  "-DEXPECTED_ABSENT=\"kind\": \"software_gpu\""
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
+add_test(NAME avant_evolve_bad_thread_options COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=evolve,--thread-options,0,2
+  -DEXPECTED_EXIT=64
+  "-DEXPECTED_REGEX=comma-separated list"
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
+add_test(NAME avant_hardware_transfer_usage COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=hardware,transfer,--spec,${CMAKE_CURRENT_SOURCE_DIR}/fixtures/architecture-memory-transfer.json
+  -DEXPECTED_EXIT=64
+  "-DEXPECTED_REGEX=requires --spec FILE"
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)

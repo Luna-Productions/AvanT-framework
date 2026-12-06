@@ -177,8 +177,13 @@ configuring them.
 - [x] Device registry and execution validation.
 - [x] CPU-backed artificial GPU composition with explicit `software_emulation: true`.
 - [x] `avant hardware construct` / `compile` and `avant hardware execute` CLI.
+- [x] Host-to-host memory transfers through a declared interconnect, with measured duration,
+  derived bandwidth and destination verification.
+- [x] `avant hardware transfer` CLI and `avant.transfer/v1`.
+- [x] Unit-kind-aware memory routing: a workload only selects units connected to the selected
+  memory space.
 - [x] Behavioral tests for construction, rejection, execution, memory limits, registration,
-  timeout cleanup and installed consumers.
+  timeout cleanup, cross-space transfer and installed consumers.
 
 **Still open**
 
@@ -212,6 +217,9 @@ configuration.
 - [x] Bottleneck categories for unsupported operations, parallelism, memory, emulation,
   backend homogeneity, workload granularity and missing accelerators.
 - [x] `avant.evolution/v1` and `avant evolve`, including JSON, help and completions.
+- [x] Bounded configurable mutation space: candidate limit, thread options, unit counts,
+  queue depths and family switches.
+- [x] Per-candidate mutation labels and a separate explicit `selection` object.
 - [x] Unit and CLI tests plus CI JSON validation.
 
 **Still open**
@@ -221,9 +229,10 @@ configuration.
   `avant.workload/v1`.
 - [ ] Training loops, autograd and fine-tuning execution.
 - [ ] Physical accelerator backends.
-- [ ] Search, mutation, pruning and learned cost models.
+- [ ] Pruning, learned cost models and cross-run search history.
 - [ ] Durable experiment history and cross-run regression tracking.
-- [ ] Measured transfer and queue-overhead evidence.
+- [x] Measured host-memory transfer evidence through constructed interconnects.
+- [ ] Queue-overhead evidence.
 
 **Acceptance criteria**
 

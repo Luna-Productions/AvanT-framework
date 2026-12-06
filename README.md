@@ -71,10 +71,11 @@ heterogeneous CPU composition.
 | Artificial hardware construction engine | **Implemented for CPU-backed devices** | `avant.architecture/v1`, `avant.compiled/v1` |
 | Tensor compute engine (`avant::compute`) | **Implemented** | `avant.workload/v1`, `avant.workload-execution/v1` |
 | Matrix, element-wise, activation, reduction, transform and attention kernels | **Implemented on CPU** | `hardware operations`, unit tests |
-| Heterogeneous CPU processing-unit composition | **Implemented** | `tensor`, `vector`, `reduction`, `transform` unit kinds |
+| Heterogeneous CPU processing-unit composition | **Implemented** | `matrix`, `tensor`, `vector`, `reduction`, `transform`, `specialized`, `general` unit kinds |
 | Host-backed tensor and shared memory spaces | **Implemented** | `tensor_memory`, `shared_memory`, `unified_memory` domains |
+| Measured host-memory transfer over compiled interconnects | **Implemented** | `avant hardware transfer`, `avant.transfer/v1` |
 | Software GPU | **CPU-backed software execution** | `software_emulation: true` |
-| Architectural Evolution Engine | **Experimental** | `avant evolve`, recommendation only |
+| Architectural Evolution Engine | **Experimental** | `avant evolve`, bounded mutation search, recommendation only |
 | Physical GPU discovery and execution | **Unavailable** | `gpu:0` reports zero capacity |
 | Device memory, pinned memory and peer memory | **Unavailable by design** | Reported with zero capacity |
 | Distributed artificial capacity | **Research required** | No multi-node transport or scheduler |
@@ -143,11 +144,21 @@ Execute a heterogeneous tensor workload:
   --memory-space tensor:0 --threads 2 --json
 ```
 
+Measure a verified host-memory transfer over a compiled interconnect:
+
+```bash
+./build/dev/avant hardware transfer \
+  --spec tests/fixtures/architecture-memory-transfer.json \
+  --from host:0 --to host:1 --bytes 4096 --json
+```
+
 Compare architectures with real local measurements:
 
 ```bash
 ./build/dev/avant evolve --workload attention --operation attention --dtype f64 --matrix-size 64
 ./build/dev/avant evolve --workload attention --operation attention --dtype f64 --matrix-size 64 --json
+./build/dev/avant evolve --matrix-size 64 --max-candidates 6 \
+  --thread-options 1,2,4 --unit-options 1,2 --queue-depths 1,4 --json
 ```
 
 Run the reproducible benchmark harness after a release build:

@@ -13,6 +13,23 @@
 
 namespace avant {
 
+// Bounded, deterministic search-space controls. Empty option vectors keep the
+// legacy candidate set. Explicit options generate named mutations of the
+// reference architecture; every mutation is still compiled and measured by the
+// same construction and execution engines.
+struct EvolutionSearchSpace {
+  unsigned max_candidates = 8;
+  std::vector<unsigned> thread_options;
+  std::vector<unsigned> unit_options;
+  std::vector<unsigned> queue_depth_options;
+  bool include_parallel = true;
+  bool include_software_gpu = true;
+  bool include_wide_composition = true;
+  bool include_hierarchical_memory = true;
+};
+
+using EvolutionSearch = EvolutionSearchSpace;
+
 // A workload intent used to drive experimental architecture search. The
 // workload class is intent metadata; it does not yet change kernel selection.
 struct EvolutionRequest {
@@ -23,6 +40,7 @@ struct EvolutionRequest {
   // Zero selects a conservative default derived from measured effective CPU.
   unsigned target_threads = 0;
   std::uint64_t timeout_ms = 0;
+  EvolutionSearchSpace search;
 };
 
 struct WorkloadAnalysis {
@@ -45,6 +63,7 @@ struct CandidateArchitecture {
   std::string id;
   std::string strategy;
   std::string rationale;
+  std::string mutation;
   ArchitectureSpec spec;
 };
 
@@ -52,6 +71,7 @@ struct CandidateMeasurement {
   std::string id;
   std::string strategy;
   std::string rationale;
+  std::string mutation;
   std::string kind;
   std::string backend;
   std::string state;
@@ -77,6 +97,16 @@ struct Bottleneck {
   std::string evidence;
 };
 
+// Explicit selection state. Evolution only recommends; a human or calling
+// system must select and apply a candidate separately.
+struct EvolutionSelection {
+  std::string candidate;
+  bool applied = false;
+  bool requires_user_approval = true;
+  std::string reason =
+      "No candidate was selected; the recommendation requires user approval.";
+};
+
 // Experimental report. It contains real local measurements, but the candidate
 // space and selection policy are prototypes, not an autotuner or a guarantee.
 struct EvolutionReport {
@@ -85,11 +115,14 @@ struct EvolutionReport {
   std::string maturity = "experimental";
   EvolutionRequest request;
   WorkloadAnalysis analysis;
+  EvolutionSearchSpace search;
   std::vector<CandidateMeasurement> candidates;
+  std::vector<std::string> mutations;
   std::string reference_candidate;
   std::string recommended_candidate;
   std::string recommendation_reason;
   double recommendation_speedup = 0.0;
+  EvolutionSelection selection;
   // The engine never applies an architecture. A human or calling system must
   // explicitly accept the recommendation before constructing or deploying it.
   bool requires_user_approval = true;
@@ -104,9 +137,15 @@ struct EvolutionReport {
     const EvolutionRequest& request);
 
 // Generates a small, rule-based architecture space. Candidates are
-// deterministic for the same analysis and measured host snapshot.
-[[nodiscard]] std::vector<CandidateArchitecture> generate_candidates(
+// deterministic for the same analysis and measured host snapshot. An empty
+// search space preserves the legacy candidate set; explicit options produce
+// bounded mutations.
+[[nodiscard]] std::vector<CandidateArchitecture> generate_default_candidates(
     const WorkloadAnalysis& analysis);
+
+[[nodiscard]] std::vector<CandidateArchitecture> generate_candidates(
+    const WorkloadAnalysis& analysis,
+    const EvolutionSearchSpace& search = {});
 
 // Constructs, executes and compares every generated candidate using the
 // existing construction engine and CPU runtime. All successful measurements

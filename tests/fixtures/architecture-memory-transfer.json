@@ -1,0 +1,23 @@
+{
+  "schema": "avant.architecture/v1",
+  "id": "memory-transfer-fixture",
+  "kind": "cpu",
+  "backend": "cpu-kernel",
+  "processing_units": [
+    {"id": "mpu:0", "kind": "matrix", "count": 1, "threads": 1,
+     "operations": ["matmul"], "dtypes": ["f64"]}
+  ],
+  "memory_spaces": [
+    {"id": "host:0", "domain": "host_ram", "bytes": 8388608, "alignment": 64},
+    {"id": "host:1", "domain": "host_ram", "bytes": 8388608, "alignment": 64}
+  ],
+  "interconnects": [
+    {"id": "link:unit", "from": "mpu:0", "to": "host:0",
+     "mechanism": "host_memcpy", "local": true},
+    {"id": "link:memory", "from": "host:0", "to": "host:1",
+     "mechanism": "host_memcpy", "synchronization": "synchronous",
+     "local": true, "bandwidth_bytes_per_second": 1200000000,
+     "latency_ns": 80, "measured": true}
+  ],
+  "queues": [{"id": "queue:0", "depth": 2, "policy": "fifo"}]
+}
