@@ -19,7 +19,8 @@ GraphExecutionContext
   ├── select_placement→ unit + memory space for each node
   ├── transfer        → measured cross-space copy over an interconnect
   ├── select_unit     → legacy operation + dtype unit selector
-  ├── threads         → worker limit
+  ├── threads         → total worker budget
+  ├── scheduler       → dependency-ready node scheduling
   └── timeout / token → cooperative cancellation
         │
         ▼
@@ -82,6 +83,15 @@ construction compiler.
 All kernels are deterministic CPU implementations. Integer tensors are promoted to
 `double` for computation and converted back on write. This is a reference path,
 not a claim of accelerator instruction parity.
+
+The `matmul` kernel dispatches once on dtype, reads typed storage directly and
+uses an `i-k-j` loop order with a per-worker accumulator row. This keeps the
+inner column loop contiguous and avoids a dtype switch per multiply. The legacy
+`cpu-matmul` runtime uses the same row-accumulator shape with wrapping `u64`
+arithmetic. The `attention` kernel parallelizes over query rows, keeps one score
+row and one output row per worker, and uses the same contiguous `i-k-j` shape for
+the value projection. All three paths remain deterministic and are measured by
+the benchmark harness.
 
 Integer tensors are therefore quantized at every write. This matters for
 floating-point operations such as `softmax`, `layer_norm`, `sigmoid`, `tanh`,
@@ -153,21 +163,32 @@ Invalid documents are rejected before execution with an explicit reason.
 1. Validate the allocator, placement selector, thread count and timeout.
 2. Compute a topological order and reject cycles.
 3. Allocate all graph inputs through the default compiled memory space.
-4. For each node:
-   - resolve the input tensors and their source memory spaces;
-   - ask `select_placement(node, dtype)` for an executable unit and target
-     memory space, or fall back to `select_unit` when no placement is declared;
-   - reject a unit that does not support the operation/dtype or is not connected
+4. Build a dependency-ready queue from the validated graph. A node becomes ready
+   when every node input it consumes has completed.
+5. Run ready nodes under the total worker budget. A single ready node receives
+   the full budget; independent ready nodes share it. Each worker:
+   - resolves the input tensors and their source memory spaces;
+   - asks `select_placement(node, dtype)` for an executable unit and target
+     memory space, or falls back to `select_unit` when no placement is declared;
+   - rejects a unit that does not support the operation/dtype or is not connected
      to the target space;
-   - copy each input that lives in another space into the target space through
-     the compiled interconnect and record the measured transfer;
-   - run the CPU kernel with the remaining timeout token and a target-space
-     allocator;
-   - record unit, backend, dtype, target space, transfer bytes/time, shape, wall
-     time and checksum;
-   - release intermediate tensors after their last consumer.
-5. Retain requested outputs and report current/peak memory.
-6. Report `completed`, `failed`, `timed_out` or `cancelled`.
+   - copies each input that lives in another space into the target space through
+     the compiled interconnect and records the measured transfer;
+   - runs the CPU kernel with the assigned worker count, the remaining timeout
+     token and a target-space allocator;
+   - records unit, backend, dtype, target space, transfer bytes/time, shape,
+     worker count, wall time and checksum;
+   - releases intermediate tensors after their last consumer.
+6. Retain requested outputs and report current/peak memory.
+7. Report `completed`, `failed`, `timed_out` or `cancelled`.
+
+Node reports are emitted in deterministic topological order even when execution
+overlaps. The scheduler is bounded by the requested `threads` value; it does not
+create unbounded threads or use the queue depth as a concurrency guarantee.
+Placement selectors, transfer callbacks and allocators supplied directly to
+`execute_graph` must be safe to call from more than one worker when `threads > 1`.
+The construction runtime's selectors, allocators and host-memory transfers meet
+that contract.
 
 Cross-space copies are real host `memcpy` operations over a declared
 host-memcpy interconnect. They are measured, verified and accounted in both
@@ -189,8 +210,9 @@ and never reports a successful result checksum.
 - Allocator alignment must be a power of two up to 4096 bytes.
 - At most 64 output values per tensor are retained in a report; the checksum
   still covers the full tensor.
-- Graph nodes execute sequentially. Queue depth is a validated configuration
-  limit, not a concurrency guarantee.
+- Independent graph nodes execute concurrently up to the requested worker
+  budget. A dependency chain still runs sequentially. Queue depth is a validated
+  configuration limit, not a concurrency guarantee.
 - Per-node placement can span multiple host-backed spaces, but every transfer
   is still a local host `memcpy`. Device memory, pinned memory, peer memory and
   remote transport remain unavailable.
@@ -202,12 +224,14 @@ and never reports a successful result checksum.
 - `succeeded`, `state`, `termination_reason`
 - `device_id`, `device_kind`, `backend`, `provenance`
 - `execution_class`, `queue_id`, `memory_space`, `software_emulation`
-- `threads`, `timeout_ms`, `node_count`
+- `scheduler` (`sequential` or `dependency-ready`), `threads`,
+  `max_active_nodes`, `timeout_ms`, `node_count`
 - `wall_time_us`, `cpu_time_us`
 - `memory.current_bytes`, `memory.peak_bytes`, aggregated across every
   host-backed space in the constructed device
-- per-node `unit`, `backend`, `dtype`, `memory_space`, `shape`, `wall_time_us`,
-  `input_transfer_bytes`, `input_transfer_ns`, `input_transfer_us`, `checksum`
+- per-node `unit`, `backend`, `dtype`, `memory_space`, `shape`,
+  `worker_threads`, `wall_time_us`, `input_transfer_bytes`,
+  `input_transfer_ns`, `input_transfer_us`, `checksum`
 - output tensors with dtype, shape, `memory_space`, bytes, checksum and retained
   values
 - a `transfers` array with `from`, `to`, `link_id`, `bytes`, `duration_ns`,
@@ -249,7 +273,7 @@ The unit suite covers:
   benchmark graphs;
 - f64 matmul and element-wise operations;
 - activation, scale, reduction and transpose;
-- attention, softmax and layer normalization;
+- attention, causal attention, softmax and layer normalization;
 - negative attention scale and pre-cancelled operation rejection;
 - workload parsing, serialization and schema rejection;
 - node-level unit and memory-space affinity parsing and serialization;
@@ -257,6 +281,9 @@ The unit suite covers:
 - execution in `tensor_memory`;
 - split-memory execution with a measured, verified transfer over a compiled
   interconnect, plus rejection of a unit not connected to its requested space;
+- dependency-ready scheduling of independent nodes, deterministic topological
+  report order, per-node worker budgets and JSON scheduler evidence;
+- concurrent execution of independent graphs with deterministic checksums;
 - deterministic output values, `node_count` and JSON report validity.
 
 The CLI suite covers `hardware operations`, `hardware components` and
@@ -266,8 +293,8 @@ The CLI suite covers `hardware operations`, `hardware components` and
 
 - CPU kernels only. No CUDA, HIP, Vulkan, SYCL or Metal backend is implemented.
 - No operator fusion, autotuning, training loop or autograd.
-- Graph nodes execute sequentially. Queue depth is a configuration limit, not a
-  concurrent scheduler.
+- Dependency-ready scheduling is intra-graph only. Queue depth is a
+  configuration limit, not an asynchronous multi-tenant scheduler.
 - Integer kernels use double-precision accumulation and convert back to the
   tensor dtype. This is a reference implementation, not a bit-exact accelerator
   model.

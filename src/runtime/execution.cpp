@@ -295,15 +295,17 @@ Result<ExecutionReport> Runtime::execute(
       if (worker_token.stop_requested()) {
         return;
       }
-      for (std::uint64_t column = 0; column < size; ++column) {
-        if ((column & 0x3F) == 0 && worker_token.stop_requested()) {
+      std::uint64_t* output_row = result_values + row * size;
+      std::fill(output_row, output_row + size, std::uint64_t{0});
+      for (std::uint64_t k = 0; k < size; ++k) {
+        if ((k & 0x3F) == 0 && worker_token.stop_requested()) {
           return;
         }
-        std::uint64_t sum = 0;
-        for (std::uint64_t k = 0; k < size; ++k) {
-          sum += left_values[row * size + k] * right_values[k * size + column];
+        const std::uint64_t factor = left_values[row * size + k];
+        const std::uint64_t* right_row = right_values + k * size;
+        for (std::uint64_t column = 0; column < size; ++column) {
+          output_row[column] += factor * right_row[column];
         }
-        result_values[row * size + column] = sum;
       }
     }
   };

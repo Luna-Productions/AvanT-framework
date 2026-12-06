@@ -187,9 +187,11 @@ An architecture declares one or more FIFO queues with a positive depth. `execute
 the requested queue, or the first available queue. Unsupported queue policies and
 scheduling policies are rejected. `isolation` is currently `process-local` only.
 
-The current executor runs one request synchronously. Queue depth is a validated
-configuration limit, not a claim of a concurrent multi-tenant scheduler. This limitation is
-reported in every compiled device.
+The current executor runs one request synchronously. Within that request,
+independent workload nodes are scheduled dependency-ready up to the worker
+budget. Queue depth is still a validated configuration limit, not a claim of an
+asynchronous concurrent multi-tenant scheduler. This limitation is reported in
+every compiled device.
 
 ## 7. Artificial CPU construction
 
@@ -293,18 +295,23 @@ a `ConstructedMemory`, and supplies the compute layer with:
 - the timeout and cancellation token.
 
 The result is an `avant.workload-execution/v1` report. Per-node reports name the
-unit, backend and memory space that actually ran, plus input-transfer bytes and
-time. A graph-level `transfers` array records the measured cross-space copies.
-A node that requests a unit not connected to its requested space fails instead of
-being silently rerouted. The CLI exposes this path as:
+unit, backend and memory space that actually ran, plus the assigned worker count,
+input-transfer bytes and time. A graph-level `transfers` array records the
+measured cross-space copies. A node that requests a unit not connected to its
+requested space fails instead of being silently rerouted. The CLI exposes this
+path as:
 
 ```bash
 avant hardware execute --spec architecture.json --workload workload.json \
   --memory-space tensor:0 --threads 2 --json
 ```
 
-The runtime still executes nodes sequentially and every transfer is a local host
-`memcpy`; neither fact is hidden in the report.
+Independent nodes run concurrently within the requested worker budget. A single
+ready node receives the full budget; independent ready nodes share it. Node
+reports remain in deterministic topological order, and `scheduler` plus
+`max_active_nodes` record whether overlap occurred. This is intra-graph
+scheduling, not an asynchronous queue or a multi-tenant scheduler. Every
+transfer is still a local host `memcpy`.
 
 See [compute-engine.md](compute-engine.md) for the tensor, operation and graph
 contracts.
@@ -360,6 +367,7 @@ See `tests/test_main.cpp`, `tests/fixtures/architecture-*.json`,
 - Physical CUDA, HIP, Vulkan and SYCL backends are interface boundaries only.
 - Interconnect support is local synchronous `memcpy`; no PCIe, NVLink or network transport.
 - No asynchronous queues, concurrent multi-tenant scheduler or machine-wide reservations.
+  Independent nodes inside one graph do run dependency-ready under the worker budget.
 - No kernel generation, code generation or autotuning.
 - No distributed device construction or remote memory.
 - The engine composes software execution structures; it does not create physical silicon or

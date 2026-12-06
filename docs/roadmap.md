@@ -183,8 +183,10 @@ configuring them.
 **Still open**
 
 - [x] Vector, reduction and transform kernels through the compute catalog.
+- [x] Dependency-ready scheduling of independent workload nodes under a bounded
+  worker budget.
 - [ ] Physical GPU backends through the `ExecutionBackend` interface.
-- [ ] Asynchronous queues and a concurrent scheduler.
+- [ ] Asynchronous queues and a concurrent multi-tenant scheduler.
 - [ ] PCIe, NVLink and network interconnects.
 - [ ] Distributed device construction and remote memory.
 - [ ] Kernel generation or autotuning.
@@ -269,9 +271,10 @@ single hard-coded matrix workload.
 - [x] Typed `f32`, `f64`, `i64` and `u64` host-backed tensors with explicit allocators.
 - [x] Twenty operations: matmul, arithmetic, activations, reductions, transforms, softmax,
   layer normalization and attention.
-- [x] `avant.workload/v1` graph parsing, topological execution and cycle rejection.
-- [x] `avant.workload-execution/v1` reports with per-node unit, backend, dtype, shape,
-  wall time and checksum.
+- [x] `avant.workload/v1` graph parsing, dependency-ready execution and cycle
+  rejection.
+- [x] `avant.workload-execution/v1` reports with scheduler evidence, per-node
+  unit, backend, dtype, shape, worker budget, wall time and checksum.
 - [x] Heterogeneous tensor, vector, reduction and transform processing units.
 - [x] Host-backed `tensor_memory`, `shared_memory` and `unified_memory` spaces.
 - [x] Node-level unit and memory-space placement with measured cross-space transfers.

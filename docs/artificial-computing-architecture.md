@@ -195,9 +195,11 @@ The runtime must eventually provide:
 - failure detection, retry and degraded modes;
 - measured telemetry with provenance.
 
-Today the CPU runtime executes one synchronous `cpu-matmul` request at a time. Queue depth is
-a validated configuration limit, not a concurrent scheduler. This is a deliberate first
-executable slice, not the final runtime.
+Today the CPU runtime executes one synchronous `cpu-matmul` request at a time.
+Tensor workload graphs add dependency-ready intra-graph scheduling: independent
+nodes share the worker budget while dependent nodes wait. Queue depth is still a
+validated configuration limit, not an asynchronous concurrent scheduler. This is
+a deliberate executable slice, not the final runtime.
 
 ## 4. AI-native specialization
 

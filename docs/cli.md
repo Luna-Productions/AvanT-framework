@@ -162,6 +162,8 @@ without it, the runtime chooses the first host-backed space whose connected unit
 support every unplaced node in the graph. A node may also declare `unit` and
 `memory_space`; the runtime honors that affinity and performs a measured host
 copy over the declared interconnect when an input comes from another space.
+Independent nodes run dependency-ready within `--threads`; the report records
+`scheduler`, `max_active_nodes` and each node's `worker_threads`.
 A `software_gpu` composition executes through the CPU backend and reports
 `software_emulation: true`; it is never presented as physical GPU acceleration.
 `hardware transfer` performs a bounded host-memory copy over a compiled interconnect,

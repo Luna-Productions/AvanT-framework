@@ -85,6 +85,7 @@ heterogeneous CPU composition.
 | CPU matrix runtime with timeout and cancellation | **Implemented** | `avant run`, `avant.execution/v1` |
 | Artificial hardware construction engine | **Implemented for CPU-backed devices** | `avant.architecture/v1`, `avant.compiled/v1` |
 | Tensor compute engine (`avant::compute`) | **Implemented** | `avant.workload/v1`, `avant.workload-execution/v1` |
+| Dependency-ready graph scheduling | **Implemented** | independent nodes share the `threads` budget; `scheduler`, `max_active_nodes` |
 | Matrix, element-wise, activation, reduction, transform and attention kernels | **Implemented on CPU** | `hardware operations`, unit tests |
 | Heterogeneous CPU processing-unit composition | **Implemented** | `matrix`, `tensor`, `vector`, `reduction`, `transform`, `specialized`, `general` unit kinds |
 | Host-backed tensor and shared memory spaces | **Implemented** | `tensor_memory`, `shared_memory`, `unified_memory` domains |
@@ -209,10 +210,13 @@ The `avant::compute` module provides:
   Every advertised dtype combination is exercised by the test suite.
 - `avant.workload/v1` JSON documents with named inputs, a node graph and
   named outputs.
-- Topological execution with per-node unit selection, cancellation, timeout,
-  memory accounting and deterministic checksums.
-- `avant.workload-execution/v1` reports with per-node unit, backend, dtype,
-  shape, wall time, checksum and retained output values.
+- Dependency-ready execution with per-node unit selection, cancellation,
+  timeout, memory accounting and deterministic checksums. Independent nodes run
+  concurrently inside the requested worker budget; dependency chains stay
+  ordered.
+- `avant.workload-execution/v1` reports with scheduler evidence, per-node
+  worker count, unit, backend, dtype, shape, wall time, checksum and retained
+  output values.
 
 Example workload:
 

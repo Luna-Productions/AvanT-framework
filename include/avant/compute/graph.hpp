@@ -129,6 +129,7 @@ struct NodeExecutionReport {
   std::string dtype;
   std::string memory_space;
   std::vector<std::uint64_t> shape;
+  unsigned worker_threads = 1;
   bool succeeded = false;
   std::uint64_t wall_time_us = 0;
   std::uint64_t input_transfer_bytes = 0;
@@ -154,7 +155,9 @@ struct GraphExecutionReport {
   std::string termination_reason;
   std::string started_at;
   std::string finished_at;
+  std::string scheduler = "sequential";
   unsigned threads = 0;
+  unsigned max_active_nodes = 0;
   std::uint64_t timeout_ms = 0;
   std::uint64_t wall_time_us = 0;
   std::uint64_t cpu_time_us = 0;

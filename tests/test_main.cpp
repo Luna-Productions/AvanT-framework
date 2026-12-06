@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Neko AI
 
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -942,6 +943,31 @@ void test_compute_engine() {
                attention.value().output.values() ==
                    std::vector<double>({20, 30, 20, 30}),
            "uniform attention returns row means of the value tensor");
+    avant::compute::OperationParams causal_params;
+    causal_params.causal = true;
+    auto causal_attention = avant::compute::execute_operation(
+        "attention", {q.value(), q.value(), v.value()}, causal_params, 2,
+        std::stop_token{}, allocator);
+    expect(causal_attention.ok() &&
+               causal_attention.value().output.values() ==
+                   std::vector<double>({10, 20, 20, 30}),
+           "causal attention masks future key positions");
+    auto batch_q = avant::compute::Tensor::from_values(
+        {2, 2, 2}, avant::compute::DType::f64, {0, 0, 0, 0, 0, 0, 0, 0},
+        allocator);
+    auto batch_v = avant::compute::Tensor::from_values(
+        {2, 2, 2}, avant::compute::DType::f64,
+        {10, 20, 30, 40, 1, 2, 3, 4}, allocator);
+    expect(batch_q.ok() && batch_v.ok(), "batched attention inputs are created");
+    if (batch_q.ok() && batch_v.ok()) {
+      auto batched_attention = avant::compute::execute_operation(
+          "attention", {batch_q.value(), batch_q.value(), batch_v.value()}, {},
+          2, std::stop_token{}, allocator);
+      expect(batched_attention.ok() &&
+                 batched_attention.value().output.values() ==
+                     std::vector<double>({20, 30, 20, 30, 2, 3, 2, 3}),
+             "batched attention keeps each batch independent");
+    }
     auto normalized = avant::compute::execute_operation(
         "layer_norm", {v.value()}, {}, 2, std::stop_token{}, allocator);
     expect(normalized.ok() &&
@@ -1111,6 +1137,104 @@ void test_compute_engine() {
                report.value().outputs[0].values ==
                    std::vector<double>({0, 0, 0, 0}),
            "omitted workload values initialize tensors to zero");
+  }
+
+  auto parallel_graph = avant::compute::parse_compute_graph(R"({
+    "schema": "avant.workload/v1",
+    "id": "parallel-workload",
+    "inputs": [
+      {"id": "a", "shape": [2, 2], "dtype": "f64", "values": [1, 2, 3, 4]},
+      {"id": "b", "shape": [2, 2], "dtype": "f64", "values": [5, 6, 7, 8]},
+      {"id": "c", "shape": [2, 2], "dtype": "f64", "values": [2, 4, 6, 8]},
+      {"id": "d", "shape": [2, 2], "dtype": "f64", "values": [1, 3, 5, 7]}
+    ],
+    "nodes": [
+      {"id": "left", "operation": "add", "inputs": ["a", "b"]},
+      {"id": "right", "operation": "add", "inputs": ["c", "d"]},
+      {"id": "total", "operation": "add", "inputs": ["left", "right"]}
+    ],
+    "outputs": ["total"]
+  })");
+  expect(parallel_graph.ok(), "parallel workload graph parses");
+  if (parallel_graph.ok()) {
+    avant::compute::GraphExecutionContext context;
+    context.threads = 2;
+    context.allocate = allocator;
+    std::atomic<int> selection_arrivals{0};
+    context.select_unit = [&selection_arrivals](std::string_view,
+                                                avant::compute::DType) {
+      selection_arrivals.fetch_add(1, std::memory_order_acq_rel);
+      const auto deadline =
+          std::chrono::steady_clock::now() + std::chrono::seconds(2);
+      while (selection_arrivals.load(std::memory_order_acquire) < 2 &&
+             std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::yield();
+      }
+      return avant::Result<avant::compute::UnitRoute>(
+          avant::compute::UnitRoute{"test:0", "cpu-kernel"});
+    };
+    auto report =
+        avant::compute::execute_graph(parallel_graph.value(), context);
+    expect(report.ok() && report.value().succeeded,
+           "independent workload nodes execute");
+    if (report.ok()) {
+      expect(report.value().scheduler == "dependency-ready" &&
+                 report.value().max_active_nodes == 2,
+             "independent nodes run with a bounded parallel schedule");
+      expect(report.value().nodes.size() == 3 &&
+                 report.value().nodes[0].id == "left" &&
+                 report.value().nodes[1].id == "right" &&
+                 report.value().nodes[2].id == "total",
+             "node reports remain deterministic in topological order");
+      expect(report.value().nodes[0].worker_threads >= 1 &&
+                 report.value().nodes[2].worker_threads >= 1,
+             "each node records its allocated worker budget");
+      expect(report.value().outputs.size() == 1 &&
+                 report.value().outputs.front().values ==
+                     std::vector<double>({9, 15, 21, 27}),
+             "parallel workload preserves deterministic output values");
+      const std::string parallel_json =
+          avant::compute::to_json(report.value());
+      expect(parallel_json.find("\"scheduler\": \"dependency-ready\"") !=
+                     std::string::npos &&
+                 parallel_json.find("\"max_active_nodes\": 2") !=
+                     std::string::npos &&
+                 parallel_json.find("\"worker_threads\"") !=
+                     std::string::npos,
+             "parallel workload report serializes scheduler evidence");
+    }
+
+    avant::compute::GraphExecutionContext sequential_context = context;
+    sequential_context.threads = 1;
+    auto sequential = avant::compute::execute_graph(
+        parallel_graph.value(), sequential_context);
+    expect(sequential.ok() && sequential.value().succeeded &&
+               sequential.value().scheduler == "sequential" &&
+               sequential.value().max_active_nodes == 1,
+           "one worker keeps workload execution sequential");
+
+    std::stop_source cancelled_graph;
+    cancelled_graph.request_stop();
+    auto cancelled = avant::compute::execute_graph(
+        parallel_graph.value(), context, cancelled_graph.get_token());
+    expect(cancelled.ok() && !cancelled.value().succeeded &&
+               cancelled.value().state == avant::ExecutionState::cancelled,
+           "parallel workload honors a pre-cancelled stop token");
+
+    auto concurrent_first = std::async(std::launch::async, [&] {
+      return avant::compute::execute_graph(parallel_graph.value(), context);
+    });
+    auto concurrent_second = std::async(std::launch::async, [&] {
+      return avant::compute::execute_graph(parallel_graph.value(), context);
+    });
+    auto first_result = concurrent_first.get();
+    auto second_result = concurrent_second.get();
+    expect(first_result.ok() && second_result.ok() &&
+               first_result.value().succeeded &&
+               second_result.value().succeeded &&
+               first_result.value().outputs.front().checksum ==
+                   second_result.value().outputs.front().checksum,
+           "independent graph executions run concurrently and deterministically");
   }
 
   if (placed_graph.ok()) {

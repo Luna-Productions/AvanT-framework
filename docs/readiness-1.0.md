@@ -56,7 +56,9 @@ post-`1.0` backends, not reasons to hide the CPU path behind a placeholder.
    allocating unbounded memory.
 3. **Prove thread safety.** Add stress tests for concurrent independent graph
    executions, registry mutation plus snapshot, and reservation release under
-   cancellation. Document which types are not safe to share.
+   cancellation. Document which types are not safe to share. The unit suite now
+   covers concurrent graph execution and dependency-ready node scheduling, and a
+   TSan CI job runs the full unit executable under `setarch -R`.
 4. **Freeze `v1` contract meaning.** Add golden fixtures for every report and a
    compatibility test that rejects a removed required field while accepting an
    unknown additive field.

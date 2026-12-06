@@ -87,7 +87,7 @@ lists each contract and its status.
 | `HostAllocation` | Move-only RAII ownership. Destruction returns bytes to the originating engine. |
 | `compute::Tensor` | Copies share the same `HostAllocation`. Operations return new tensors. Do not mutate a tensor while another thread reads it. |
 | `compute::execute_operation` | Reentrant for independent tensors and allocators. The supplied allocator must be safe for the call. |
-| `compute::execute_graph` | One graph execution is synchronous. Independent executions may run concurrently if their allocators, selectors and stop tokens are independent. |
+| `compute::execute_graph` | One graph execution is synchronous and may run independent nodes concurrently. Independent executions may run concurrently if their allocators, selectors and stop tokens are independent. Callbacks must be thread-safe when `threads > 1`. |
 | `Runtime` | `execute()` is `const`; `active_` is atomic. `shutdown()` prevents new executions but does not interrupt an in-flight call. |
 | `ReservationBook` | Process-wide and internally synchronized. Leases are move-only RAII. |
 | `DeviceRegistry` | Mutations are synchronized. `find()` returns a pointer valid only until the next mutation. Use `snapshot()` before executing concurrently. |
@@ -107,7 +107,7 @@ untrusted-workload sandboxing or machine-wide reservations.
 | Allocation alignment | power of two, up to 4096 | `invalid_argument` otherwise |
 | Retained output values | 64 per tensor | `values_truncated = true` |
 | Timeout | `0..INT64_MAX` milliseconds | `invalid_argument` above the range |
-| Graph nodes | sequential execution | queue depth is a configuration limit, not concurrency |
+| Graph nodes | dependency-ready, bounded by `threads` | queue depth is a configuration limit, not concurrency |
 
 Memory is never invented. A tensor allocation must go through a
 `BufferAllocator` backed by a `HostMemoryEngine` with a measured or explicitly

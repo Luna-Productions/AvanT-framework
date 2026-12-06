@@ -645,9 +645,17 @@ Result<compute::GraphExecutionReport> execute_workload(
   if (!report.ok()) {
     return report.status();
   }
-  report.value().warnings.push_back(
-      "Workload nodes executed sequentially on the selected processing units; "
-      "queue depth is a configuration limit, not concurrent scheduling.");
+  if (report.value().max_active_nodes > 1) {
+    report.value().warnings.push_back(
+        "Independent workload nodes executed concurrently on the selected "
+        "processing units; dependent nodes still wait for their inputs. "
+        "Queue depth remains a configuration limit.");
+  } else {
+    report.value().warnings.push_back(
+        "Workload nodes executed sequentially on the selected processing "
+        "units; queue depth is a configuration limit, not concurrent "
+        "scheduling.");
+  }
   if (device.software_emulation) {
     report.value().warnings.push_back(
         "This execution used a CPU-backed software GPU. It is software "

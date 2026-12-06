@@ -655,11 +655,13 @@ space.
 
 Execution emits `avant.workload-execution/v1` with `succeeded`, `state`,
 `termination_reason`, device/backend identity, queue, default memory space,
-thread and timeout fields, wall/CPU time, current/peak memory, per-node
-unit/backend/dtype/memory-space/shape/wall-time/transfer/checksum records, output
-tensors, a measured `transfers` array and reasons/warnings. Each transfer names
-the source, destination, selected interconnect, bytes, duration and verification
-result.
+`scheduler`, `threads`, `max_active_nodes`, timeout fields, wall/CPU time,
+current/peak memory, per-node
+unit/backend/dtype/memory-space/shape/worker-threads/wall-time/transfer/checksum
+records, output tensors, a measured `transfers` array and reasons/warnings.
+Each transfer names the source, destination, selected interconnect, bytes,
+duration and verification result. Node records stay in deterministic
+topological order even when independent nodes overlap.
 
 See [compute-engine.md](compute-engine.md) for the full contract and examples.
 

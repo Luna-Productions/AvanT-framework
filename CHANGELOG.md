@@ -7,6 +7,17 @@ project uses semantic versioning.
 
 ### Added
 
+- Dependency-ready workload scheduling: independent nodes run concurrently
+  inside the requested `threads` budget, while dependency chains stay ordered.
+  Reports add `scheduler`, `max_active_nodes` and per-node `worker_threads`, and
+  node records remain in deterministic topological order.
+- Faster kernels: typed raw-storage dispatch with an `i-k-j` row-accumulator
+  `matmul` for `f32`, `f64`, `i64` and `u64`, the same row-accumulator shape in
+  the legacy `cpu-matmul` runtime, and a row-parallel `attention` kernel with
+  per-worker score and output rows. Results remain deterministic and the
+  benchmark harness records the improvement.
+- A ThreadSanitizer CI job runs the full unit executable with ASLR disabled so
+  concurrent graph execution is checked for data races.
 - Workload-node `unit` and `memory_space` affinity, honored by the construction
   runtime; cross-space inputs are copied through a declared host interconnect,
   measured and verified. Execution reports add per-node `memory_space`,
@@ -142,6 +153,9 @@ project uses semantic versioning.
 
 ### Changed
 
+- The construction runtime now reports whether independent nodes overlapped
+  instead of always claiming sequential execution. Queue depth remains a
+  configuration limit, not a concurrency guarantee.
 - Repositioned AvanT as an artificial computational architecture construction framework.
   External-platform integration is on hold and out of AvanT 1.0 scope; resource, execution,
   memory, device and distributed primitives remain because they support artificial hardware.

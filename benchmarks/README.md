@@ -50,6 +50,10 @@ Each case runs at the configured sizes (default `64`, `128`, `256`). The first
 sample is not discarded automatically; use a separate warm-up run or increase
 `AVANT_BENCH_SAMPLES` when comparing changes.
 
+The `matmul` and `attention` cases exercise the typed, cache-friendly kernels.
+`attention` parallelizes over query rows, so it uses the requested thread budget
+even when the batch dimension is one.
+
 ## Interpretation rules
 
 - Compare only samples from the same host, compiler, build type and thread

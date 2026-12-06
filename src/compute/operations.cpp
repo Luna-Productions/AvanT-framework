@@ -14,6 +14,7 @@
 #include <string>
 #include <system_error>
 #include <thread>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -258,6 +259,37 @@ Result<OperationResult> scale(const std::vector<Tensor>& inputs, double factor,
   return OperationResult{std::move(output.value()), "scale kernel"};
 }
 
+template <typename T>
+void matmul_rows(const T* left, const T* right, T* output,
+                 Tensor& output_tensor, std::uint64_t inner,
+                 std::uint64_t columns, std::uint64_t begin,
+                 std::uint64_t end) {
+  thread_local std::vector<double> accumulators;
+  accumulators.assign(static_cast<std::size_t>(columns), 0.0);
+  for (std::uint64_t row = begin; row < end; ++row) {
+    std::fill(accumulators.begin(), accumulators.end(), 0.0);
+    const T* left_row = left + row * inner;
+    for (std::uint64_t k = 0; k < inner; ++k) {
+      const double factor = static_cast<double>(left_row[k]);
+      const T* right_row = right + k * columns;
+      for (std::uint64_t column = 0; column < columns; ++column) {
+        accumulators[column] +=
+            factor * static_cast<double>(right_row[column]);
+      }
+    }
+    if constexpr (std::is_floating_point_v<T>) {
+      T* output_row = output + row * columns;
+      for (std::uint64_t column = 0; column < columns; ++column) {
+        output_row[column] = static_cast<T>(accumulators[column]);
+      }
+    } else {
+      for (std::uint64_t column = 0; column < columns; ++column) {
+        output_tensor.set(row * columns + column, accumulators[column]);
+      }
+    }
+  }
+}
+
 Result<OperationResult> matmul(const std::vector<Tensor>& inputs,
                                const BufferAllocator& allocator,
                                unsigned threads, std::stop_token token) {
@@ -280,15 +312,33 @@ Result<OperationResult> matmul(const std::vector<Tensor>& inputs,
   }
   const auto status = parallel_for(
       rows, threads, token, [&](std::uint64_t begin, std::uint64_t end) {
-        for (std::uint64_t row = begin; row < end; ++row) {
-          for (std::uint64_t column = 0; column < columns; ++column) {
-            double sum = 0.0;
-            for (std::uint64_t k = 0; k < inner; ++k) {
-              sum += left.get(row * inner + k) *
-                     right.get(k * columns + column);
-            }
-            output.value().set(row * columns + column, sum);
-          }
+        switch (left.dtype()) {
+          case DType::f32:
+            matmul_rows(static_cast<const float*>(left.data()),
+                        static_cast<const float*>(right.data()),
+                        static_cast<float*>(output.value().data()),
+                        output.value(), inner, columns, begin, end);
+            break;
+          case DType::f64:
+            matmul_rows(static_cast<const double*>(left.data()),
+                        static_cast<const double*>(right.data()),
+                        static_cast<double*>(output.value().data()),
+                        output.value(), inner, columns, begin, end);
+            break;
+          case DType::i64:
+            matmul_rows<std::int64_t>(
+                static_cast<const std::int64_t*>(left.data()),
+                static_cast<const std::int64_t*>(right.data()),
+                static_cast<std::int64_t*>(nullptr), output.value(), inner,
+                columns, begin, end);
+            break;
+          case DType::u64:
+            matmul_rows<std::uint64_t>(
+                static_cast<const std::uint64_t*>(left.data()),
+                static_cast<const std::uint64_t*>(right.data()),
+                static_cast<std::uint64_t*>(nullptr), output.value(), inner,
+                columns, begin, end);
+            break;
         }
       });
   if (!status.ok()) {
@@ -547,6 +597,74 @@ Result<OperationResult> reshape(const std::vector<Tensor>& inputs,
   return OperationResult{std::move(output.value()), "reshape kernel"};
 }
 
+template <typename T>
+void attention_rows(const T* query, const T* key, const T* value, T* output,
+                    Tensor& output_tensor, std::uint64_t query_length,
+                    std::uint64_t key_length, std::uint64_t query_width,
+                    std::uint64_t value_width, double scale, bool causal,
+                    std::uint64_t begin, std::uint64_t end) {
+  thread_local std::vector<double> scores;
+  thread_local std::vector<double> result;
+  scores.assign(static_cast<std::size_t>(key_length), 0.0);
+  result.assign(static_cast<std::size_t>(value_width), 0.0);
+  for (std::uint64_t row_index = begin; row_index < end; ++row_index) {
+    const std::uint64_t item = row_index / query_length;
+    const std::uint64_t row = row_index % query_length;
+    const std::uint64_t query_offset = item * query_length * query_width;
+    const std::uint64_t key_offset = item * key_length * query_width;
+    const std::uint64_t value_offset = item * key_length * value_width;
+    const T* query_row = query + query_offset + row * query_width;
+
+    double maximum = -std::numeric_limits<double>::infinity();
+    for (std::uint64_t column = 0; column < key_length; ++column) {
+      if (causal && column > row) {
+        scores[column] = -std::numeric_limits<double>::infinity();
+        continue;
+      }
+      const T* key_row = key + key_offset + column * query_width;
+      double dot = 0.0;
+      for (std::uint64_t k = 0; k < query_width; ++k) {
+        dot += static_cast<double>(query_row[k]) *
+               static_cast<double>(key_row[k]);
+      }
+      scores[column] = dot * scale;
+      maximum = std::max(maximum, scores[column]);
+    }
+
+    double total = 0.0;
+    for (std::uint64_t column = 0; column < key_length; ++column) {
+      const double probability = std::exp(scores[column] - maximum);
+      scores[column] = probability;
+      total += probability;
+    }
+    for (std::uint64_t column = 0; column < key_length; ++column) {
+      scores[column] /= total;
+    }
+
+    std::fill(result.begin(), result.end(), 0.0);
+    for (std::uint64_t k = 0; k < key_length; ++k) {
+      const double factor = scores[k];
+      const T* value_row = value + value_offset + k * value_width;
+      for (std::uint64_t column = 0; column < value_width; ++column) {
+        result[column] += factor * static_cast<double>(value_row[column]);
+      }
+    }
+
+    const std::uint64_t output_offset =
+        item * query_length * value_width + row * value_width;
+    if constexpr (std::is_floating_point_v<T>) {
+      T* output_row = output + output_offset;
+      for (std::uint64_t column = 0; column < value_width; ++column) {
+        output_row[column] = static_cast<T>(result[column]);
+      }
+    } else {
+      for (std::uint64_t column = 0; column < value_width; ++column) {
+        output_tensor.set(output_offset + column, result[column]);
+      }
+    }
+  }
+}
+
 Result<OperationResult> attention(const std::vector<Tensor>& inputs,
                                   const OperationParams& params,
                                   const BufferAllocator& allocator,
@@ -586,57 +704,46 @@ Result<OperationResult> attention(const std::vector<Tensor>& inputs,
   const double scale =
       params.scale > 0.0 ? params.scale
                          : 1.0 / std::sqrt(static_cast<double>(query_width));
-  const std::uint64_t matrix_size = query_length * key_length;
+  const std::uint64_t row_count = batch * query_length;
   const auto status = parallel_for(
-      batch, threads, token, [&](std::uint64_t begin, std::uint64_t end) {
-        std::vector<double> scores(matrix_size, 0.0);
-        for (std::uint64_t item = begin; item < end; ++item) {
-          const std::uint64_t query_offset =
-              item * query_length * query_width;
-          const std::uint64_t key_offset = item * key_length * query_width;
-          const std::uint64_t value_offset =
-              item * key_length * value_width;
-          for (std::uint64_t row = 0; row < query_length; ++row) {
-            double maximum = -std::numeric_limits<double>::infinity();
-            for (std::uint64_t column = 0; column < key_length; ++column) {
-              if (params.causal && column > row) {
-                scores[row * key_length + column] =
-                    -std::numeric_limits<double>::infinity();
-                continue;
-              }
-              double dot = 0.0;
-              for (std::uint64_t k = 0; k < query_width; ++k) {
-                dot += query.get(query_offset + row * query_width + k) *
-                       key.get(key_offset + column * query_width + k);
-              }
-              scores[row * key_length + column] = dot * scale;
-              maximum =
-                  std::max(maximum, scores[row * key_length + column]);
-            }
-            double total = 0.0;
-            for (std::uint64_t column = 0; column < key_length; ++column) {
-              const double probability =
-                  std::exp(scores[row * key_length + column] - maximum);
-              scores[row * key_length + column] = probability;
-              total += probability;
-            }
-            for (std::uint64_t column = 0; column < key_length; ++column) {
-              scores[row * key_length + column] /= total;
-            }
-          }
-          for (std::uint64_t row = 0; row < query_length; ++row) {
-            for (std::uint64_t column = 0; column < value_width; ++column) {
-              double result = 0.0;
-              for (std::uint64_t k = 0; k < key_length; ++k) {
-                result +=
-                    scores[row * key_length + k] *
-                    value.get(value_offset + k * value_width + column);
-              }
-              output.value().set(item * query_length * value_width +
-                                     row * value_width + column,
-                                 result);
-            }
-          }
+      row_count, threads, token, [&](std::uint64_t begin, std::uint64_t end) {
+        switch (query.dtype()) {
+          case DType::f32:
+            attention_rows(
+                static_cast<const float*>(query.data()),
+                static_cast<const float*>(key.data()),
+                static_cast<const float*>(value.data()),
+                static_cast<float*>(output.value().data()), output.value(),
+                query_length, key_length, query_width, value_width, scale,
+                params.causal, begin, end);
+            break;
+          case DType::f64:
+            attention_rows(
+                static_cast<const double*>(query.data()),
+                static_cast<const double*>(key.data()),
+                static_cast<const double*>(value.data()),
+                static_cast<double*>(output.value().data()), output.value(),
+                query_length, key_length, query_width, value_width, scale,
+                params.causal, begin, end);
+            break;
+          case DType::i64:
+            attention_rows<std::int64_t>(
+                static_cast<const std::int64_t*>(query.data()),
+                static_cast<const std::int64_t*>(key.data()),
+                static_cast<const std::int64_t*>(value.data()),
+                static_cast<std::int64_t*>(nullptr), output.value(),
+                query_length, key_length, query_width, value_width, scale,
+                params.causal, begin, end);
+            break;
+          case DType::u64:
+            attention_rows<std::uint64_t>(
+                static_cast<const std::uint64_t*>(query.data()),
+                static_cast<const std::uint64_t*>(key.data()),
+                static_cast<const std::uint64_t*>(value.data()),
+                static_cast<std::uint64_t*>(nullptr), output.value(),
+                query_length, key_length, query_width, value_width, scale,
+                params.causal, begin, end);
+            break;
         }
       });
   if (!status.ok()) {
