@@ -67,7 +67,7 @@ vendor SDKs, but no vendor SDK is exposed through a public AvanT header.
 | Module | Responsibility | Depends on | 0.3.0 status |
 | --- | --- | --- | --- |
 | `core` | Status, result, IDs, version, time, configuration primitives | Nothing | Implemented (subset) |
-| `hardware` | Physical device model, discovery, topology, capabilities | `core` | Implemented for Linux CPU/RAM |
+| `hardware` | Physical device model, discovery, topology, capabilities | `core` | Implemented for Linux, macOS and Windows CPU/RAM; peak RSS is Linux-only |
 | `memory` | Address spaces, allocators, pools, transfers, accounting | `core`, `hardware` | Host allocator and accounting implemented; other domains unavailable |
 | `fabric` | Logical AI pools, memory domains, framework adapters, measured provenance | `core`, `hardware` | Implemented as a measured report plus bounded `avant.hardware/v1` artificial-pool creation |
 | `scheduler` | Requirement validation, operations, feasibility, placement, reservations | `core`, `hardware` | Operation/workload registry, request validation and advisory planner; process-local reservations live in runtime |
@@ -76,7 +76,7 @@ vendor SDKs, but no vendor SDK is exposed through a public AvanT header.
 | `compute` | Typed tensors, operation catalog, workload graphs, CPU kernels and execution reports | `core`, `memory`, `runtime` | Implemented on CPU; no accelerator kernels |
 | `evolution` | Workload analysis, candidate architecture generation, measured comparison, bottleneck report and recommendation | `core`, `construction`, `runtime`, `scheduler` | Experimental rule-based engine; real CPU measurements only |
 | `runtime` | Sessions, execution lifecycle, cancellation, events | `core`, `hardware`, `memory`, `scheduler`, `backends` | CPU lifecycle, cancellation, timeout and process-local reservations implemented |
-| `backends` | CPU, CUDA, Vulkan, HIP, SYCL execution adapters | `core`, `hardware`, `memory` | CPU matrix backend implemented; CUDA/HIP/Vulkan/SYCL are unavailable interfaces |
+| `backends` | CPU, CUDA, Vulkan, HIP, SYCL execution adapters | `core`, `hardware`, `memory` | CPU matrix and CPU tensor-kernel backends implemented; CUDA/HIP/Vulkan/SYCL are unavailable interfaces |
 | `profiler` | Metrics, traces, bottleneck analysis, recommendations | `core`, `runtime`, `hardware` | Process-local timing/RSS only; profiler proposed |
 | `builder` | Declarative configuration, validation, plan composition | `core`, `hardware`, `scheduler`, `device`, `construction` | CPU-valid profile builds and architecture composition implemented; physical GPU construction unavailable |
 | `api` / agent | Versioned external surface, CLI, local daemon | `runtime`, `builder` | CLI subset implemented |

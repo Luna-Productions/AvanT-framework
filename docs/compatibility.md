@@ -1,0 +1,171 @@
+# Compatibility and stability policy
+
+**Status:** current release line is `0.3.x`. The project is not yet `1.0.0`; the
+rules below describe the intended contract for the maturation work and the
+guarantees that already hold.
+
+AvanT has two compatibility surfaces:
+
+1. the C++20 library API under `include/avant/`;
+2. versioned JSON documents exchanged by the CLI and the library.
+
+They are versioned independently. A JSON schema major version does not imply a
+library major version, and a library version does not silently change a schema.
+
+## 1. Release versions
+
+AvanT follows semantic versioning for the library and CLI:
+
+- `MAJOR` changes when a public C++ API or a versioned JSON contract breaks.
+- `MINOR` adds backward-compatible API, operations, reports or CLI commands.
+- `PATCH` fixes behavior without changing a public signature or schema.
+
+The `0.x` line is a maturation line. Backward compatibility is a goal, not a
+guarantee, until `1.0.0`. Any break before `1.0.0` must be called out in
+`CHANGELOG.md` with the old and new behavior.
+
+## 2. Public C++ API
+
+The public API is the installed header tree:
+
+```text
+include/avant/core/
+include/avant/hardware/
+include/avant/memory/
+include/avant/runtime/
+include/avant/scheduler/
+include/avant/fabric/
+include/avant/device/
+include/avant/construction/
+include/avant/compute/
+include/avant/evolution/
+include/avant/version.hpp
+```
+
+Anything under `src/`, `tools/`, `tests/`, `scripts/` or a private `namespace
+detail` is not a public API.
+
+Rules:
+
+- Public functions return `Status` or `Result<T>` for expected failures.
+- Public functions are `[[nodiscard]]` when ignoring a result is a bug.
+- Public headers do not include vendor SDK headers.
+- A removed or renamed public symbol requires a major version bump after
+  `1.0.0`, and a changelog entry before `1.0.0`.
+- Additive fields and additive overloads are preferred over replacement.
+- The C++ ABI is not stable. The default build produces static libraries.
+  Rebuild consumers when changing compiler, standard library or AvanT version.
+- A C ABI is proposed but not implemented. It must use explicit version and
+  structure-size negotiation before it is declared stable.
+
+## 3. JSON contract rules
+
+Every contract carries a `schema` field such as `avant.workload/v1`.
+
+- The major suffix is the contract version.
+- Additive fields are allowed within the same major version.
+- Readers ignore unknown members unless a member is required for safe
+  execution.
+- Readers fail closed on a missing or invalid required member.
+- Duplicate JSON keys are rejected.
+- A new required field, a renamed field, a changed field meaning or a removed
+  field requires a new major schema.
+- Unknown enum-like values are rejected rather than guessed.
+- `avant.version/v1` is the machine-readable version response.
+- Reports state limitations and provenance explicitly; a consumer must not
+  infer physical capacity from a logical or simulated field.
+
+The compatibility matrix in [api-contracts.md](api-contracts.md#9-compatibility-matrix)
+lists each contract and its status.
+
+## 4. Lifetime and thread-safety rules
+
+| Type | Lifetime / thread-safety |
+| --- | --- |
+| `Status`, `Result<T>` | Value types. `Result::value()` on an error aborts; check `ok()` first. |
+| `HostMemoryEngine` | Copyable handle over shared accounting state; `allocate()` and `stats()` are internally synchronized. |
+| `HostAllocation` | Move-only RAII ownership. Destruction returns bytes to the originating engine. |
+| `compute::Tensor` | Copies share the same `HostAllocation`. Operations return new tensors. Do not mutate a tensor while another thread reads it. |
+| `compute::execute_operation` | Reentrant for independent tensors and allocators. The supplied allocator must be safe for the call. |
+| `compute::execute_graph` | One graph execution is synchronous. Independent executions may run concurrently if their allocators, selectors and stop tokens are independent. |
+| `Runtime` | `execute()` is `const`; `active_` is atomic. `shutdown()` prevents new executions but does not interrupt an in-flight call. |
+| `ReservationBook` | Process-wide and internally synchronized. Leases are move-only RAII. |
+| `DeviceRegistry` | Mutations are synchronized. `find()` returns a pointer valid only until the next mutation. Use `snapshot()` before executing concurrently. |
+| `CompiledDevice` | Value type. A snapshot is independent of later registry changes. |
+| `EvolutionReport` | Value type produced from local measurements; no live state. |
+
+The CLI is a single process. It does not provide multi-tenant isolation,
+untrusted-workload sandboxing or machine-wide reservations.
+
+## 5. Resource limits
+
+| Limit | Value | Behavior |
+| --- | --- | --- |
+| Legacy CPU matrix size | `2..2048` | `invalid_argument` outside the range |
+| Benchmark graph matrix size | `2..2048` | `invalid_argument` outside the range |
+| Tensor dimensions | positive, overflow checked | `invalid_argument` or `resource_exhausted` |
+| Allocation alignment | power of two, up to 4096 | `invalid_argument` otherwise |
+| Retained output values | 64 per tensor | `values_truncated = true` |
+| Timeout | `0..INT64_MAX` milliseconds | `invalid_argument` above the range |
+| Graph nodes | sequential execution | queue depth is a configuration limit, not concurrency |
+
+Memory is never invented. A tensor allocation must go through a
+`BufferAllocator` backed by a `HostMemoryEngine` with a measured or explicitly
+declared limit. Host RAM is never reported as device VRAM.
+
+## 6. Error and exit-code model
+
+Library failures use `StatusCode`:
+
+| Code | Meaning |
+| --- | --- |
+| `invalid_argument` | Malformed input or unsupported parameter value |
+| `unsupported` | Known feature with no implementation in this build |
+| `not_found` | Unknown device, operation, queue or file |
+| `resource_exhausted` | Capacity, allocation or thread limit exceeded |
+| `unavailable` | Required measured capability is unavailable |
+| `internal` | Invariant failure |
+
+CLI exit codes:
+
+| Exit | Meaning |
+| --- | --- |
+| `0` | Success or feasible |
+| `2` | Infeasible or resource-limited |
+| `3` | Execution attempted but did not succeed |
+| `64` | Usage error |
+| `70` | Internal error |
+
+## 7. Platform support
+
+| Platform | Discovery | CPU execution | CI |
+| --- | --- | --- | --- |
+| Linux x86_64 | Implemented, cgroup-aware | Implemented | Yes |
+| macOS arm64 | Implemented | Implemented | Yes |
+| Windows x86_64 | Implemented | Implemented | Yes |
+| Linux arm64 | Build expected, no release artifact | Implemented | No |
+| GPU / accelerator | Not implemented | Not implemented | No |
+| Distributed / remote | Not implemented | Not implemented | No |
+
+A platform is not "verified" because it compiles. It is verified when the CI job
+runs discovery, construction and execution tests on that platform.
+
+## 8. Deprecation
+
+Before `1.0.0`, a deprecated API or contract field is documented in
+`CHANGELOG.md` and kept for at least one minor release when practical. After
+`1.0.0`, deprecation requires:
+
+1. a documented replacement;
+2. a compiler deprecation attribute for C++ symbols where possible;
+3. at least one minor release of overlap;
+4. removal only in a major release.
+
+## 9. What is not promised
+
+- C++ ABI stability.
+- Bit-exact results across compilers, architectures or optimization levels.
+- Portable performance or linear scaling.
+- GPU, device-memory, distributed or remote execution.
+- Safe in-process execution of untrusted code.
+- A stable Python, C or daemon ABI before those surfaces exist.

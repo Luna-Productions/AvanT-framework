@@ -16,6 +16,10 @@
 
 namespace avant {
 
+// Maximum square matrix supported by the legacy deterministic cpu-matmul
+// runtime and by benchmark graph generation.
+inline constexpr unsigned kMaxCpuMatrixSize = 2048;
+
 enum class ExecutionState {
   rejected,
   running,
@@ -62,6 +66,7 @@ struct ExecutionReport {
   std::string cpu_limit_source;
   unsigned matrix_size = 0;
   std::uint64_t working_set_bytes = 0;
+  std::uint64_t node_count = 0;
   std::uint64_t checksum = 0;
   std::uint64_t wall_time_us = 0;
   std::uint64_t cpu_time_us = 0;

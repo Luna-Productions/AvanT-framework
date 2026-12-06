@@ -11,6 +11,7 @@ records for AvanT. Start with the document that matches your task.
 | [Distribution](distribution.md) | Package family, platform matrix and trust model |
 | [CLI](cli.md) | Commands, JSON output, exit codes and completion |
 | [Examples](../examples/README.md) | Copy-paste command examples |
+| [Benchmarks](../benchmarks/README.md) | Reproducible CPU measurement harness |
 
 ## Runtime and compute
 
@@ -36,6 +37,8 @@ records for AvanT. Start with the document that matches your task.
 | Document | Purpose |
 | --- | --- |
 | [API contracts](api-contracts.md) | Versioned JSON contracts |
+| [Compatibility](compatibility.md) | Public API, schema, lifetime and thread-safety policy |
+| [1.0 readiness](readiness-1.0.md) | Release gates and progression toward 1.0 |
 | [Architecture](architecture.md) | Modules, resource model and lifecycle |
 | [Terminology](terminology.md) | Normative definitions and accounting rules |
 | [Foundation report](foundation-report.md) | Scope, feasibility and risks |

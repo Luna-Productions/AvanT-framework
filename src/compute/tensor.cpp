@@ -140,13 +140,17 @@ Result<Tensor> Tensor::from_values(const std::vector<std::uint64_t>& shape,
                                    DType dtype,
                                    const std::vector<double>& values,
                                    const BufferAllocator& allocator) {
+  auto count = shape_element_count(shape);
+  if (!count.ok()) {
+    return count.status();
+  }
+  if (values.size() != count.value()) {
+    return Status(StatusCode::invalid_argument,
+                  "tensor value count does not match its shape");
+  }
   auto tensor = create(shape, dtype, allocator);
   if (!tensor.ok()) {
     return tensor.status();
-  }
-  if (values.size() != tensor.value().element_count()) {
-    return Status(StatusCode::invalid_argument,
-                  "tensor value count does not match its shape");
   }
   for (std::uint64_t index = 0; index < tensor.value().element_count();
        ++index) {

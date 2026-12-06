@@ -1,11 +1,13 @@
 # AvanT roadmap
 
-**Status:** the 0.3.0 foundation is implemented. Effective discovery, execution lifecycle,
-process-local reservations, the host-memory engine, the construction engine and the
-experimental Architectural Evolution Engine are implemented in the unreleased increment.
-Phase 2 has a working planning handshake. GPU, distributed capacity and later phases are
-proposed and require the decisions in
+**Status:** `0.3.0` is implemented. Effective discovery, execution lifecycle,
+process-local reservations, the host-memory engine, the construction engine, the
+tensor compute engine and the experimental Architectural Evolution Engine are
+available. Phase 2 has a working planning handshake. GPU, distributed capacity and
+later phases are proposed and require the decisions in
 [integration-zipcloud.md](integration-zipcloud.md#13-decisions-requiring-approval).
+The path to a stable CPU reference fabric is tracked in
+[readiness-1.0.md](readiness-1.0.md).
 
 ## 1. Sequencing principles
 
@@ -180,7 +182,7 @@ configuring them.
 
 **Still open**
 
-- [ ] Vector, reduction and transform kernels.
+- [x] Vector, reduction and transform kernels through the compute catalog.
 - [ ] Physical GPU backends through the `ExecutionBackend` interface.
 - [ ] Asynchronous queues and a concurrent scheduler.
 - [ ] PCIe, NVLink and network interconnects.
@@ -214,8 +216,10 @@ configuration.
 
 **Still open**
 
-- [ ] Model-graph and operation-DAG analysis.
-- [ ] Attention, reduction, element-wise, training and fine-tuning kernels.
+- [ ] Model-graph and operation-DAG analysis beyond the current single-operation probes.
+- [x] Attention, reduction, element-wise, activation and normalization kernels through
+  `avant.workload/v1`.
+- [ ] Training loops, autograd and fine-tuning execution.
 - [ ] Physical accelerator backends.
 - [ ] Search, mutation, pruning and learned cost models.
 - [ ] Durable experiment history and cross-run regression tracking.
@@ -250,6 +254,40 @@ double counting physical capacity.
 - Simulated and remote capacity remain distinguishable from local measured capacity.
 - A multi-node plan states its topology, placement and failure assumptions.
 - No distributed result is reported as local measured performance.
+
+## 4.5 Phase 2.9 — Tensor compute engine (implemented on CPU)
+
+**Goal:** execute a versioned operation graph over real host-backed tensors instead of a
+single hard-coded matrix workload.
+
+**Implemented**
+
+- [x] Typed `f32`, `f64`, `i64` and `u64` host-backed tensors with explicit allocators.
+- [x] Twenty operations: matmul, arithmetic, activations, reductions, transforms, softmax,
+  layer normalization and attention.
+- [x] `avant.workload/v1` graph parsing, topological execution and cycle rejection.
+- [x] `avant.workload-execution/v1` reports with per-node unit, backend, dtype, shape,
+  wall time and checksum.
+- [x] Heterogeneous tensor, vector, reduction and transform processing units.
+- [x] Host-backed `tensor_memory`, `shared_memory` and `unified_memory` spaces.
+- [x] Cooperative cancellation, timeout, memory accounting and retained output values.
+- [x] All-operation/all-dtype execution tests and bounded benchmark generation.
+
+**Still open**
+
+- [ ] Model-level graph import, operator fusion and autotuning.
+- [ ] Training, autograd and checkpoint semantics.
+- [ ] Fuzzing and large-document limits.
+- [ ] Physical accelerator kernels.
+
+## 4.6 Phase 2.10 — 1.0 maturation (planned)
+
+**Goal:** make the CPU reference fabric a stable release rather than a collection of working
+components.
+
+See [readiness-1.0.md](readiness-1.0.md) for the gate table and release progression. The
+blocking work is public-API freeze, input fuzzing, concurrency stress tests, contract
+fixtures, signed distribution artifacts and a reproducible performance study.
 
 ## 5. Phase 3 — First GPU backend (CUDA proposed)
 

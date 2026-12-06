@@ -7,6 +7,7 @@
 #include <cstring>
 #include <future>
 #include <iostream>
+#include <limits>
 #include <stop_token>
 #include <string>
 #include <string_view>
@@ -856,6 +857,11 @@ void test_compute_engine() {
 
   auto a = avant::compute::Tensor::from_values(
       {2, 2}, avant::compute::DType::f64, {1, 2, 3, 4}, allocator);
+  auto bad_values = avant::compute::Tensor::from_values(
+      {2, 2}, avant::compute::DType::f64, {1.0}, allocator);
+  expect(!bad_values.ok() &&
+             bad_values.status().code() == avant::StatusCode::invalid_argument,
+         "tensor value count mismatch is rejected before allocation");
   auto b = avant::compute::Tensor::from_values(
       {2, 2}, avant::compute::DType::f64, {5, 6, 7, 8}, allocator);
   expect(a.ok() && b.ok(), "f64 tensors are created from values");
@@ -988,6 +994,67 @@ void test_compute_engine() {
   auto benchmark = avant::compute::make_benchmark_graph("attention", "f64", 8);
   expect(benchmark.ok() && benchmark.value().nodes.size() == 1,
          "benchmark graph is generated for attention");
+  expect(!avant::compute::make_benchmark_graph(
+              "matmul", "f64",
+              avant::compute::kMaxBenchmarkMatrixSize + 1)
+              .ok(),
+         "benchmark generation rejects oversized matrices");
+
+  auto graph_memory =
+      avant::HostMemoryEngine::create(64ULL * 1024ULL * 1024ULL);
+  expect(graph_memory.ok(), "operation matrix test memory is created");
+  if (graph_memory.ok()) {
+    const avant::compute::BufferAllocator graph_allocator =
+        [&graph_memory](std::uint64_t bytes) {
+          return graph_memory.value().allocate(bytes, 64);
+        };
+    avant::compute::GraphExecutionContext matrix_context;
+    matrix_context.threads = 1;
+    matrix_context.allocate = graph_allocator;
+    matrix_context.select_unit = [](std::string_view,
+                                    avant::compute::DType) {
+      return avant::Result<avant::compute::UnitRoute>(
+          avant::compute::UnitRoute{"test:0", "cpu-kernel"});
+    };
+    for (const auto& operation : avant::compute::operation_catalog()) {
+      for (const auto& dtype : operation.dtypes) {
+        auto generated = avant::compute::make_benchmark_graph(
+            operation.id, dtype, 4);
+        expect(generated.ok(), "benchmark graph is generated for " +
+                                   operation.id + "/" + dtype);
+        if (!generated.ok()) {
+          continue;
+        }
+        auto executed = avant::compute::execute_graph(
+            generated.value(), matrix_context);
+        expect(executed.ok() && executed.value().succeeded,
+               "advertised operation executes: " + operation.id + "/" +
+                   dtype);
+        if (executed.ok()) {
+          expect(executed.value().node_count == 1 &&
+                     executed.value().nodes.size() == 1,
+                 "operation report carries one executed node: " +
+                     operation.id + "/" + dtype);
+        }
+      }
+    }
+  }
+
+  avant::compute::OperationParams negative_scale;
+  negative_scale.scale = -1.0;
+  auto invalid_attention = avant::compute::execute_operation(
+      "attention", {a.value(), b.value(), b.value()}, negative_scale, 1,
+      std::stop_token{}, allocator);
+  expect(!invalid_attention.ok(),
+         "attention rejects a negative explicit scale");
+  std::stop_source cancelled_operation;
+  cancelled_operation.request_stop();
+  auto cancelled_result = avant::compute::execute_operation(
+      "relu", {a.value()}, {}, 1, cancelled_operation.get_token(), allocator);
+  expect(!cancelled_result.ok() &&
+             cancelled_result.status().code() ==
+                 avant::StatusCode::unavailable,
+         "operation honors a pre-cancelled stop token");
 
   auto zero_graph = avant::compute::parse_compute_graph(R"({
     "schema": "avant.workload/v1",
@@ -1077,6 +1144,11 @@ void test_compute_engine() {
   avant::DeviceRegistry registry;
   expect(registry.register_device(std::move(compiled.value())).ok(),
          "heterogeneous device registers");
+  auto snapshot = registry.snapshot("heterogeneous-compute-test");
+  expect(snapshot.ok() && snapshot.value().id == "heterogeneous-compute-test",
+         "registry snapshot returns an owned device copy");
+  expect(!registry.snapshot("missing-device").ok(),
+         "registry snapshot reports an unknown device");
   avant::DeviceWorkloadRequest request;
   request.document = workload;
   request.memory_space = "tensor:0";
@@ -1110,8 +1182,25 @@ void test_compute_engine() {
     backend_request.threads = 1;
     auto execution = kernel_backend.value()->execute(backend_request);
     expect(execution.ok() && execution.value().succeeded &&
-               execution.value().backend == "cpu-kernel",
+               execution.value().backend == "cpu-kernel" &&
+               execution.value().node_count == 1,
            "cpu-kernel backend executes a tensor benchmark graph");
+    avant::BackendExecutionRequest too_many_threads = backend_request;
+    too_many_threads.threads = std::numeric_limits<unsigned>::max();
+    auto rejected_threads =
+        kernel_backend.value()->execute(too_many_threads);
+    expect(!rejected_threads.ok() &&
+               rejected_threads.status().code() ==
+                   avant::StatusCode::resource_exhausted,
+           "cpu-kernel backend rejects threads beyond measured capacity");
+    avant::BackendExecutionRequest too_much_memory = backend_request;
+    too_much_memory.ram_bytes = std::numeric_limits<std::uint64_t>::max();
+    auto rejected_memory =
+        kernel_backend.value()->execute(too_much_memory);
+    expect(!rejected_memory.ok() &&
+               rejected_memory.status().code() ==
+                   avant::StatusCode::resource_exhausted,
+           "cpu-kernel backend rejects memory beyond measured availability");
   }
 }
 
@@ -1564,6 +1653,14 @@ void test_profiles_and_builder() {
   expect(dtype_result.ok() && !dtype_result.value().feasible,
          "unsupported dtype is rejected");
 
+  avant::HardwareBuildRequest float_matmul;
+  float_matmul.operations = {"matmul"};
+  float_matmul.dtypes = {"f64"};
+  auto float_built = avant::build_hardware(float_matmul);
+  expect(float_built.ok() && float_built.value().feasible &&
+             float_built.value().selected_backend == "cpu-kernel",
+         "builder selects cpu-kernel for non-uint64 matmul");
+
   avant::HardwareBuildRequest custom_request;
   custom_request.profile = custom.value();
   auto custom_built = avant::build_hardware(custom_request);
@@ -1764,6 +1861,8 @@ void test_evolution_engine() {
                "successful candidate reports measured wall time");
         expect(candidate.working_set_bytes > 0,
                "successful candidate reports a working set");
+        expect(candidate.node_count > 0,
+               "successful candidate reports executed graph nodes");
       }
     }
     expect(any_success, "at least one candidate executes successfully");

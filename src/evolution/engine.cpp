@@ -493,6 +493,8 @@ Result<EvolutionReport> evolve_architecture(const EvolutionRequest& request) {
     measurement.checksum = result.value().checksum;
     measurement.working_set_bytes = result.value().working_set_bytes;
     measurement.memory_peak_bytes = result.value().memory_peak_bytes;
+    measurement.node_count = static_cast<unsigned>(std::min<std::uint64_t>(
+        result.value().node_count, std::numeric_limits<unsigned>::max()));
     for (const auto& warning : result.value().warnings) {
       add_unique(measurement.warnings, warning);
     }

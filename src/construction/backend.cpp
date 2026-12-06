@@ -3,6 +3,9 @@
 
 #include "avant/construction/backend.hpp"
 
+#include <algorithm>
+#include <cmath>
+#include <limits>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -95,13 +98,50 @@ class CpuMatmulBackend final : public ExecutionBackend {
 
   Result<ExecutionReport> execute_tensor(
       const BackendExecutionRequest& request) const {
+    const CpuInfo& cpu = runtime_.capabilities();
+    const double effective_cores =
+        cpu.effective_cores > 0.0 || cpu.cpu_quota_limited
+            ? cpu.effective_cores
+            : static_cast<double>(cpu.logical_cores);
+    if (!std::isfinite(effective_cores) || effective_cores <= 0.0) {
+      return Status(StatusCode::resource_exhausted,
+                    "effective CPU capacity is zero or unknown for this "
+                    "process");
+    }
+    const double thread_capacity = std::max(1.0, std::floor(effective_cores));
+    const unsigned thread_limit =
+        thread_capacity >=
+                static_cast<double>(std::numeric_limits<unsigned>::max())
+            ? std::numeric_limits<unsigned>::max()
+            : static_cast<unsigned>(thread_capacity);
+    const unsigned threads = request.threads == 0 ? 1 : request.threads;
+    if (threads > thread_limit) {
+      return Status(StatusCode::resource_exhausted,
+                    "requested " + std::to_string(threads) +
+                        " thread(s), but only " +
+                        std::to_string(effective_cores) +
+                        " effective CPU core(s) are measured");
+    }
+    const std::uint64_t available =
+        cpu.host_memory.available_known
+            ? cpu.host_memory.effective_available_bytes
+            : 0;
+    if (available == 0) {
+      return Status(StatusCode::unavailable,
+                    "effective host memory availability is unknown or zero");
+    }
+    const std::uint64_t capacity =
+        request.ram_bytes == 0 ? available : request.ram_bytes;
+    if (capacity > available) {
+      return Status(StatusCode::resource_exhausted,
+                    "requested memory exceeds measured effective host "
+                    "availability");
+    }
     auto graph = compute::make_benchmark_graph(request.operation, request.dtype,
                                                request.matrix_size);
     if (!graph.ok()) {
       return graph.status();
     }
-    const std::uint64_t capacity =
-        request.ram_bytes == 0 ? (1ULL << 30) : request.ram_bytes;
     auto memory = HostMemoryEngine::create(capacity);
     if (!memory.ok()) {
       return memory.status();
@@ -114,7 +154,7 @@ class CpuMatmulBackend final : public ExecutionBackend {
     context.execution_class = "cpu";
     context.queue_id = "queue:0";
     context.memory_space = "host:0";
-    context.threads = request.threads == 0 ? 1 : request.threads;
+    context.threads = threads;
     context.timeout_ms = request.timeout_ms;
     context.allocate = [&memory](std::uint64_t bytes) {
       return memory.value().allocate(bytes);
@@ -146,6 +186,7 @@ class CpuMatmulBackend final : public ExecutionBackend {
     report.requested_threads = source.threads;
     report.matrix_size = request.matrix_size;
     report.working_set_bytes = source.memory_peak_bytes;
+    report.node_count = source.node_count;
     report.memory_current_bytes = source.memory_current_bytes;
     report.memory_peak_bytes = source.memory_peak_bytes;
     report.wall_time_us = source.wall_time_us;

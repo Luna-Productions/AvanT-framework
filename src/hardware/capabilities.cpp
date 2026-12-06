@@ -7,6 +7,7 @@
 #include <string>
 #include <string_view>
 
+#include "avant/compute/operations.hpp"
 #include "avant/core/json.hpp"
 #include "avant/core/time.hpp"
 #include "avant/version.hpp"
@@ -40,10 +41,16 @@ Result<CapabilityReport> discover_capabilities() {
   report.os = os_name();
   report.architecture = cpu.value().architecture;
   report.cpu = cpu.value();
+  const auto& catalog = compute::operation_catalog();
   report.backends = {
       {"cpu", true,
-       "Host CPU discovery and the CPU matrix-multiplication runtime are "
+       "Host CPU discovery and the deterministic cpu-matmul runtime are "
        "available."},
+      {"cpu-kernel", true,
+       "Host CPU tensor kernels are available for " +
+           std::to_string(catalog.size()) +
+           " registered operations. Execution is software on a CPU, not GPU "
+           "acceleration."},
       {"gpu", false,
        "No GPU discovery or GPU execution backend is compiled in this build. "
        "No GPU capacity is reported."},
@@ -56,6 +63,8 @@ Result<CapabilityReport> discover_capabilities() {
       "No simulated or virtual capacity is included.",
       "GPU, device memory, profiler and distributed execution are not "
       "implemented in this milestone.",
+      "CPU tensor kernels are scalar C++ loops; no vendor math library or "
+      "generated accelerator code is used.",
   };
   return report;
 }

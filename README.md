@@ -79,6 +79,24 @@ heterogeneous CPU composition.
 | Device memory, pinned memory and peer memory | **Unavailable by design** | Reported with zero capacity |
 | Distributed artificial capacity | **Research required** | No multi-node transport or scheduler |
 | C ABI and local daemon | **Proposed** | `docs/api-contracts.md` |
+| 1.0 readiness | **Not yet; gates documented** | [docs/readiness-1.0.md](docs/readiness-1.0.md) |
+
+### Maturation toward 1.0
+
+The repository does not claim `1.0.0`. The current line is `0.3.0`, and the
+remaining work is tracked as explicit gates rather than hidden in roadmap prose:
+
+- [Compatibility and stability policy](docs/compatibility.md) — public API,
+  schema versioning, lifetimes, thread safety and resource limits.
+- [1.0 readiness assessment](docs/readiness-1.0.md) — what passes, what blocks
+  the release and the progression from `0.3.x` to `1.0.0`.
+- [Reproducible benchmarks](benchmarks/README.md) — host identity, raw JSON,
+  sample counts and median wall time, without portable-performance claims.
+
+The short version: the CPU reference fabric is coherent and tested. Stable
+interfaces, fuzzing, concurrency stress tests, signed distribution artifacts and
+a reproducible performance study are still open. Physical GPUs remain additive
+post-`1.0` backends, not a reason to hide the CPU path.
 
 ## Quick start
 
@@ -132,6 +150,12 @@ Compare architectures with real local measurements:
 ./build/dev/avant evolve --workload attention --operation attention --dtype f64 --matrix-size 64 --json
 ```
 
+Run the reproducible benchmark harness after a release build:
+
+```bash
+./benchmarks/run.sh
+```
+
 The evolution engine is experimental. It constructs and measures candidates, then
 reports a **recommendation**. It never applies an architecture without explicit
 user approval.
@@ -151,10 +175,11 @@ The `avant::compute` module provides:
 
 - Typed host-backed tensors (`f32`, `f64`, `i64`, `u64`) with explicit
   allocators. The compute layer never invents memory capacity.
-- A deterministic operation catalog with CPU kernels for:
+- A deterministic operation catalog with CPU kernels for 20 operations:
   `matmul`, `add`, `subtract`, `multiply`, `divide`, `relu`, `sigmoid`, `tanh`,
   `gelu`, `scale`, `vector_add`, `vector_scale`, `reduce_sum`, `reduce_mean`,
   `reduce_max`, `transpose`, `reshape`, `softmax`, `layer_norm` and `attention`.
+  Every advertised dtype combination is exercised by the test suite.
 - `avant.workload/v1` JSON documents with named inputs, a node graph and
   named outputs.
 - Topological execution with per-node unit selection, cancellation, timeout,

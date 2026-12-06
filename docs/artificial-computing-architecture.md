@@ -1,8 +1,9 @@
 # Artificial computing architecture
 
-**Status:** target architecture. The construction engine is implemented for CPU-backed
-devices; the Architectural Evolution Engine is experimental. Distributed artificial capacity,
-physical accelerators and model-level workload graphs are planned, not implemented.
+**Status:** target architecture. The construction engine, the CPU tensor compute engine and
+the operation-level `avant.workload/v1` graph are implemented for CPU-backed devices; the
+Architectural Evolution Engine is experimental. Distributed artificial capacity, physical
+accelerators and model-level training graphs are planned, not implemented.
 
 AvanT is not another hardware abstraction layer, resource manager, GPU simulator or cloud
 orchestrator. It is an attempt to define an **artificial computing architecture for AI**: a
@@ -74,18 +75,25 @@ flowchart TD
 
 ### 3.1 Workload intent
 
-A future `avant.workload/v1` contract should describe more than one operation:
+The current `avant.workload/v1` contract describes an operation DAG with:
 
-- model or graph identity and version;
-- operation DAG, tensor shapes, dtypes and sparsity;
-- training, fine-tuning, inference, attention or data-processing intent;
+- graph identity and version;
+- named inputs, tensor shapes, dtypes and optional values;
+- named nodes, operations, input edges and operation parameters;
+- named outputs and retained output values.
+
+The next extension should add:
+
+- model or training-graph identity and version;
+- sparsity, quantization and layout constraints;
+- training, fine-tuning, inference or data-processing intent beyond metadata;
 - latency, throughput, memory and isolation constraints;
-- data-locality hints and checkpoint/state requirements;
-- acceptable maturity and provenance (measured, experimental, simulated).
+- data-locality hints and checkpoint/state requirements.
 
 The current `avant.evolution/v1` request is intentionally smaller: workload class, operation,
 dtype, matrix size, target threads and timeout. The workload class is metadata in this
-prototype, not a model-graph analyzer.
+prototype, not a model-graph analyzer. Operation-level graphs are real; model-level training
+graphs are not.
 
 ### 3.2 Architecture space
 

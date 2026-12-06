@@ -30,7 +30,6 @@
 namespace avant {
 namespace {
 
-constexpr unsigned kMaxMatrixSize = 2048;
 constexpr std::uint64_t kMatrixCount = 3;
 constexpr std::uint64_t kElementBytes = sizeof(std::uint64_t);
 constexpr std::size_t kAlignment = 64;
@@ -134,10 +133,10 @@ Result<ExecutionReport> Runtime::execute(
     return Status(StatusCode::invalid_argument,
                   "matrix_size must be at least 2");
   }
-  if (request.matrix_size > kMaxMatrixSize) {
+  if (request.matrix_size > kMaxCpuMatrixSize) {
     return Status(StatusCode::invalid_argument,
                   "matrix_size exceeds the supported maximum of " +
-                      std::to_string(kMaxMatrixSize));
+                      std::to_string(kMaxCpuMatrixSize));
   }
   if (request.threads == 0) {
     return Status(StatusCode::invalid_argument,
@@ -212,6 +211,7 @@ Result<ExecutionReport> Runtime::execute(
   report.effective_cpu_cores = effective_cores;
   report.cpu_limit_source = cpu_.cpu_limit_source;
   report.matrix_size = request.matrix_size;
+  report.node_count = 1;
   report.working_set_bytes = working_set;
   report.timeout_ms = request.timeout_ms;
   report.started_at = utc_now_iso8601();
@@ -269,6 +269,10 @@ Result<ExecutionReport> Runtime::execute(
               std::this_thread::sleep_for(std::chrono::milliseconds(1));
             }
           });
+    } catch (const std::bad_alloc&) {
+      internal.request_stop();
+      return Status(StatusCode::resource_exhausted,
+                    "host could not allocate the timeout thread");
     } catch (const std::system_error&) {
       internal.request_stop();
       return Status(StatusCode::resource_exhausted,
@@ -436,6 +440,7 @@ std::string to_json(const ExecutionReport& report) {
       << ",\n";
   out << "  \"matrix_size\": " << report.matrix_size << ",\n";
   out << "  \"working_set_bytes\": " << report.working_set_bytes << ",\n";
+  out << "  \"node_count\": " << report.node_count << ",\n";
   out << "  \"checksum\": " << report.checksum << ",\n";
   out << "  \"wall_time_us\": " << report.wall_time_us << ",\n";
   out << "  \"cpu_time_us\": " << report.cpu_time_us << ",\n";

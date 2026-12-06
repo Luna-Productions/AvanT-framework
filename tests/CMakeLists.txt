@@ -109,6 +109,12 @@ add_test(NAME avant_no_color COMMAND ${CMAKE_COMMAND}
   -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
 )
 
+add_test(NAME avant_doctor_cpu_kernel COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=doctor,--json
+  -DEXPECTED_REGEX=cpu-kernel
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
 add_test(NAME avant_doctor_effective_capacity COMMAND ${CMAKE_COMMAND}
   -DCLI=$<TARGET_FILE:avant>
   -DARGS=doctor,--json
@@ -461,6 +467,20 @@ add_test(NAME avant_architecture_stdin_execute COMMAND ${CMAKE_COMMAND}
   -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
 )
 
+add_test(NAME avant_hardware_execute_f64_json COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=hardware,execute,--spec,${CMAKE_CURRENT_SOURCE_DIR}/fixtures/heterogeneous-architecture.json,--operation,matmul,--dtype,f64,--matrix-size,4,--threads,1,--json
+  -DEXPECTED_REGEX=cpu-kernel
+  -DEXPECTED_NO_ANSI=1
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
+add_test(NAME avant_hardware_execute_oversized_matrix COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=hardware,execute,--spec,${CMAKE_CURRENT_SOURCE_DIR}/fixtures/heterogeneous-architecture.json,--matrix-size,2049
+  -DEXPECTED_EXIT=64
+  "-DEXPECTED_REGEX=must be between 2 and 2048"
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
 add_test(NAME avant_hardware_operations_json COMMAND ${CMAKE_COMMAND}
   -DCLI=$<TARGET_FILE:avant>
   -DARGS=hardware,operations,--json

@@ -12,6 +12,7 @@
 #include <iomanip>
 #include <limits>
 #include <map>
+#include <new>
 #include <sstream>
 #include <string>
 #include <system_error>
@@ -430,6 +431,11 @@ Result<ComputeGraph> make_benchmark_graph(std::string_view operation,
     return Status(StatusCode::invalid_argument,
                   "benchmark size must be at least 2");
   }
+  if (size > kMaxBenchmarkMatrixSize) {
+    return Status(StatusCode::invalid_argument,
+                  "benchmark size exceeds the supported maximum of " +
+                      std::to_string(kMaxBenchmarkMatrixSize));
+  }
   auto parsed_dtype = parse_dtype(dtype);
   if (!parsed_dtype.ok()) {
     return parsed_dtype.status();
@@ -666,6 +672,14 @@ Result<GraphExecutionReport> execute_graph(const ComputeGraph& graph,
               std::this_thread::sleep_for(std::chrono::milliseconds(1));
             }
           });
+    } catch (const std::bad_alloc&) {
+      internal.request_stop();
+      report.state = ExecutionState::failed;
+      report.termination_reason = "timeout_thread_failure";
+      report.reasons.push_back(
+          "host could not allocate the graph timeout thread");
+      report.finished_at = utc_now_iso8601();
+      return report;
     } catch (const std::system_error&) {
       internal.request_stop();
       report.state = ExecutionState::failed;

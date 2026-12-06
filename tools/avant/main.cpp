@@ -170,9 +170,13 @@ void print_root_help() {
       << "  avant hardware --json\n"
       << "  avant hardware profiles --json\n"
       << "  avant hardware build --profile inference --json\n"
+      << "  avant hardware operations --json\n"
+      << "  avant hardware components\n"
       << "  avant hardware construct --spec architecture.json --json\n"
       << "  avant hardware execute --spec architecture.json --matrix-size 32 --json\n"
-      << "  avant evolve --workload inference --matrix-size 128 --json\n"
+      << "  avant hardware execute --spec architecture.json \\\n"
+      << "         --workload workload.json --memory-space tensor:0 --json\n"
+      << "  avant evolve --workload attention --operation attention --dtype f64 --json\n"
       << "  avant plan --cpu-cores 4 --ram-gb 16\n"
       << "  avant plan --cpu-cores 2 --ram-mb 512 --workload cpu-matmul\n"
       << "  avant plan --cpu-cores 2 --ram-mb 512 --gpu-count 1 --vram-mb 1024\n"
@@ -253,8 +257,11 @@ bool print_command_help(std::string_view command) {
         << "autotuner, and it never reports software GPU execution as physical\n"
         << "GPU acceleration.\n\n"
         << "Workload labels: general, inference, training, fine-tuning,\n"
-        << "attention, memory-intensive. Only matmul with uint64 is executable\n"
-        << "in this build.\n";
+        << "attention, memory-intensive. Every operation in the compute catalog\n"
+        << "executes with its advertised dtypes on CPU. matmul with uint64 keeps\n"
+        << "the deterministic legacy cpu-matmul path; other combinations use the\n"
+        << "cpu-kernel tensor path. Training and fine-tuning candidates remain\n"
+        << "CPU-backed and are not accelerator evidence.\n";
     return true;
   }
   if (command == "plan") {
@@ -996,11 +1003,11 @@ _avant() {
     --operation) COMPREPLY=( $(compgen -W "matmul add subtract multiply divide relu sigmoid tanh gelu softmax reduce_sum reduce_mean reduce_max layer_norm transpose reshape scale vector_add vector_scale attention" -- "${cur}") ); return 0 ;;
     --profile) COMPREPLY=( $(compgen -W "general inference training fine-tuning" -- "${cur}") ); return 0 ;;
     --profile-file) COMPREPLY=( $(compgen -f -- "${cur}") ); return 0 ;;
-    --dtype) COMPREPLY=( $(compgen -W "uint64 float32 float16 bfloat16" -- "${cur}") ); return 0 ;;
+    --dtype) COMPREPLY=( $(compgen -W "f32 f64 i64 u64 float32 float64 int64 uint64" -- "${cur}") ); return 0 ;;
     --framework) COMPREPLY=( $(compgen -W "native-cli" -- "${cur}") ); return 0 ;;
     --spec) COMPREPLY=( $(compgen -f -- "${cur}") ); return 0 ;;
   esac
-  COMPREPLY=( $(compgen -W "--json --format --no-color --logo --help --version --request --timeout-ms --matrix-size --threads --ram-mb --cpu-cores --ram-gb --gpu-count --vram-gb --vram-mb --workload --operation --profile --profile-file --dtype --framework --queue" -- "${cur}") )
+  COMPREPLY=( $(compgen -W "--json --format --no-color --logo --help --version --request --timeout-ms --matrix-size --threads --ram-mb --cpu-cores --ram-gb --gpu-count --vram-gb --vram-mb --workload --operation --profile --profile-file --dtype --framework --queue --memory-space" -- "${cur}") )
 }
 complete -F _avant avant
 )";
@@ -1056,13 +1063,15 @@ complete -c avant -n '__fish_seen_subcommand_from plan' -l vram-gb -r -d 'VRAM G
 complete -c avant -n '__fish_seen_subcommand_from plan' -l vram-mb -r -d 'VRAM MiB'
 complete -c avant -n '__fish_seen_subcommand_from plan' -l request -r -d 'Request JSON'
 complete -c avant -n '__fish_seen_subcommand_from fabric' -l spec -r -d 'Hardware definition'
-complete -c avant -n '__fish_seen_subcommand_from hardware' -a 'profiles construct compile execute build' -d 'Hardware subcommand'
+complete -c avant -n '__fish_seen_subcommand_from hardware' -a 'profiles operations components construct compile execute build' -d 'Hardware subcommand'
 complete -c avant -n '__fish_seen_subcommand_from hardware' -l spec -r -d 'Hardware definition'
 complete -c avant -n '__fish_seen_subcommand_from hardware' -l profile -r -a 'general inference training fine-tuning' -d 'Hardware profile'
 complete -c avant -n '__fish_seen_subcommand_from hardware' -l profile-file -r -d 'Profile JSON'
 complete -c avant -n '__fish_seen_subcommand_from hardware' -l operation -r -d 'AI operation'
 complete -c avant -n '__fish_seen_subcommand_from hardware' -l dtype -r -d 'Data type'
 complete -c avant -n '__fish_seen_subcommand_from hardware' -l queue -r -d 'Queue id'
+complete -c avant -n '__fish_seen_subcommand_from hardware' -l workload -r -d 'Workload JSON'
+complete -c avant -n '__fish_seen_subcommand_from hardware' -l memory-space -r -d 'Memory space id'
 complete -c avant -n '__fish_seen_subcommand_from hardware' -l matrix-size -r -d 'Matrix size'
 complete -c avant -n '__fish_seen_subcommand_from hardware' -l threads -r -d 'Threads'
 complete -c avant -n '__fish_seen_subcommand_from hardware' -l timeout-ms -r -d 'Timeout milliseconds'
@@ -1341,10 +1350,11 @@ int command_evolve(const Invocation& invocation) {
                     "--matrix-size may only be specified once",
                     invocation.global, kExitUsage);
       }
-      if (value < 2 || value > UINT_MAX) {
+      if (value < 2 || value > avant::compute::kMaxBenchmarkMatrixSize) {
         return fail("evolve", "usage",
                     "--matrix-size must be between 2 and " +
-                        std::to_string(UINT_MAX),
+                        std::to_string(
+                            avant::compute::kMaxBenchmarkMatrixSize),
                     invocation.global, kExitUsage);
       }
       request.matrix_size = static_cast<unsigned>(value);
@@ -1522,10 +1532,11 @@ int command_hardware_construction(const Invocation& invocation,
                     "--matrix-size may only be specified once",
                     invocation.global, kExitUsage);
       }
-      if (value < 2 || value > UINT_MAX) {
+      if (value < 2 || value > avant::compute::kMaxBenchmarkMatrixSize) {
         return fail("hardware", "usage",
                     "--matrix-size must be between 2 and " +
-                        std::to_string(UINT_MAX),
+                        std::to_string(
+                            avant::compute::kMaxBenchmarkMatrixSize),
                     invocation.global, kExitUsage);
       }
       execution.matrix_size = static_cast<unsigned>(value);
@@ -2084,10 +2095,10 @@ int command_run(const Invocation& invocation) {
                     "--matrix-size may only be specified once",
                     invocation.global, kExitUsage);
       }
-      if (value < 2 || value > UINT_MAX) {
+      if (value < 2 || value > avant::kMaxCpuMatrixSize) {
         return fail("run", "usage",
                     "--matrix-size must be between 2 and " +
-                        std::to_string(UINT_MAX),
+                        std::to_string(avant::kMaxCpuMatrixSize),
                     invocation.global, kExitUsage);
       }
       request.matrix_size = static_cast<unsigned>(value);

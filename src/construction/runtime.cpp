@@ -88,6 +88,16 @@ const CompiledDevice* DeviceRegistry::find(std::string_view id) const {
   return iterator == devices_.end() ? nullptr : &iterator->second;
 }
 
+Result<CompiledDevice> DeviceRegistry::snapshot(std::string_view id) const {
+  std::lock_guard lock(mutex_);
+  const auto iterator = devices_.find(id);
+  if (iterator == devices_.end()) {
+    return Status(StatusCode::not_found,
+                  "device '" + std::string(id) + "' is not registered");
+  }
+  return iterator->second;
+}
+
 std::vector<CompiledDevice> DeviceRegistry::devices() const {
   std::lock_guard lock(mutex_);
   std::vector<CompiledDevice> result;
@@ -141,6 +151,7 @@ ExecutionReport graph_execution_report(const DeviceExecutionRequest& request,
   report.requested_threads = graph.threads;
   report.matrix_size = request.matrix_size;
   report.working_set_bytes = graph.memory_peak_bytes;
+  report.node_count = graph.node_count;
   report.memory_current_bytes = graph.memory_current_bytes;
   report.memory_peak_bytes = graph.memory_peak_bytes;
   report.wall_time_us = graph.wall_time_us;
@@ -265,13 +276,11 @@ Result<ExecutionReport> execute_device(
 Result<ExecutionReport> execute_device(
     DeviceRegistry& registry, std::string_view device_id,
     const DeviceExecutionRequest& request) {
-  const CompiledDevice* device = registry.find(device_id);
-  if (device == nullptr) {
-    return Status(StatusCode::not_found,
-                  "device '" + std::string(device_id) +
-                      "' is not registered");
+  auto device = registry.snapshot(device_id);
+  if (!device.ok()) {
+    return device.status();
   }
-  auto report = execute_device(*device, request);
+  auto report = execute_device(device.value(), request);
   if (report.ok() && report.value().succeeded) {
     const Status updated = registry.set_state(device_id, DeviceState::available);
     if (!updated.ok()) {
@@ -393,13 +402,11 @@ Result<compute::GraphExecutionReport> execute_workload(
 Result<compute::GraphExecutionReport> execute_workload(
     DeviceRegistry& registry, std::string_view device_id,
     const DeviceWorkloadRequest& request) {
-  const CompiledDevice* device = registry.find(device_id);
-  if (device == nullptr) {
-    return Status(StatusCode::not_found,
-                  "device '" + std::string(device_id) +
-                      "' is not registered");
+  auto device = registry.snapshot(device_id);
+  if (!device.ok()) {
+    return device.status();
   }
-  auto report = execute_workload(*device, request);
+  auto report = execute_workload(device.value(), request);
   if (report.ok() && report.value().succeeded) {
     const Status updated = registry.set_state(device_id, DeviceState::available);
     if (!updated.ok()) {

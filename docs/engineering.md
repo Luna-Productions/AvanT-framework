@@ -5,7 +5,10 @@
 - CMake 3.20 or newer.
 - A C++20 compiler: GCC 12+, Clang 15+, or MSVC 19.30+.
 - Ninja recommended.
-- Linux is the only platform with CPU discovery and peak-RSS reporting in 0.2.0.
+- Linux, macOS and Windows have CPU and memory discovery branches in CI. Peak-RSS
+  reporting is Linux-only; other platforms report `0` rather than inventing a value.
+- The current release line is `0.3.0`. Public API and schema stability rules are in
+  [compatibility.md](compatibility.md).
 
 ```bash
 cmake --preset dev
@@ -104,6 +107,17 @@ Keep benchmarks separate from correctness tests. Record hardware, driver, compil
 artifact version, warm-up, sample count and variance. Do not compare results from different
 hardware without labeling them.
 
+The repository harness is [benchmarks/run.sh](../benchmarks/run.sh). It records the host,
+git commit, compiler, requested and clamped thread count, raw per-sample JSON and a
+median summary. Run it after a release build:
+
+```bash
+./benchmarks/run.sh
+```
+
+A single run is not a performance guarantee. The current kernels are scalar CPU reference
+implementations, not optimized BLAS replacements.
+
 ## 5. Sanitizers and static analysis
 
 Recommended local commands:
@@ -143,8 +157,9 @@ a real probe passes. Do not report host RAM as VRAM.
 
 ## 8. Packaging and distribution
 
-- CMake exports `AvanT::core`, `AvanT::hardware`, `AvanT::scheduler`, `AvanT::runtime`,
-  `AvanT::fabric`, `AvanT::device`, `AvanT::construction` and `AvanT::evolution`.
+- CMake exports `AvanT::core`, `AvanT::hardware`, `AvanT::runtime`, `AvanT::compute`,
+  `AvanT::scheduler`, `AvanT::fabric`, `AvanT::device`, `AvanT::construction` and
+  `AvanT::evolution`, plus the `AvanT::cli` executable target.
 - Public headers are installed under `include/avant`.
 - Release checksum verification fails closed; `--allow-unverified` is an explicit override.
 - The `avant` executable is installed under `bin`.

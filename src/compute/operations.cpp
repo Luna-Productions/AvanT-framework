@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <new>
 #include <sstream>
 #include <string>
 #include <system_error>
@@ -129,12 +130,24 @@ Status parallel_for(std::uint64_t count, unsigned threads, std::stop_token token
         });
       }
     }
+  } catch (const std::bad_alloc&) {
+    for (auto& worker : workers_) {
+      worker.join();
+    }
+    return Status(StatusCode::resource_exhausted,
+                  "host could not allocate operation worker bookkeeping");
   } catch (const std::system_error&) {
+    for (auto& worker : workers_) {
+      worker.join();
+    }
     return Status(StatusCode::resource_exhausted,
                   "host could not create operation worker threads");
   }
   for (auto& worker : workers_) {
     worker.join();
+  }
+  if (token.stop_requested()) {
+    return Status(StatusCode::unavailable, "operation cancelled");
   }
   return Status::Ok();
 }
@@ -559,6 +572,10 @@ Result<OperationResult> attention(const std::vector<Tensor>& inputs,
        (key.shape()[0] != batch || value.shape()[0] != batch))) {
     return Status(StatusCode::invalid_argument,
                   "attention Q/K/V dimensions are incompatible");
+  }
+  if (!std::isfinite(params.scale) || params.scale < 0.0) {
+    return Status(StatusCode::invalid_argument,
+                  "attention scale must be a non-negative number");
   }
   std::vector<std::uint64_t> output_shape = query.shape();
   output_shape.back() = value_width;

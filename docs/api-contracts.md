@@ -2,7 +2,9 @@
 
 **Status:** `avant.capabilities/v1`, `avant.fabric/v1`, `avant.hardware/v1`,
 `avant.device/v1`, `avant.profile/v1`, `avant.build/v1`, `avant.architecture/v1`,
-`avant.compiled/v1`, `avant.plan/v1`, `avant.execution/v1`, `avant.request/v1` and
+`avant.compiled/v1`, `avant.plan/v1`, `avant.execution/v1`, `avant.request/v1`,
+`avant.evolution/v1` (experimental), `avant.workload/v1`,
+`avant.workload-execution/v1`, `avant.operations/v1`, `avant.components/v1` and
 `avant.version/v1` are implemented. The C ABI, Python bindings and a daemon API are proposed
 and not implemented.
 
@@ -53,16 +55,23 @@ and not implemented.
       "detail": "Host CPU discovery and the CPU matrix-multiplication runtime are available."
     },
     {
+      "id": "cpu-kernel",
+      "available": true,
+      "detail": "Host CPU tensor kernels are available for 20 registered operations. Execution is software on a CPU, not GPU acceleration."
+    },
+    {
       "id": "gpu",
       "available": false,
       "detail": "No GPU discovery or GPU execution backend is compiled in this build. No GPU capacity is reported."
     }
   ],
   "limitations": [
-    "This report contains measured host CPU and host RAM only.",
+    "This report separates physical host capacity from effective process/container capacity.",
     "Host RAM is not device VRAM and is never reported as VRAM.",
+    "Pinned, unified and peer memory domains are not implemented.",
     "No simulated or virtual capacity is included.",
-    "GPU, device memory, profiler and distributed execution are not implemented in this milestone."
+    "GPU, device memory, profiler and distributed execution are not implemented in this milestone.",
+    "CPU tensor kernels are scalar C++ loops; no vendor math library or generated accelerator code is used."
   ]
 }
 ```
@@ -584,6 +593,55 @@ shape/wall-time/checksum records, output tensors and reasons/warnings.
 
 See [compute-engine.md](compute-engine.md) for the full contract and examples.
 
+## 4.9 `avant.operations/v1` and `avant.components/v1`
+
+`avant hardware operations --json` emits the operation catalog. It is the source of truth for
+the CLI, planner, builder and construction compiler.
+
+```json
+{
+  "schema": "avant.operations/v1",
+  "operations": [
+    {
+      "id": "attention",
+      "category": "transformer",
+      "backend": "cpu-kernel",
+      "dtypes": ["f32", "f64", "i64", "u64"],
+      "input_types": ["tensor"],
+      "output_types": ["tensor"],
+      "semantics": "Scaled dot-product attention.",
+      "parameters": ["scale", "causal"],
+      "min_inputs": 3,
+      "max_inputs": 3
+    }
+  ]
+}
+```
+
+`avant hardware components --json` emits the logical processing-unit kinds and the operations
+they can execute:
+
+```json
+{
+  "schema": "avant.components/v1",
+  "components": [
+    {
+      "id": "tensor",
+      "execution": "cpu-kernel",
+      "operations": ["matmul", "attention", "layer_norm", "softmax", "gelu"],
+      "dtypes": ["f32", "f64", "i64", "u64"],
+      "detail": "Tensor operations for matrix products, attention and normalization."
+    }
+  ]
+}
+```
+
+The catalogs are additive within `v1`. A consumer must reject an unknown operation id when it
+would execute it; it may ignore a newly added catalog entry it does not understand. Integer
+tensors are promoted to `double` for computation and converted back on write, so
+floating-point operations on integer tensors are quantized reference behavior, not a claim of
+exact integer semantics.
+
 ## 5. `avant.plan/v1`
 
 ### 5.1 Current CLI JSON example
@@ -825,9 +883,16 @@ Rules:
 | `avant.architecture/v1` | Implemented (CPU/software-GPU composition) | Additive fields allowed; major bump for breaking |
 | `avant.compiled/v1` | Implemented (software composition) | Additive fields allowed; major bump for breaking |
 | `avant.evolution/v1` | Experimental | Additive fields allowed; candidate policy may change |
+| `avant.workload/v1` | Implemented (CPU graphs) | Additive fields allowed; major bump for breaking |
+| `avant.workload-execution/v1` | Implemented (CPU graphs) | Additive fields allowed; major bump for breaking |
+| `avant.operations/v1` | Implemented | Additive fields and catalog entries allowed |
+| `avant.components/v1` | Implemented | Additive fields and catalog entries allowed |
+| `avant.request/v1` | Implemented | Additive fields allowed; major bump for breaking |
+| `avant.hardware/v1` | Implemented | Additive fields allowed; major bump for breaking |
 | `avant.release/v1` | Implemented in release workflow | Additive fields allowed; major bump for breaking |
 | `avant.plan/v1` | Implemented | Additive fields allowed; major bump for breaking |
 | `avant.execution/v1` | Implemented (CPU) | Additive fields allowed; major bump for breaking |
+| `avant.version/v1` | Implemented | Additive fields allowed; major bump for breaking |
 | C ABI | Proposed | `abi_version` + `struct_size` negotiation |
 
 ## 10. Security rules for contracts
@@ -853,6 +918,7 @@ Rules:
   "timed_out": true,
   "effective_cpu_cores": 4,
   "cpu_limit_source": "sched_getaffinity",
+  "node_count": 1,
   "reservation": {
     "acquired": true,
     "scope": "process-local",

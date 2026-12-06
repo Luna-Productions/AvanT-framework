@@ -44,6 +44,10 @@ struct ComputeGraph {
 [[nodiscard]] Result<ComputeGraph> parse_compute_graph(std::string_view text);
 [[nodiscard]] std::string to_json(const ComputeGraph& graph);
 
+// Upper bound for benchmark matrices. It keeps deterministic benchmark
+// generation and graph execution within a predictable memory envelope.
+inline constexpr unsigned kMaxBenchmarkMatrixSize = 2048;
+
 // Creates a deterministic benchmark graph for one operation. This is used by
 // `hardware execute --operation` and the evolution engine; it is not a model
 // runtime.

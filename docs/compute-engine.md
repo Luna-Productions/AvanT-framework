@@ -80,6 +80,14 @@ All kernels are deterministic CPU implementations. Integer tensors are promoted 
 `double` for computation and converted back on write. This is a reference path,
 not a claim of accelerator instruction parity.
 
+Integer tensors are therefore quantized at every write. This matters for
+floating-point operations such as `softmax`, `layer_norm`, `sigmoid`, `tanh`,
+`gelu` and `attention`: an integer output stores rounded values and is not a
+probability or normalized tensor. Use `f32` or `f64` when the mathematical result
+must be represented. The catalog still advertises the supported storage dtypes
+because the kernels execute them deterministically; the quantization rule is part
+of the reference contract.
+
 `operation_catalog()` exposes the structured list. `operation_catalog_json()` and
 `component_catalog_json()` are used by:
 
@@ -141,7 +149,22 @@ Invalid documents are rejected before execution with an explicit reason.
 6. Report `completed`, `failed`, `timed_out` or `cancelled`.
 
 Cancellation and timeout are cooperative. The graph timer and any external
-`std::stop_token` request a stop; kernels check it between work chunks.
+`std::stop_token` request a stop; kernels check it between work chunks. A
+pre-cancelled operation returns `unavailable` with an `operation cancelled`
+message. A graph that stops before completion reports `cancelled` or `timed_out`
+and never reports a successful result checksum.
+
+## Limits
+
+- Benchmark graph matrices are limited to `2..2048` (`kMaxBenchmarkMatrixSize`).
+- The legacy CPU matrix runtime is limited to `2..2048` (`kMaxCpuMatrixSize`).
+- Tensor dimensions must be positive and are checked for element-count and byte
+  overflow.
+- Allocator alignment must be a power of two up to 4096 bytes.
+- At most 64 output values per tensor are retained in a report; the checksum
+  still covers the full tensor.
+- Graph nodes execute sequentially. Queue depth is a validated configuration
+  limit, not a concurrency guarantee.
 
 ## Report schema
 
@@ -183,13 +206,16 @@ not claim device memory that the process cannot allocate.
 The unit suite covers:
 
 - tensor creation, dtype and value access;
+- every advertised operation with every advertised dtype through generated
+  benchmark graphs;
 - f64 matmul and element-wise operations;
 - activation, scale, reduction and transpose;
 - attention, softmax and layer normalization;
+- negative attention scale and pre-cancelled operation rejection;
 - workload parsing, serialization and schema rejection;
 - heterogeneous compiled execution with tensor and vector units;
 - execution in `tensor_memory`;
-- deterministic output values and JSON report validity.
+- deterministic output values, `node_count` and JSON report validity.
 
 The CLI suite covers `hardware operations`, `hardware components` and
 `hardware execute --workload`.

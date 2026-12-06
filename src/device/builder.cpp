@@ -257,11 +257,16 @@ Result<HardwareBuildResult> build_hardware(
           "operations.");
     }
   }
-  const bool needs_tensor_kernel =
-      std::any_of(requested_operations.begin(), requested_operations.end(),
-                  [](const std::string& id) { return id != "matmul"; });
+  const auto is_u64 = [](const std::string& dtype) {
+    const auto parsed = compute::parse_dtype(dtype);
+    return parsed.ok() && parsed.value() == compute::DType::u64;
+  };
+  const bool legacy_matmul_only =
+      std::all_of(requested_operations.begin(), requested_operations.end(),
+                  [](const std::string& id) { return id == "matmul"; }) &&
+      std::all_of(requested_dtypes.begin(), requested_dtypes.end(), is_u64);
   const std::string selected_backend =
-      needs_tensor_kernel ? "cpu-kernel" : "cpu-matmul";
+      legacy_matmul_only ? "cpu-matmul" : "cpu-kernel";
 
   const ArtificialDevice* cpu = nullptr;
   for (const auto& device : report.devices) {

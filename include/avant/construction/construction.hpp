@@ -197,7 +197,10 @@ struct CompiledDevice {
 class DeviceRegistry {
  public:
   [[nodiscard]] Status register_device(CompiledDevice device);
+  // The returned pointer is valid only until the next registry mutation.
+  // Concurrent execution should use snapshot().
   [[nodiscard]] const CompiledDevice* find(std::string_view id) const;
+  [[nodiscard]] Result<CompiledDevice> snapshot(std::string_view id) const;
   [[nodiscard]] std::vector<CompiledDevice> devices() const;
   [[nodiscard]] Status set_state(std::string_view id, DeviceState state);
   [[nodiscard]] bool erase(std::string_view id);

@@ -26,3 +26,6 @@ coverage/
 *.gcno
 *.profraw
 *.profdata
+
+# Benchmark results
+benchmarks/results/

@@ -24,6 +24,14 @@ project uses semantic versioning.
 - `avant hardware execute --workload FILE|-` and `--memory-space ID`.
 - Compute and workload unit tests, heterogeneous and attention CLI fixtures, and
   `docs/compute-engine.md`.
+- `node_count` evidence in `avant.execution/v1` and `avant.evolution/v1` reports.
+- `DeviceRegistry::snapshot()` for an owned device copy safe to use during
+  concurrent execution, plus `kMaxCpuMatrixSize` as the public legacy runtime
+  bound.
+- Reproducible benchmark harness under `benchmarks/`, with host/build identity,
+  raw per-sample JSON and a median summary.
+- `docs/compatibility.md` and `docs/readiness-1.0.md` define the stability policy
+  and the remaining release gates.
 - npm/npx distribution through `avant-framework` and platform packages for Linux x86_64, Linux
   ARM64, macOS x86_64/ARM64 and Windows x86_64. The JavaScript launcher only resolves and spawns
   the native `avant` executable; it performs no install-time download.
@@ -111,6 +119,12 @@ project uses semantic versioning.
 
 ### Changed
 
+- The `doctor` report now advertises the `cpu-kernel` tensor backend and the
+  scalar-kernel limitation.
+- The builder selects `cpu-kernel` for non-`uint64` matrix workloads instead of
+  sending every `matmul` request to the integer-only `cpu-matmul` backend.
+- Constructed tensor execution derives its memory limit from measured effective
+  host availability instead of an invented 1 GiB fallback.
 - Evolution reports now use `recommended_candidate`, `recommendation_reason`,
   `recommendation_speedup`, `requires_user_approval` and `applied` instead of
   `selected_candidate`, `selection_reason` and `selected_speedup`.
@@ -131,6 +145,20 @@ project uses semantic versioning.
   `--allow-unverified` is an explicit insecure override.
 - `avant run` exits `3` when execution is cancelled or times out.
 - Fabric reports process-local reservations and cooperative cancellation as implemented.
+
+### Fixed
+
+- Worker-thread creation failure now joins already-started operation workers
+  before returning `resource_exhausted`, instead of leaving joinable threads to
+  terminate the process.
+- A pre-cancelled operation and a cancellation during chunked work now return
+  `unavailable` instead of a successful partial result.
+- Attention rejects a negative explicit scale instead of silently substituting
+  the default.
+- Device execution snapshots the registry entry before use, so a concurrent
+  registry mutation cannot invalidate the device pointer.
+- `node_count` is populated for the legacy matrix runtime, tensor graph reports
+  and evolution candidates instead of remaining zero.
 
 ### Notes
 
