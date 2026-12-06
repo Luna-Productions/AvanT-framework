@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -557,6 +558,116 @@ Result<ArchitectureSpec> parse_architecture(std::string_view text) {
   }
 
   return spec;
+}
+
+namespace {
+
+std::string quote_array(const std::vector<std::string>& values) {
+  std::string result = "[";
+  for (std::size_t index = 0; index < values.size(); ++index) {
+    if (index != 0) {
+      result += ", ";
+    }
+    result += json::quote(values[index]);
+  }
+  result += "]";
+  return result;
+}
+
+const char* boolean_name(bool value) noexcept { return value ? "true" : "false"; }
+
+}  // namespace
+
+std::string to_json(const ArchitectureSpec& spec) {
+  std::ostringstream output;
+  output << "{\n";
+  output << "  \"schema\": " << json::quote(kArchitectureSchema) << ",\n";
+  output << "  \"id\": " << json::quote(spec.id) << ",\n";
+  output << "  \"kind\": " << json::quote(spec.kind) << ",\n";
+  output << "  \"provenance\": " << json::quote(spec.provenance) << ",\n";
+  output << "  \"workload\": " << json::quote(spec.workload) << ",\n";
+  output << "  \"backend\": " << json::quote(spec.backend_id) << ",\n";
+  output << "  \"processing_units\": [\n";
+  for (std::size_t index = 0; index < spec.processing_units.size(); ++index) {
+    const auto& unit = spec.processing_units[index];
+    output << "    {\n";
+    output << "      \"id\": " << json::quote(unit.id) << ",\n";
+    output << "      \"kind\": "
+           << json::quote(processing_unit_kind_name(unit.kind)) << ",\n";
+    output << "      \"count\": " << unit.count << ",\n";
+    output << "      \"threads\": " << unit.threads << ",\n";
+    output << "      \"operations\": " << quote_array(unit.operations)
+           << ",\n";
+    output << "      \"dtypes\": " << quote_array(unit.dtypes) << ",\n";
+    output << "      \"input_types\": " << quote_array(unit.input_types)
+           << ",\n";
+    output << "      \"output_types\": " << quote_array(unit.output_types)
+           << ",\n";
+    output << "      \"execution\": " << json::quote(unit.execution) << ",\n";
+    output << "      \"parallelism\": " << json::quote(unit.parallelism)
+           << ",\n";
+    output << "      \"memory_bytes\": " << unit.memory_bytes << ",\n";
+    output << "      \"provenance\": " << json::quote(unit.provenance) << ",\n";
+    output << "      \"measurement\": " << json::quote(unit.measurement)
+           << "\n";
+    output << "    }" << (index + 1 == spec.processing_units.size() ? "\n" : ",\n");
+  }
+  output << "  ],\n";
+  output << "  \"memory_spaces\": [\n";
+  for (std::size_t index = 0; index < spec.memory_spaces.size(); ++index) {
+    const auto& space = spec.memory_spaces[index];
+    output << "    {\n";
+    output << "      \"id\": " << json::quote(space.id) << ",\n";
+    output << "      \"domain\": " << json::quote(space.domain) << ",\n";
+    output << "      \"backing\": " << json::quote(space.backing) << ",\n";
+    output << "      \"bytes\": " << space.bytes << ",\n";
+    output << "      \"alignment\": " << space.alignment << ",\n";
+    output << "      \"local\": " << boolean_name(space.local) << ",\n";
+    if (!space.owner.empty()) {
+      output << "      \"owner\": " << json::quote(space.owner) << ",\n";
+    }
+    if (!space.controller.empty()) {
+      output << "      \"controller\": " << json::quote(space.controller)
+             << ",\n";
+    }
+    output << "      \"provenance\": " << json::quote(space.provenance)
+           << ",\n";
+    output << "      \"measured\": " << boolean_name(space.measured) << "\n";
+    output << "    }" << (index + 1 == spec.memory_spaces.size() ? "\n" : ",\n");
+  }
+  output << "  ],\n";
+  output << "  \"interconnects\": [\n";
+  for (std::size_t index = 0; index < spec.interconnects.size(); ++index) {
+    const auto& link = spec.interconnects[index];
+    output << "    {\n";
+    output << "      \"id\": " << json::quote(link.id) << ",\n";
+    output << "      \"from\": " << json::quote(link.from) << ",\n";
+    output << "      \"to\": " << json::quote(link.to) << ",\n";
+    output << "      \"mechanism\": " << json::quote(link.mechanism) << ",\n";
+    output << "      \"synchronization\": " << json::quote(link.synchronization)
+           << ",\n";
+    output << "      \"local\": " << boolean_name(link.local) << ",\n";
+    output << "      \"bandwidth_bytes_per_second\": "
+           << link.bandwidth_bytes_per_second << ",\n";
+    output << "      \"latency_ns\": " << link.latency_ns << ",\n";
+    output << "      \"measured\": " << boolean_name(link.measured) << "\n";
+    output << "    }" << (index + 1 == spec.interconnects.size() ? "\n" : ",\n");
+  }
+  output << "  ],\n";
+  output << "  \"queues\": [\n";
+  for (std::size_t index = 0; index < spec.queues.size(); ++index) {
+    const auto& queue = spec.queues[index];
+    output << "    {\"id\": " << json::quote(queue.id)
+           << ", \"depth\": " << queue.depth
+           << ", \"policy\": " << json::quote(queue.policy) << "}"
+           << (index + 1 == spec.queues.size() ? "\n" : ",\n");
+  }
+  output << "  ],\n";
+  output << "  \"scheduling\": {\"policy\": "
+         << json::quote(spec.scheduling_policy)
+         << ", \"isolation\": " << json::quote(spec.isolation) << "}\n";
+  output << "}";
+  return output.str();
 }
 
 }  // namespace avant

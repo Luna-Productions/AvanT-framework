@@ -10,6 +10,7 @@ records for AvanT. Start with the document that matches your task.
 | [Install](install.md) | Install from npm, a release archive or source |
 | [Distribution](distribution.md) | Package family, platform matrix and trust model |
 | [CLI](cli.md) | Commands, JSON output, exit codes and completion |
+| [Python API](python.md) | Official pybind11 bindings, installation and lifecycle |
 | [Examples](../examples/README.md) | Copy-paste command examples |
 | [Benchmarks](../benchmarks/README.md) | Reproducible CPU measurement harness |
 

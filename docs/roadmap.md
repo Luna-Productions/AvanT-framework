@@ -145,6 +145,9 @@ adding a GPU backend.
   dtypes and over-capacity requests.
 - Operation-aware planning and execution reports with device/backend identity.
 - `avant hardware`, `avant hardware profiles` and `avant hardware build` CLI commands.
+- [x] Official pybind11 bindings on Linux x86_64, with discovery, architecture
+  compilation, tensors, workload execution, reports and evolution. macOS and
+  Windows wheels remain open.
 
 **Still open**
 
@@ -152,7 +155,6 @@ adding a GPU backend.
 - [ ] Additional AI kernels.
 - [ ] Live device telemetry.
 - [ ] Machine-wide reservations.
-- [ ] Optional pybind11 bindings.
 
 ## 4.2 Phase 2.6 — Artificial hardware construction engine (implemented for CPU-backed devices)
 

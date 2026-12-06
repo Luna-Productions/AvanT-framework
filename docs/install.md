@@ -29,6 +29,24 @@ pointer to the source installer. See
 [distribution.md](distribution.md) for the package family, support matrix and
 security model.
 
+## Python
+
+The official Python package is a compiled pybind11 extension. It is not installed
+by `install.sh` and does not install the native CLI. Build a wheel from the
+source tree or use a wheel attached to a release:
+
+```bash
+python -m pip install build
+python -m build --wheel
+python -m pip install dist/*.whl
+python -c "import avant; print(avant.__version__)"
+```
+
+The wheel currently targets Linux x86_64 CPython 3.12 and 3.13. Source builds
+use the same CMake project and require a C++20 compiler, CMake 3.20 or newer and
+`pybind11` through the isolated build environment. See
+[python.md](python.md) for the API and platform limits.
+
 ## Quick install without Node
 
 ```bash

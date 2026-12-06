@@ -80,6 +80,7 @@ vendor SDKs, but no vendor SDK is exposed through a public AvanT header.
 | `profiler` | Metrics, traces, bottleneck analysis, recommendations | `core`, `runtime`, `hardware` | Process-local timing/RSS only; profiler proposed |
 | `builder` | Declarative configuration, validation, plan composition | `core`, `hardware`, `scheduler`, `device`, `construction` | CPU-valid profile builds and architecture composition implemented; physical GPU construction unavailable |
 | `api` / agent | Versioned external surface, CLI, local daemon | `runtime`, `builder` | CLI subset implemented |
+| `python` | Official pybind11 extension over discovery, construction, compute, runtime and evolution | `fabric`, `construction`, `compute`, `runtime`, `evolution` | Implemented on Linux x86_64 for CPython 3.12/3.13; other wheels open |
 
 ### Why `hardware` and `backends` are separate
 

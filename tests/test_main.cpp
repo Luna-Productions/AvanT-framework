@@ -1283,6 +1283,18 @@ void test_compute_engine() {
   if (!parsed.ok()) {
     return;
   }
+  const std::string serialized = avant::to_json(parsed.value());
+  auto round_trip = avant::parse_architecture(serialized);
+  expect(round_trip.ok() && round_trip.value().id == parsed.value().id &&
+             round_trip.value().processing_units.size() ==
+                 parsed.value().processing_units.size() &&
+             round_trip.value().memory_spaces.size() ==
+                 parsed.value().memory_spaces.size(),
+         "architecture serialization round-trips through the parser");
+  if (round_trip.ok()) {
+    expect(avant::to_json(round_trip.value()) == serialized,
+           "architecture serialization is stable after a round trip");
+  }
   auto compiled = avant::compile_architecture(parsed.value());
   expect(compiled.ok() && compiled.value().executable,
          "heterogeneous architecture compiles as executable");

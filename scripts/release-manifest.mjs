@@ -8,7 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const ARTIFACT_PATTERN = /\.(?:tar\.gz|tgz|zip)$/;
+const ARTIFACT_PATTERN = /\.(?:tar\.gz|tgz|zip|whl)$/;
 
 function fail(message) {
   process.stderr.write(`release-manifest: ${message}\n`);
@@ -75,8 +75,12 @@ function main() {
       const stat = fs.statSync(file);
       return {
         name,
-        kind: name.endsWith('.tgz') ? 'npm' : 'archive',
-        platform: platformOf(name),
+        kind: name.endsWith('.tgz')
+          ? 'npm'
+          : name.endsWith('.whl')
+            ? 'python-wheel'
+            : 'archive',
+        platform: name.endsWith('.whl') ? 'python' : platformOf(name),
         size_bytes: stat.size,
         sha256: sha256(file),
       };

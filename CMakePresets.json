@@ -25,6 +25,18 @@
         "CMAKE_BUILD_TYPE": "Release",
         "AVANT_BUILD_TESTS": "ON"
       }
+    },
+    {
+      "name": "python",
+      "displayName": "Python extension (Ninja, Release)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/python",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "AVANT_BUILD_TESTS": "OFF",
+        "AVANT_BUILD_PYTHON": "ON",
+        "AVANT_INSTALL_NATIVE": "OFF"
+      }
     }
   ],
   "buildPresets": [
@@ -35,6 +47,10 @@
     {
       "name": "release",
       "configurePreset": "release"
+    },
+    {
+      "name": "python",
+      "configurePreset": "python"
     }
   ],
   "testPresets": [

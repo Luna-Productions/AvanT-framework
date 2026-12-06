@@ -101,6 +101,10 @@ struct ArchitectureSpec {
 [[nodiscard]] Result<ArchitectureSpec> parse_architecture(
     std::string_view text);
 
+// Serializes a declarative architecture. The output round-trips through
+// parse_architecture.
+[[nodiscard]] std::string to_json(const ArchitectureSpec& spec);
+
 struct CompiledProcessingUnit {
   std::string id;
   ProcessingUnitKind kind = ProcessingUnitKind::matrix;

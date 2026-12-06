@@ -12,7 +12,13 @@ include(CMakePackageConfigHelpers)
 find_package(Threads REQUIRED)
 
 option(AVANT_BUILD_TESTS "Build AvanT foundation tests" ON)
+option(AVANT_BUILD_PYTHON "Build the optional pybind11 Python extension" OFF)
+option(AVANT_INSTALL_NATIVE "Install native libraries, headers and the CLI" ON)
 option(AVANT_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
+
+if(AVANT_BUILD_PYTHON)
+  set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+endif()
 
 function(avant_set_warnings target)
   if(MSVC)
@@ -124,6 +130,27 @@ set_target_properties(avant_evolution PROPERTIES EXPORT_NAME evolution)
 target_link_libraries(avant_evolution PUBLIC avant_construction)
 avant_set_warnings(avant_evolution)
 
+if(AVANT_BUILD_PYTHON)
+  find_package(pybind11 CONFIG REQUIRED)
+  pybind11_add_module(avant_python MODULE
+    python/src/module.cpp
+    python/src/bind_version.cpp
+    python/src/bind_discovery.cpp
+    python/src/bind_architecture.cpp
+    python/src/bind_compute.cpp
+    python/src/bind_runtime.cpp
+    python/src/bind_evolution.cpp
+  )
+  set_target_properties(avant_python PROPERTIES OUTPUT_NAME "_avant")
+  target_link_libraries(avant_python PRIVATE avant_evolution)
+  target_compile_features(avant_python PRIVATE cxx_std_20)
+  avant_set_warnings(avant_python)
+  install(TARGETS avant_python
+    LIBRARY DESTINATION avant
+    RUNTIME DESTINATION avant
+  )
+endif()
+
 add_library(avant_cli_logo STATIC tools/avant/logo.cpp)
 target_include_directories(avant_cli_logo
   PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/tools/avant
@@ -142,32 +169,34 @@ if(AVANT_BUILD_TESTS)
   add_subdirectory(tests)
 endif()
 
-install(TARGETS avant_core avant_hardware avant_runtime avant_compute
-  avant_scheduler avant_fabric avant_device avant_construction avant_evolution avant
-  EXPORT AvanTTargets
-  RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
-  LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
-  ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
-)
-install(DIRECTORY include/avant DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
-install(EXPORT AvanTTargets
-  FILE AvanTTargets.cmake
-  NAMESPACE AvanT::
-  DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/AvanT
-)
+if(AVANT_INSTALL_NATIVE)
+  install(TARGETS avant_core avant_hardware avant_runtime avant_compute
+    avant_scheduler avant_fabric avant_device avant_construction avant_evolution avant
+    EXPORT AvanTTargets
+    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+  )
+  install(DIRECTORY include/avant DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+  install(EXPORT AvanTTargets
+    FILE AvanTTargets.cmake
+    NAMESPACE AvanT::
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/AvanT
+  )
 
-configure_package_config_file(
-  cmake/AvanTConfig.cmake.in
-  ${CMAKE_CURRENT_BINARY_DIR}/AvanTConfig.cmake
-  INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/AvanT
-)
-write_basic_package_version_file(
-  ${CMAKE_CURRENT_BINARY_DIR}/AvanTConfigVersion.cmake
-  VERSION ${PROJECT_VERSION}
-  COMPATIBILITY SameMinorVersion
-)
-install(FILES
-  ${CMAKE_CURRENT_BINARY_DIR}/AvanTConfig.cmake
-  ${CMAKE_CURRENT_BINARY_DIR}/AvanTConfigVersion.cmake
-  DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/AvanT
-)
+  configure_package_config_file(
+    cmake/AvanTConfig.cmake.in
+    ${CMAKE_CURRENT_BINARY_DIR}/AvanTConfig.cmake
+    INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/AvanT
+  )
+  write_basic_package_version_file(
+    ${CMAKE_CURRENT_BINARY_DIR}/AvanTConfigVersion.cmake
+    VERSION ${PROJECT_VERSION}
+    COMPATIBILITY SameMinorVersion
+  )
+  install(FILES
+    ${CMAKE_CURRENT_BINARY_DIR}/AvanTConfig.cmake
+    ${CMAKE_CURRENT_BINARY_DIR}/AvanTConfigVersion.cmake
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/AvanT
+  )
+endif()

@@ -118,6 +118,37 @@ jobs:
       - name: Test
         run: setarch "$(uname -m)" -R ./build/tsan/tests/avant_tests
 
+  python-bindings:
+    name: Python / Linux / CPython ${{ matrix.python-version }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install build tools
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - name: Build wheel and sdist
+        run: |
+          python -m pip install --upgrade pip build
+          python -m build
+      - name: Test the wheel in a clean environment
+        run: |
+          python -m venv "${RUNNER_TEMP}/avant-wheel"
+          "${RUNNER_TEMP}/avant-wheel/bin/pip" install --upgrade pip
+          "${RUNNER_TEMP}/avant-wheel/bin/pip" install dist/*.whl pytest
+          "${RUNNER_TEMP}/avant-wheel/bin/python" -m pytest python/tests -q
+      - name: Test the sdist in a clean environment
+        run: |
+          python -m venv "${RUNNER_TEMP}/avant-sdist"
+          "${RUNNER_TEMP}/avant-sdist/bin/pip" install --upgrade pip
+          "${RUNNER_TEMP}/avant-sdist/bin/pip" install dist/*.tar.gz pytest
+          "${RUNNER_TEMP}/avant-sdist/bin/python" -c "import avant; print(avant.__version__)"
+
   macos:
     name: macOS / Apple Clang
     runs-on: macos-latest

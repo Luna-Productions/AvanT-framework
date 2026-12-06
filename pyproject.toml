@@ -1,0 +1,52 @@
+[build-system]
+requires = ["scikit-build-core>=0.10", "pybind11>=2.12"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "avant"
+dynamic = ["version"]
+description = "Official Python bindings for the AvanT artificial-hardware framework"
+readme = "README.md"
+requires-python = ">=3.9"
+license = {file = "LICENSE"}
+authors = [{name = "Neko AI"}]
+keywords = ["artificial-hardware", "compute", "cpp", "pybind11"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Developers",
+  "Intended Audience :: Science/Research",
+  "License :: OSI Approved :: Apache Software License",
+  "Programming Language :: C++",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "Topic :: Scientific/Engineering",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=8"]
+
+[project.urls]
+Homepage = "https://github.com/Luna-Productions/AvanT-framework"
+Documentation = "https://github.com/Luna-Productions/AvanT-framework/blob/main/docs/python.md"
+Repository = "https://github.com/Luna-Productions/AvanT-framework"
+
+[tool.scikit-build]
+cmake.version = ">=3.20"
+cmake.args = [
+  "-DAVANT_BUILD_PYTHON=ON",
+  "-DAVANT_BUILD_TESTS=OFF",
+  "-DAVANT_INSTALL_NATIVE=OFF",
+]
+wheel.packages = ["python/src/avant"]
+build-dir = "build/{wheel_tag}"
+
+[[tool.dynamic-metadata]]
+provider = "scikit_build_core.metadata.regex"
+field = "version"
+input = "CMakeLists.txt"
+regex = 'project\(AvanT\s+VERSION\s+(?P<value>[0-9]+\.[0-9]+\.[0-9]+)'
+
+[tool.pytest.ini_options]
+minversion = "8"
+testpaths = ["python/tests"]
+addopts = "-ra"

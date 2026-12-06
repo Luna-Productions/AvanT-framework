@@ -1,9 +1,10 @@
 # Distribution and developer access
 
 AvanT is a native C++20 framework. Distribution must make the existing native `avant`
-executable easy to obtain without replacing it with a JavaScript, Python or container
-imitation. This document records the audit, the alternatives considered, the selected
-architecture, its security model and the limits of what has actually been validated.
+executable easy to obtain without replacing it with a JavaScript launcher, a
+subprocess wrapper or a container imitation. This document records the audit,
+the alternatives considered, the selected architecture, its security model and
+the limits of what has actually been validated.
 
 ## 1. Repository audit
 
@@ -24,6 +25,7 @@ The repository already had a strong native foundation:
 The audit found these distribution gaps:
 
 - No npm or `npx` entry point, despite npm being the default developer workflow for many teams.
+- No official Python interface for applications that use the native framework.
 - No Windows release artifact and no Windows npm package.
 - Linux ARM64 was detected by the installer but no release artifact existed.
 - The installer had no install manifest, verification command or clean uninstall command.
@@ -42,7 +44,8 @@ The audit found these distribution gaps:
 | Homebrew, apt, dnf, Scoop, Chocolatey | Familiar native package managers | A tap/formula or repository per ecosystem; review and release maintenance; slower iteration | Future, not in this foundation |
 | vcpkg or Conan | Natural for C++ library consumers | Adds a second package definition and registry maintenance; the CMake package already serves C++ consumers | Future, after demand is measured |
 | Docker image | Reproducible environment | Adds a container runtime; poor fit for invoking the CLI in an existing host toolchain | Not a primary distribution method |
-| Single language-specific package (pip, cargo, gem) | Convenient for one community | Misrepresents a C++ framework; would require a wrapper and a second ecosystem for every audience | Rejected |
+| Wrapper-only language package (pip, cargo, gem) | Convenient for one community | A subprocess or reimplementation would misrepresent the native framework and duplicate behaviour | Rejected as a replacement |
+| Compiled native language bindings (pybind11) | Direct access to the C++ objects, no subprocess, no duplicate implementation | Per-interpreter wheels and platform build coverage; ABI and lifetime rules must be documented | **Selected for Python** |
 | Static binaries only, no package metadata | Simple | No version discovery, update or removal UX; weak fit for developer tooling | Rejected as the only path |
 
 The selected mix is intentionally small:
@@ -50,7 +53,9 @@ The selected mix is intentionally small:
 1. **npm platform packages** for the common developer path (`npx avant-framework`,
    `npm install -g avant-framework`).
 2. **`install.sh` and GitHub release archives** for environments without Node.
-3. **CMake package export** for C++ projects that consume AvanT as a library.
+3. **A Python wheel with compiled pybind11 bindings** for Python applications
+   that call the native framework directly.
+4. **CMake package export** for C++ projects that consume AvanT as a library.
 
 No path requires an external platform or control plane. AvanT remains independently
 installable, executable and updatable.
@@ -84,6 +89,20 @@ The platform packages have `os`, `cpu` and (on Linux) `libc: ["glibc"]` constrai
 not install the wrong package silently. Unsupported platforms receive a message naming the
 supported targets and pointing to the source installer.
 
+### Python wheel
+
+`pyproject.toml` builds an `avant` wheel with scikit-build-core and pybind11. The
+wheel contains the compiled `avant._avant` extension and the typed Python
+package. It does not contain the native CLI, headers or static libraries; those
+remain separate distribution paths. The extension links the same static AvanT
+targets as the C++ API and exposes discovery, architecture compilation, tensors,
+workload execution and evolution.
+
+The wheel is currently built and tested on Linux x86_64 for CPython 3.12 and
+3.13. macOS and Windows wheels are not yet part of the release matrix. The
+source distribution builds with the same CMake project on platforms that meet
+the native requirements. PyPI publication is not claimed by this document.
+
 ### GitHub release archives and installer
 
 `install.sh` remains the no-Node path. It:
@@ -106,6 +125,7 @@ Tagged releases publish:
 - versioned and stable native archives;
 - `.sha256` sidecars;
 - npm tarballs for the platform packages and the main launcher;
+- a Linux CPython wheel and source distribution for the Python bindings;
 - `SHA256SUMS`;
 - `release-manifest.json` using `avant.release/v1`.
 

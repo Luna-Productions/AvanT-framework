@@ -4,10 +4,11 @@
 rules below describe the intended contract for the maturation work and the
 guarantees that already hold.
 
-AvanT has two compatibility surfaces:
+AvanT has three compatibility surfaces:
 
 1. the C++20 library API under `include/avant/`;
-2. versioned JSON documents exchanged by the CLI and the library.
+2. versioned JSON documents exchanged by the CLI and the library;
+3. the official Python package under `python/src/avant`.
 
 They are versioned independently. A JSON schema major version does not imply a
 library major version, and a library version does not silently change a schema.
@@ -150,7 +151,27 @@ CLI exit codes:
 A platform is not "verified" because it compiles. It is verified when the CI job
 runs discovery, construction and execution tests on that platform.
 
-## 8. Deprecation
+## 8. Python bindings
+
+The Python package is a compiled extension, not a separate implementation. Its
+public surface is the set of classes and functions exported by `import avant`
+and documented in [python.md](python.md).
+
+- The extension reports the same `kVersion` as the native library.
+- Python exceptions are a typed view of `StatusCode`; a native failure is never
+  converted into a silent fallback.
+- `MemoryEngine`, `Tensor` and `HostAllocation` lifetime rules are the native
+  rules. A tensor keeps its allocation alive after the engine object is
+  released.
+- Heavy native calls release the GIL, but Python objects are not made
+  thread-safe by that release. Do not mutate a workload or device while another
+  thread executes it.
+- Wheels are CPython-version and platform specific. The Python object ABI is not
+  stable across CPython releases.
+- Python API changes follow the same `CHANGELOG.md` rule as C++ API changes.
+  Before `1.0.0`, a breaking Python change is allowed with a changelog entry.
+
+## 9. Deprecation
 
 Before `1.0.0`, a deprecated API or contract field is documented in
 `CHANGELOG.md` and kept for at least one minor release when practical. After
@@ -161,11 +182,13 @@ Before `1.0.0`, a deprecated API or contract field is documented in
 3. at least one minor release of overlap;
 4. removal only in a major release.
 
-## 9. What is not promised
+## 10. What is not promised
 
 - C++ ABI stability.
 - Bit-exact results across compilers, architectures or optimization levels.
 - Portable performance or linear scaling.
 - GPU, device-memory, distributed or remote execution.
 - Safe in-process execution of untrusted code.
-- A stable Python, C or daemon ABI before those surfaces exist.
+- A stable Python ABI across CPython versions or platforms; wheels are built
+  per interpreter and platform.
+- A stable C ABI or local daemon before those surfaces exist.

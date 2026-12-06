@@ -95,6 +95,23 @@ Run it after a debug build:
 The fake archive validates control flow; it is not a substitute for native tests on a target
 platform. Do not describe a platform as verified from a dry run.
 
+### Python binding tests
+
+The official bindings are built and tested from a wheel, not from the source
+directory, so packaging defects are visible:
+
+```bash
+python -m build --wheel
+python -m venv /tmp/avant-test
+/tmp/avant-test/bin/pip install dist/*.whl pytest
+/tmp/avant-test/bin/python -m pytest python/tests -q
+```
+
+The suite checks discovery, architecture round-trips, compilation, workload
+execution, tensor allocation and accounting, exception mapping, concurrent
+execution and GIL release. `python -m build` also builds the source distribution;
+install that in a second clean environment when packaging metadata changes.
+
 ### Contract tests
 
 Contract fixtures live under `tests/fixtures/`. Tests cover valid and invalid

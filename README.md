@@ -5,6 +5,7 @@
 [![CI](https://github.com/Luna-Productions/AvanT-framework/actions/workflows/ci.yml/badge.svg)](https://github.com/Luna-Productions/AvanT-framework/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![C++](https://img.shields.io/badge/C%2B%2B-20-00599C.svg)](CMakeLists.txt)
+[![Python](https://img.shields.io/badge/python-3.9%2B-3776AB.svg)](pyproject.toml)
 [![Version](https://img.shields.io/badge/version-0.3.0-informational.svg)](CHANGELOG.md)
 
 **An artificial computational architecture construction framework for AI workloads.**
@@ -85,6 +86,7 @@ heterogeneous CPU composition.
 | CPU matrix runtime with timeout and cancellation | **Implemented** | `avant run`, `avant.execution/v1` |
 | Artificial hardware construction engine | **Implemented for CPU-backed devices** | `avant.architecture/v1`, `avant.compiled/v1` |
 | Tensor compute engine (`avant::compute`) | **Implemented** | `avant.workload/v1`, `avant.workload-execution/v1` |
+| Official Python bindings (`import avant`) | **Implemented on Linux x86_64** | compiled pybind11 extension, `python/tests` |
 | Dependency-ready graph scheduling | **Implemented** | independent nodes share the `threads` budget; `scheduler`, `max_active_nodes` |
 | Matrix, element-wise, activation, reduction, transform and attention kernels | **Implemented on CPU** | `hardware operations`, unit tests |
 | Heterogeneous CPU processing-unit composition | **Implemented** | `matrix`, `tensor`, `vector`, `reduction`, `transform`, `specialized`, `general` unit kinds |
@@ -183,6 +185,55 @@ Run the reproducible benchmark harness after a release build:
 ```bash
 ./benchmarks/run.sh
 ```
+
+## Python API
+
+The official Python package is a compiled pybind11 extension, not a subprocess
+wrapper or a documentation-only facade. `import avant` calls the same native
+discovery, compiler, allocator, kernels and reports as the C++ API.
+
+```bash
+python -m pip install build
+python -m build --wheel
+python -m pip install dist/*.whl
+python -m pytest python/tests -q
+```
+
+```python
+import avant
+
+fabric = avant.Fabric.discover()
+architecture = avant.Architecture.load(
+    "tests/fixtures/heterogeneous-architecture.json"
+)
+runtime = avant.Runtime(architecture)
+workload = avant.Workload.load("tests/fixtures/workload-attention.json")
+report = runtime.execute(workload, threads=2)
+
+print(report.succeeded)
+print(report.scheduler, report.max_active_nodes)
+print(report.outputs[0].id, report.outputs[0].values)
+```
+
+Tensors require an explicit `MemoryEngine`; allocation is never hidden:
+
+```python
+memory = avant.MemoryEngine.from_fabric(fabric)
+left = avant.Tensor.from_values([2, 2], "f64", [1, 2, 3, 4], memory)
+right = avant.Tensor.from_values([2, 2], "f64", [5, 6, 7, 8], memory)
+result = avant.execute_operation("matmul", [left, right], memory, threads=2)
+print(result.output.values())
+```
+
+Native workloads release the GIL during execution. Exceptions map to
+`avant.AvantError` subclasses such as `InvalidArgumentError`, `NotFoundError`,
+`UnavailableError` and `ResourceExhaustedError`. See
+[docs/python.md](docs/python.md) for the complete API and build notes.
+
+The Python wheel is currently built and tested on Linux x86_64 against CPython
+3.12 and 3.13. Source builds use the same CMake project as the native
+libraries. macOS and Windows Python wheels are not yet part of the release
+matrix, so do not assume universal wheel availability.
 
 The evolution engine is experimental. It constructs and measures candidates, then
 reports a **recommendation**. It never applies an architecture without explicit
@@ -289,6 +340,7 @@ AvanT-framework/
 │   └── evolution/          Experimental architecture search
 ├── src/                    Implementations for the public modules
 ├── tools/avant/            `avant` command-line entry point
+├── python/                 Official pybind11 Python package and pytest suite
 ├── tests/                  CTest unit, CLI and JSON contract tests
 ├── docs/                   Architecture, contracts, research and decisions
 ├── examples/               CLI usage notes
@@ -315,6 +367,8 @@ AvanT-framework/
 
 ## Documentation
 
+- [Python API](docs/python.md) — installation, native bindings, objects and
+  lifecycle rules.
 - [Compute engine](docs/compute-engine.md) — tensors, operations, workload graphs
   and execution reports.
 - [Construction engine](docs/construction-engine.md) — architecture compilation,

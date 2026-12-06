@@ -7,6 +7,17 @@ project uses semantic versioning.
 
 ### Added
 
+- Official Python API: `import avant` loads a compiled pybind11 extension over
+  the native framework. The package exposes fabric and capability discovery,
+  architecture parsing/serialization/compilation, explicit `MemoryEngine` tensor
+  allocation, the operation catalog, workload execution, execution reports and
+  the evolution engine. Native calls release the GIL, and status codes map to
+  typed Python exceptions.
+- `pyproject.toml` / scikit-build-core packaging for the `avant` wheel, a
+  `py.typed` marker, a 20-test pytest suite and a Linux CPython CI job that
+  builds the wheel and sdist and tests both in clean environments.
+- `avant::to_json(const ArchitectureSpec&)` serializes `avant.architecture/v1`
+  documents; the output round-trips through `parse_architecture`.
 - Dependency-ready workload scheduling: independent nodes run concurrently
   inside the requested `threads` budget, while dependency chains stay ordered.
   Reports add `scheduler`, `max_active_nodes` and per-node `worker_threads`, and
