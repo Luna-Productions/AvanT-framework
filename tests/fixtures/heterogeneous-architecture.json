@@ -22,7 +22,7 @@
       "id": "tpu:0",
       "kind": "tensor",
       "count": 1,
-      "threads": 2,
+      "threads": 1,
       "operations": ["matmul", "attention", "layer_norm", "softmax"],
       "dtypes": ["f64"],
       "input_types": ["tensor"],
