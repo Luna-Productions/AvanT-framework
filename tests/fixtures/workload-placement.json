@@ -1,0 +1,15 @@
+{
+  "schema": "avant.workload/v1",
+  "id": "placement-fixture-workload",
+  "inputs": [
+    {"id": "a", "shape": [2, 2], "dtype": "f64", "values": [1, 2, 3, 4]},
+    {"id": "b", "shape": [2, 2], "dtype": "f64", "values": [5, 6, 7, 8]}
+  ],
+  "nodes": [
+    {"id": "mm", "operation": "matmul", "inputs": ["a", "b"],
+     "unit": "mpu:matrix", "memory_space": "host:matrix"},
+    {"id": "act", "operation": "relu", "inputs": ["mm"],
+     "unit": "vpu:vector", "memory_space": "host:vector"}
+  ],
+  "outputs": ["act"]
+}

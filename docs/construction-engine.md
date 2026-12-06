@@ -276,25 +276,35 @@ Exit codes:
 ## 11. Tensor workload execution
 
 `execute_workload(device, request)` accepts an `avant.workload/v1` document and
-executes it on a compiled device. It selects a host-backed memory space (default:
-the first available space whose connected units support every graph node, then the
-first space with any executable unit, or `request.memory_space`), selects a queue,
-checks the worker-thread limit, creates a `ConstructedMemory`, and supplies the
-compute layer with:
+executes it on a compiled device. It selects a default host-backed memory space
+(the first available space whose connected units support every node without an
+explicit space, then the first space with any executable unit, or
+`request.memory_space`), selects a queue, checks the worker-thread limit, creates
+a `ConstructedMemory`, and supplies the compute layer with:
 
-- an allocator backed by the selected memory space;
-- a unit selector that matches operation and dtype against executable processing
-  units;
+- an allocator for the default space and an allocator for each named host-backed
+  space;
+- a placement selector that honors each node's optional `unit` and
+  `memory_space`, or chooses the first compatible executable unit when they are
+  absent;
+- a transfer function that performs a measured, verified host `memcpy` over the
+  declared interconnect when a node input lives in another space;
 - the queue id, device id, backend and execution class;
 - the timeout and cancellation token.
 
 The result is an `avant.workload-execution/v1` report. Per-node reports name the
-unit and backend that actually ran. The CLI exposes this path as:
+unit, backend and memory space that actually ran, plus input-transfer bytes and
+time. A graph-level `transfers` array records the measured cross-space copies.
+A node that requests a unit not connected to its requested space fails instead of
+being silently rerouted. The CLI exposes this path as:
 
 ```bash
 avant hardware execute --spec architecture.json --workload workload.json \
   --memory-space tensor:0 --threads 2 --json
 ```
+
+The runtime still executes nodes sequentially and every transfer is a local host
+`memcpy`; neither fact is hidden in the report.
 
 See [compute-engine.md](compute-engine.md) for the tensor, operation and graph
 contracts.

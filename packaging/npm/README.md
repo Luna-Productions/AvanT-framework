@@ -55,6 +55,6 @@ The launcher only resolves the platform package and replaces itself with the
 native process. `AVANT_BINARY=/path/to/avant` can point the launcher at a local
 development build; it is intended for testing and custom builds.
 
-See <https://github.com/g3stavo73/AvanT-framework/blob/main/docs/distribution.md>
-for the full distribution design and <https://github.com/g3stavo73/AvanT-framework>
+See <https://github.com/Luna-Productions/AvanT-framework/blob/main/docs/distribution.md>
+for the full distribution design and <https://github.com/Luna-Productions/AvanT-framework>
 for source builds, CMake packages and GitHub release archives.

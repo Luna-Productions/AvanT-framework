@@ -1,7 +1,7 @@
 #!/bin/sh
 # Install, verify or uninstall AvanT without cloning the repository.
 #
-#   curl -fsSL https://raw.githubusercontent.com/g3stavo73/AvanT-framework/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/Luna-Productions/AvanT-framework/main/install.sh | sh
 #   curl -fsSL .../install.sh | sh -s -- --version 0.3.0
 #   ./install.sh --from-source --prefix "$HOME/.local"
 #   ./install.sh --verify --prefix "$HOME/.local"
@@ -12,7 +12,7 @@
 
 set -eu
 
-REPO="${AVANT_REPO:-g3stavo73/AvanT-framework}"
+REPO="${AVANT_REPO:-Luna-Productions/AvanT-framework}"
 if [ -n "${AVANT_PREFIX:-}" ]; then
   PREFIX="$AVANT_PREFIX"
 elif [ -n "${HOME:-}" ]; then

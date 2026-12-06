@@ -45,6 +45,7 @@ jobs:
           ./build/dev/avant hardware execute --spec tests/fixtures/architecture-cpu-v1.json --matrix-size 32 --json | python3 -m json.tool > /dev/null
           ./build/dev/avant hardware execute --spec tests/fixtures/architecture-software-gpu-v1.json --matrix-size 32 --json | python3 -m json.tool > /dev/null
           ./build/dev/avant hardware execute --spec tests/fixtures/heterogeneous-architecture.json --workload tests/fixtures/workload-attention.json --memory-space tensor:0 --threads 2 --json | python3 -m json.tool > /dev/null
+          ./build/dev/avant hardware execute --spec tests/fixtures/architecture-placement.json --workload tests/fixtures/workload-placement.json --memory-space host:matrix --threads 1 --json | python3 -m json.tool > /dev/null
           ./build/dev/avant hardware transfer --spec tests/fixtures/architecture-memory-transfer.json --from host:0 --to host:1 --bytes 4096 --json | python3 -m json.tool > /dev/null
           ./build/dev/avant evolve --workload inference --matrix-size 32 --json | python3 -m json.tool > /dev/null
           ./build/dev/avant evolve --workload attention --operation attention --dtype f64 --matrix-size 32 --json | python3 -m json.tool > /dev/null

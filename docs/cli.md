@@ -17,7 +17,7 @@ The npm package is a launcher for the native executable and installs one
 platform-specific optional dependency. Or use the shell installer:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/g3stavo73/AvanT-framework/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/Luna-Productions/AvanT-framework/main/install.sh | sh
 ```
 
 The installer prefers a prebuilt release and falls back to a source tarball with a
@@ -159,8 +159,10 @@ processing unit, queue, memory space, backend and execution class. With `--workl
 it parses an `avant.workload/v1` graph and emits `avant.workload-execution/v1`; with
 `--memory-space ID` it selects a host-backed memory space such as `tensor:0`;
 without it, the runtime chooses the first host-backed space whose connected units
-support every node in the graph. A
-`software_gpu` composition executes through the CPU backend and reports
+support every unplaced node in the graph. A node may also declare `unit` and
+`memory_space`; the runtime honors that affinity and performs a measured host
+copy over the declared interconnect when an input comes from another space.
+A `software_gpu` composition executes through the CPU backend and reports
 `software_emulation: true`; it is never presented as physical GPU acceleration.
 `hardware transfer` performs a bounded host-memory copy over a compiled interconnect,
 returns measured duration and bandwidth, and verifies the destination bytes before

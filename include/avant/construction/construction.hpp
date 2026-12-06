@@ -282,6 +282,7 @@ class ConstructedMemory {
       std::string_view from, std::string_view to, const void* source,
       void* destination, std::uint64_t bytes) const;
   [[nodiscard]] MemoryStats stats(std::string_view space_id) const;
+  [[nodiscard]] MemoryStats aggregate_stats() const;
   [[nodiscard]] bool has_space(std::string_view space_id) const;
 
  private:

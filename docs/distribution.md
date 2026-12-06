@@ -134,7 +134,7 @@ launcher does not copy or mutate it.
 
 ```bash
 # install or update to the latest release
-curl -fsSL https://raw.githubusercontent.com/g3stavo73/AvanT-framework/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/Luna-Productions/AvanT-framework/main/install.sh | sh
 
 # pin or downgrade
 curl -fsSL .../install.sh | sh -s -- --version 0.3.0

@@ -500,6 +500,13 @@ add_test(NAME avant_architecture_workload_execute_json COMMAND ${CMAKE_COMMAND}
   -DEXPECTED_NO_ANSI=1
   -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
 )
+add_test(NAME avant_architecture_workload_placement_json COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=hardware,execute,--spec,${CMAKE_CURRENT_SOURCE_DIR}/fixtures/architecture-placement.json,--workload,${CMAKE_CURRENT_SOURCE_DIR}/fixtures/workload-placement.json,--memory-space,host:matrix,--threads,1,--json
+  -DEXPECTED_REGEX=input_transfer_bytes
+  -DEXPECTED_NO_ANSI=1
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
 add_test(NAME avant_evolve_attention_json COMMAND ${CMAKE_COMMAND}
   -DCLI=$<TARGET_FILE:avant>
   -DARGS=evolve,--workload,attention,--operation,attention,--dtype,f64,--matrix-size,8,--threads,2,--json

@@ -7,6 +7,15 @@ project uses semantic versioning.
 
 ### Added
 
+- Workload-node `unit` and `memory_space` affinity, honored by the construction
+  runtime; cross-space inputs are copied through a declared host interconnect,
+  measured and verified. Execution reports add per-node `memory_space`,
+  `input_transfer_bytes`, `input_transfer_ns`, `input_transfer_us` and a graph-level `transfers`
+  array. Units not connected to the requested space fail instead of being
+  silently rerouted.
+- Canonical repository links now point to
+  `https://github.com/Luna-Productions/AvanT-framework` in CMake metadata,
+  badges, citation metadata, installer defaults, package metadata and docs.
 - `avant::compute` tensor and operation graph engine: typed host-backed tensors,
   a versioned operation catalog, CPU kernels, topological workload execution,
   cooperative cancellation/timeout, per-node measurement and deterministic

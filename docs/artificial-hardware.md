@@ -211,6 +211,8 @@ Implemented now:
 - CLI inspection and JSON contracts;
 - construction engine with `avant.architecture/v1`, `avant.compiled/v1`, device registration
   and execution validation;
+- workload-node unit and memory-space affinity with measured, verified host copies across
+  declared interconnects;
 - CPU-backed software GPU with explicit `software_emulation: true`;
 - experimental Architectural Evolution Engine with rule-based candidates, real measured
   execution, bottleneck reporting and recommendation (`avant.evolution/v1`);

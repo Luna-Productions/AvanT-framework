@@ -2,7 +2,7 @@
 
 # AvanT
 
-[![CI](https://github.com/g3stavo73/AvanT-framework/actions/workflows/ci.yml/badge.svg)](https://github.com/g3stavo73/AvanT-framework/actions/workflows/ci.yml)
+[![CI](https://github.com/Luna-Productions/AvanT-framework/actions/workflows/ci.yml/badge.svg)](https://github.com/Luna-Productions/AvanT-framework/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![C++](https://img.shields.io/badge/C%2B%2B-20-00599C.svg)](CMakeLists.txt)
 [![Version](https://img.shields.io/badge/version-0.3.0-informational.svg)](CHANGELOG.md)
@@ -88,6 +88,7 @@ heterogeneous CPU composition.
 | Matrix, element-wise, activation, reduction, transform and attention kernels | **Implemented on CPU** | `hardware operations`, unit tests |
 | Heterogeneous CPU processing-unit composition | **Implemented** | `matrix`, `tensor`, `vector`, `reduction`, `transform`, `specialized`, `general` unit kinds |
 | Host-backed tensor and shared memory spaces | **Implemented** | `tensor_memory`, `shared_memory`, `unified_memory` domains |
+| Per-node unit and memory-space placement | **Implemented** | workload-node `unit` / `memory_space`, measured cross-space copies |
 | Measured host-memory transfer over compiled interconnects | **Implemented** | `avant hardware transfer`, `avant.transfer/v1` |
 | Software GPU | **CPU-backed software execution** | `software_emulation: true` |
 | Architectural Evolution Engine | **Experimental** | `avant evolve`, bounded mutation search, recommendation only |

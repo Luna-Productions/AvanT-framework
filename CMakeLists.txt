@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.20...4.5)
 project(AvanT
   VERSION 0.3.0
   DESCRIPTION "An artificial computational architecture construction framework for AI workloads"
-  HOMEPAGE_URL "https://github.com/g3stavo73/AvanT-framework"
+  HOMEPAGE_URL "https://github.com/Luna-Productions/AvanT-framework"
   LANGUAGES CXX
 )
 

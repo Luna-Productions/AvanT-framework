@@ -29,6 +29,9 @@ struct GraphNode {
   std::string operation;
   std::vector<std::string> inputs;
   OperationParams params;
+  // Optional placement affinity. Empty means "let the device choose".
+  std::string unit;
+  std::string memory_space;
 };
 
 struct ComputeGraph {
@@ -59,8 +62,31 @@ struct UnitRoute {
   std::string backend;
 };
 
+struct NodePlacement {
+  std::string unit_id;
+  std::string backend;
+  std::string memory_space;
+};
+
+struct GraphTransferReport {
+  std::string from;
+  std::string to;
+  std::string link_id;
+  std::uint64_t bytes = 0;
+  std::uint64_t duration_ns = 0;
+  std::uint64_t duration_us = 0;
+  bool verified = false;
+};
+
 using UnitSelector = std::function<Result<UnitRoute>(
     std::string_view operation, DType dtype)>;
+using NodePlacementSelector = std::function<Result<NodePlacement>(
+    const GraphNode& node, DType dtype)>;
+using SpaceAllocator = std::function<Result<HostAllocation>(
+    std::string_view space_id, std::uint64_t bytes)>;
+using TransferFunction = std::function<Result<GraphTransferReport>(
+    std::string_view from, std::string_view to, const void* source,
+    void* destination, std::uint64_t bytes)>;
 using MemoryStatsProvider = std::function<MemoryStats()>;
 
 struct GraphExecutionContext {
@@ -75,7 +101,12 @@ struct GraphExecutionContext {
   unsigned threads = 1;
   std::uint64_t timeout_ms = 0;
   BufferAllocator allocate;
+  // Optional multi-space path. When set, allocation and cross-space copies
+  // are routed through the compiled memory architecture.
+  SpaceAllocator allocate_space;
+  TransferFunction transfer;
   UnitSelector select_unit;
+  NodePlacementSelector select_placement;
   MemoryStatsProvider memory_stats;
 };
 
@@ -83,6 +114,7 @@ struct TensorReport {
   std::string id;
   std::string dtype;
   std::vector<std::uint64_t> shape;
+  std::string memory_space;
   std::uint64_t bytes = 0;
   std::uint64_t checksum = 0;
   std::vector<double> values;
@@ -95,9 +127,13 @@ struct NodeExecutionReport {
   std::string unit;
   std::string backend;
   std::string dtype;
+  std::string memory_space;
   std::vector<std::uint64_t> shape;
   bool succeeded = false;
   std::uint64_t wall_time_us = 0;
+  std::uint64_t input_transfer_bytes = 0;
+  std::uint64_t input_transfer_ns = 0;
+  std::uint64_t input_transfer_us = 0;
   std::uint64_t checksum = 0;
   std::string detail;
 };
@@ -127,6 +163,7 @@ struct GraphExecutionReport {
   std::uint64_t memory_peak_bytes = 0;
   std::vector<TensorReport> outputs;
   std::vector<NodeExecutionReport> nodes;
+  std::vector<GraphTransferReport> transfers;
   std::vector<std::string> reasons;
   std::vector<std::string> warnings;
 };

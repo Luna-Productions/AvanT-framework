@@ -175,6 +175,8 @@ configuring them.
 - [x] `avant hardware transfer` CLI and `avant.transfer/v1`.
 - [x] Unit-kind-aware memory routing: a workload only selects units connected to the selected
   memory space.
+- [x] Node-level unit and memory-space affinity, with measured, verified input copies across
+  declared host interconnects.
 - [x] Behavioral tests for construction, rejection, execution, memory limits, registration,
   timeout cleanup, cross-space transfer and installed consumers.
 
@@ -272,6 +274,7 @@ single hard-coded matrix workload.
   wall time and checksum.
 - [x] Heterogeneous tensor, vector, reduction and transform processing units.
 - [x] Host-backed `tensor_memory`, `shared_memory` and `unified_memory` spaces.
+- [x] Node-level unit and memory-space placement with measured cross-space transfers.
 - [x] Cooperative cancellation, timeout, memory accounting and retained output values.
 - [x] All-operation/all-dtype execution tests and bounded benchmark generation.
 

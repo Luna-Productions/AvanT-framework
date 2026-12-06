@@ -287,6 +287,16 @@ Result<ComputeGraph> parse_compute_graph(std::string_view text) {
       return params.status();
     }
     node.params = params.value();
+    auto unit = optional_string(item, "unit", "");
+    if (!unit.ok()) {
+      return unit.status();
+    }
+    node.unit = std::move(unit.value());
+    auto memory_space = optional_string(item, "memory_space", "");
+    if (!memory_space.ok()) {
+      return memory_space.status();
+    }
+    node.memory_space = std::move(memory_space.value());
     graph.nodes.push_back(std::move(node));
   }
 
@@ -392,7 +402,14 @@ std::string to_json(const ComputeGraph& graph) {
     const auto& node = graph.nodes[index];
     out << "    {\"id\": " << json::quote(node.id)
         << ",\"operation\": " << json::quote(node.operation)
-        << ",\"inputs\": " << json::array(node.inputs) << ",\"params\": ";
+        << ",\"inputs\": " << json::array(node.inputs);
+    if (!node.unit.empty()) {
+      out << ",\"unit\":" << json::quote(node.unit);
+    }
+    if (!node.memory_space.empty()) {
+      out << ",\"memory_space\":" << json::quote(node.memory_space);
+    }
+    out << ",\"params\": ";
     write_params(out, node.params);
     out << "}" << (index + 1 == graph.nodes.size() ? "\n" : ",\n");
   }
@@ -576,9 +593,10 @@ Result<GraphExecutionReport> execute_graph(const ComputeGraph& graph,
     return Status(StatusCode::invalid_argument,
                   "graph execution requires a tensor allocator");
   }
-  if (!context.select_unit) {
+  if (!context.select_unit && !context.select_placement) {
     return Status(StatusCode::invalid_argument,
-                  "graph execution requires a processing-unit selector");
+                  "graph execution requires a processing-unit selector or a "
+                  "node-placement selector");
   }
   if (context.threads == 0) {
     return Status(StatusCode::invalid_argument,
@@ -691,7 +709,22 @@ Result<GraphExecutionReport> execute_graph(const ComputeGraph& graph,
     }
   }
 
+  const auto allocate_in =
+      [&context](std::string_view space,
+                 std::uint64_t bytes) -> Result<HostAllocation> {
+    if (space.empty() || space == context.memory_space) {
+      return context.allocate(bytes);
+    }
+    if (!context.allocate_space) {
+      return Status(StatusCode::unsupported,
+                    "memory space '" + std::string(space) +
+                        "' has no allocator in this execution context");
+    }
+    return context.allocate_space(space, bytes);
+  };
+
   std::map<std::string, Tensor, std::less<>> values;
+  std::map<std::string, std::string, std::less<>> value_spaces;
   for (const auto& input : graph.inputs) {
     auto tensor = input.values.empty()
                       ? Tensor::zeros(input.shape, input.dtype,
@@ -707,6 +740,7 @@ Result<GraphExecutionReport> execute_graph(const ComputeGraph& graph,
       return report;
     }
     values.emplace(input.id, std::move(tensor.value()));
+    value_spaces.emplace(input.id, context.memory_space);
   }
 
   std::map<std::string, std::uint64_t, std::less<>> consumers;
@@ -744,24 +778,132 @@ Result<GraphExecutionReport> execute_graph(const ComputeGraph& graph,
       break;
     }
     const DType dtype = inputs.front().dtype();
-    auto route = context.select_unit(node.operation, dtype);
-    if (!route.ok()) {
-      report.reasons.push_back("node '" + node.id + "': " +
-                               route.status().to_string());
+
+    NodePlacement placement;
+    if (context.select_placement) {
+      auto selected = context.select_placement(node, dtype);
+      if (!selected.ok()) {
+        report.reasons.push_back("node '" + node.id + "': " +
+                                 selected.status().to_string());
+        failed = true;
+        break;
+      }
+      placement = std::move(selected.value());
+      if (placement.memory_space.empty()) {
+        placement.memory_space = context.memory_space;
+      }
+    } else {
+      if (!node.unit.empty() || !node.memory_space.empty()) {
+        report.reasons.push_back(
+            "node '" + node.id +
+            "' declares an explicit placement, but the execution context has "
+            "no placement selector");
+        failed = true;
+        break;
+      }
+      auto route = context.select_unit(node.operation, dtype);
+      if (!route.ok()) {
+        report.reasons.push_back("node '" + node.id + "': " +
+                                 route.status().to_string());
+        failed = true;
+        break;
+      }
+      placement = NodePlacement{route.value().unit_id, route.value().backend,
+                                context.memory_space};
+    }
+    if (!node.unit.empty() && placement.unit_id != node.unit) {
+      report.reasons.push_back("node '" + node.id + "' requested unit '" +
+                               node.unit + "', but the runtime selected '" +
+                               placement.unit_id + "'");
       failed = true;
       break;
     }
+    if (!node.memory_space.empty() &&
+        placement.memory_space != node.memory_space) {
+      report.reasons.push_back(
+          "node '" + node.id + "' requested memory space '" +
+          node.memory_space + "', but the runtime selected '" +
+          placement.memory_space + "'");
+      failed = true;
+      break;
+    }
+
+    std::uint64_t input_transfer_bytes = 0;
+    std::uint64_t input_transfer_ns = 0;
+    std::uint64_t input_transfer_us = 0;
+    std::vector<Tensor> node_inputs;
+    node_inputs.reserve(inputs.size());
+    for (std::size_t input_index = 0; input_index < inputs.size();
+         ++input_index) {
+      const auto& input_id = node.inputs[input_index];
+      const auto space = value_spaces.find(input_id);
+      const std::string source_space =
+          space == value_spaces.end() ? context.memory_space : space->second;
+      if (source_space == placement.memory_space) {
+        node_inputs.push_back(inputs[input_index]);
+        continue;
+      }
+      if (!context.transfer) {
+        report.reasons.push_back(
+            "node '" + node.id + "' input '" + input_id + "' requires a " +
+            source_space + " -> " + placement.memory_space +
+            " transfer, but the execution context has no transfer function");
+        failed = true;
+        break;
+      }
+      auto copied = Tensor::create(
+          inputs[input_index].shape(), inputs[input_index].dtype(),
+          [&allocate_in, &placement](std::uint64_t bytes) {
+            return allocate_in(placement.memory_space, bytes);
+          });
+      if (!copied.ok()) {
+        report.reasons.push_back("node '" + node.id + "' input '" + input_id +
+                                 "': " + copied.status().to_string());
+        failed = true;
+        break;
+      }
+      auto transfer = context.transfer(
+          source_space, placement.memory_space, inputs[input_index].data(),
+          copied.value().data(), inputs[input_index].bytes());
+      if (!transfer.ok()) {
+        report.reasons.push_back("node '" + node.id + "' input '" + input_id +
+                                 "': " + transfer.status().to_string());
+        failed = true;
+        break;
+      }
+      GraphTransferReport transfer_report = transfer.value();
+      transfer_report.from = source_space;
+      transfer_report.to = placement.memory_space;
+      transfer_report.bytes = inputs[input_index].bytes();
+      input_transfer_bytes += transfer_report.bytes;
+      input_transfer_ns += transfer_report.duration_ns;
+      input_transfer_us += transfer_report.duration_us;
+      report.transfers.push_back(transfer_report);
+      node_inputs.push_back(std::move(copied.value()));
+    }
+    if (failed) {
+      break;
+    }
+
     const auto node_start = std::chrono::steady_clock::now();
-    auto result = execute_operation(node.operation, inputs, node.params,
+    BufferAllocator output_allocator =
+        [&allocate_in, &placement](std::uint64_t bytes) {
+          return allocate_in(placement.memory_space, bytes);
+        };
+    auto result = execute_operation(node.operation, node_inputs, node.params,
                                     context.threads, internal.get_token(),
-                                    context.allocate);
+                                    output_allocator);
     const auto node_finish = std::chrono::steady_clock::now();
     NodeExecutionReport node_report;
     node_report.id = node.id;
     node_report.operation = node.operation;
-    node_report.unit = route.value().unit_id;
-    node_report.backend = route.value().backend;
+    node_report.unit = placement.unit_id;
+    node_report.backend = placement.backend;
     node_report.dtype = dtype_name(dtype);
+    node_report.memory_space = placement.memory_space;
+    node_report.input_transfer_bytes = input_transfer_bytes;
+    node_report.input_transfer_ns = input_transfer_ns;
+    node_report.input_transfer_us = input_transfer_us;
     node_report.wall_time_us = static_cast<std::uint64_t>(
         std::chrono::duration_cast<std::chrono::microseconds>(node_finish -
                                                               node_start)
@@ -781,6 +923,7 @@ Result<GraphExecutionReport> execute_graph(const ComputeGraph& graph,
     node_report.checksum = result.value().output.checksum();
     report.nodes.push_back(std::move(node_report));
     values[node.id] = std::move(result.value().output);
+    value_spaces[node.id] = placement.memory_space;
     for (const auto& input_id : node.inputs) {
       const auto remaining = consumers.find(input_id);
       if (remaining == consumers.end()) {
@@ -791,6 +934,7 @@ Result<GraphExecutionReport> execute_graph(const ComputeGraph& graph,
       }
       if (remaining->second == 0 && !is_output(input_id)) {
         values.erase(input_id);
+        value_spaces.erase(input_id);
       }
     }
   }
@@ -841,7 +985,12 @@ Result<GraphExecutionReport> execute_graph(const ComputeGraph& graph,
                                "' was not produced");
       return report;
     }
-    report.outputs.push_back(tensor_report(output_id, value->second));
+    auto output_report = tensor_report(output_id, value->second);
+    const auto space = value_spaces.find(output_id);
+    if (space != value_spaces.end()) {
+      output_report.memory_space = space->second;
+    }
+    report.outputs.push_back(std::move(output_report));
   }
   report.succeeded = true;
   report.state = ExecutionState::completed;
@@ -871,6 +1020,8 @@ void write_tensor(std::ostringstream& out, const TensorReport& tensor,
   out << indent << "  \"shape\": ";
   write_shape(out, tensor.shape);
   out << ",\n";
+  out << indent << "  \"memory_space\": "
+      << json::quote(tensor.memory_space) << ",\n";
   out << indent << "  \"bytes\": " << tensor.bytes << ",\n";
   out << indent << "  \"checksum\": " << tensor.checksum << ",\n";
   out << indent << "  \"values\": [";
@@ -895,14 +1046,38 @@ void write_node(std::ostringstream& out, const NodeExecutionReport& node,
   out << indent << "  \"unit\": " << json::quote(node.unit) << ",\n";
   out << indent << "  \"backend\": " << json::quote(node.backend) << ",\n";
   out << indent << "  \"dtype\": " << json::quote(node.dtype) << ",\n";
+  out << indent << "  \"memory_space\": "
+      << json::quote(node.memory_space) << ",\n";
   out << indent << "  \"shape\": ";
   write_shape(out, node.shape);
   out << ",\n";
   out << indent << "  \"succeeded\": " << (node.succeeded ? "true" : "false")
       << ",\n";
   out << indent << "  \"wall_time_us\": " << node.wall_time_us << ",\n";
+  out << indent << "  \"input_transfer_bytes\": "
+      << node.input_transfer_bytes << ",\n";
+  out << indent << "  \"input_transfer_ns\": " << node.input_transfer_ns
+      << ",\n";
+  out << indent << "  \"input_transfer_us\": " << node.input_transfer_us
+      << ",\n";
   out << indent << "  \"checksum\": " << node.checksum << ",\n";
   out << indent << "  \"detail\": " << json::quote(node.detail) << "\n";
+  out << indent << "}";
+}
+
+void write_transfer(std::ostringstream& out,
+                    const GraphTransferReport& transfer,
+                    std::string_view indent) {
+  out << indent << "{\n";
+  out << indent << "  \"from\": " << json::quote(transfer.from) << ",\n";
+  out << indent << "  \"to\": " << json::quote(transfer.to) << ",\n";
+  out << indent << "  \"link_id\": " << json::quote(transfer.link_id)
+      << ",\n";
+  out << indent << "  \"bytes\": " << transfer.bytes << ",\n";
+  out << indent << "  \"duration_ns\": " << transfer.duration_ns << ",\n";
+  out << indent << "  \"duration_us\": " << transfer.duration_us << ",\n";
+  out << indent << "  \"verified\": "
+      << (transfer.verified ? "true" : "false") << "\n";
   out << indent << "}";
 }
 
@@ -950,6 +1125,12 @@ std::string to_json(const GraphExecutionReport& report) {
   for (std::size_t index = 0; index < report.nodes.size(); ++index) {
     write_node(out, report.nodes[index], "    ");
     out << (index + 1 == report.nodes.size() ? "\n" : ",\n");
+  }
+  out << "  ],\n";
+  out << "  \"transfers\": [\n";
+  for (std::size_t index = 0; index < report.transfers.size(); ++index) {
+    write_transfer(out, report.transfers[index], "    ");
+    out << (index + 1 == report.transfers.size() ? "\n" : ",\n");
   }
   out << "  ],\n";
   out << "  \"reasons\": ";

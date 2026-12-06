@@ -978,6 +978,30 @@ void test_compute_engine() {
     auto reparsed = avant::compute::parse_compute_graph(serialized);
     expect(reparsed.ok(), "serialized compute graph parses again");
   }
+  auto placed_graph = avant::compute::parse_compute_graph(R"({
+    "schema": "avant.workload/v1",
+    "id": "placed-graph",
+    "inputs": [
+      {"id": "a", "shape": [2, 2], "dtype": "f64", "values": [1, 2, 3, 4]}
+    ],
+    "nodes": [
+      {"id": "act", "operation": "relu", "inputs": ["a"],
+       "unit": "vpu:0", "memory_space": "tensor:0"}
+    ],
+    "outputs": ["act"]
+  })");
+  expect(placed_graph.ok() && placed_graph.value().nodes.front().unit ==
+                                  "vpu:0" &&
+             placed_graph.value().nodes.front().memory_space == "tensor:0",
+         "workload nodes accept unit and memory-space affinity");
+  if (placed_graph.ok()) {
+    const std::string placed_json =
+        avant::compute::to_json(placed_graph.value());
+    expect(placed_json.find("\"unit\":\"vpu:0\"") != std::string::npos &&
+               placed_json.find("\"memory_space\":\"tensor:0\"") !=
+                   std::string::npos,
+           "serialized workload preserves node placement");
+  }
   expect(!avant::compute::parse_compute_graph(
               R"({"schema":"avant.workload/v2","inputs":[],"nodes":[],"outputs":[]})")
               .ok(),
@@ -1087,6 +1111,23 @@ void test_compute_engine() {
                report.value().outputs[0].values ==
                    std::vector<double>({0, 0, 0, 0}),
            "omitted workload values initialize tensors to zero");
+  }
+
+  if (placed_graph.ok()) {
+    avant::compute::GraphExecutionContext context;
+    context.threads = 1;
+    context.allocate = allocator;
+    context.select_unit = [](std::string_view, avant::compute::DType) {
+      return avant::Result<avant::compute::UnitRoute>(
+          avant::compute::UnitRoute{"vpu:0", "cpu-kernel"});
+    };
+    auto report =
+        avant::compute::execute_graph(placed_graph.value(), context);
+    expect(report.ok() && !report.value().succeeded &&
+               !report.value().reasons.empty() &&
+               report.value().reasons.front().find("placement") !=
+                   std::string::npos,
+           "explicit node placement is never silently ignored");
   }
 
   const std::string architecture = R"({
@@ -1375,7 +1416,7 @@ void test_construction_engine() {
       {"id": "mpu:matrix", "kind": "matrix", "count": 1, "threads": 1,
        "operations": ["matmul"], "dtypes": ["f64"]},
       {"id": "vpu:vector", "kind": "vector", "count": 1, "threads": 1,
-       "operations": ["add"], "dtypes": ["f64"]}
+       "operations": ["add", "relu"], "dtypes": ["f64"]}
     ],
     "memory_spaces": [
       {"id": "host:matrix", "domain": "host_ram", "bytes": 8388608},
@@ -1454,6 +1495,87 @@ void test_construction_engine() {
                    accepted.value().memory_space == "host:vector",
                "workload executes through the connected memory space");
       }
+
+      const std::string placed_workload = R"({
+        "schema": "avant.workload/v1",
+        "id": "placed-memory-workload",
+        "inputs": [
+          {"id": "a", "shape": [2, 2], "dtype": "f64", "values": [1, 2, 3, 4]},
+          {"id": "b", "shape": [2, 2], "dtype": "f64", "values": [5, 6, 7, 8]}
+        ],
+        "nodes": [
+          {"id": "mm", "operation": "matmul", "inputs": ["a", "b"],
+           "unit": "mpu:matrix", "memory_space": "host:matrix"},
+          {"id": "act", "operation": "relu", "inputs": ["mm"],
+           "unit": "vpu:vector", "memory_space": "host:vector"}
+        ],
+        "outputs": ["act"]
+      })";
+      avant::DeviceWorkloadRequest placed_request;
+      placed_request.document = placed_workload;
+      placed_request.memory_space = "host:matrix";
+      placed_request.threads = 1;
+      auto placed = avant::execute_workload(split.value(), placed_request);
+      expect(placed.ok() && placed.value().succeeded,
+             "workload executes with explicit per-node placement");
+      if (placed.ok()) {
+        const auto& report = placed.value();
+        expect(report.nodes.size() == 2 &&
+                   report.nodes[0].memory_space == "host:matrix" &&
+                   report.nodes[1].memory_space == "host:vector",
+               "node reports preserve the selected memory spaces");
+        expect(report.nodes.size() == 2 &&
+                   report.nodes[0].unit == "mpu:matrix" &&
+                   report.nodes[1].unit == "vpu:vector",
+               "node reports preserve explicit unit affinity");
+        expect(report.nodes.size() == 2 &&
+                   report.nodes[1].input_transfer_bytes == 2 * 2 * 8,
+               "cross-space inputs are copied and accounted");
+        expect(report.transfers.size() == 1 &&
+                   report.transfers.front().from == "host:matrix" &&
+                   report.transfers.front().to == "host:vector" &&
+                   report.transfers.front().link_id == "link:memory" &&
+                   report.transfers.front().verified,
+               "cross-space workload transfer uses the compiled interconnect");
+        expect(report.outputs.size() == 1 &&
+                   report.outputs.front().memory_space == "host:vector" &&
+                   report.outputs.front().values ==
+                       std::vector<double>({19, 22, 43, 50}),
+               "placed workload produces the expected output in its target "
+               "space");
+        const std::string placed_json =
+            avant::compute::to_json(report);
+        expect(avant::json::parse(placed_json).ok() &&
+                   placed_json.find("\"transfers\"") != std::string::npos &&
+                   placed_json.find("\"input_transfer_bytes\"") !=
+                       std::string::npos,
+               "placed workload report serializes transfer evidence");
+      }
+
+      const std::string invalid_placement = R"({
+        "schema": "avant.workload/v1",
+        "inputs": [
+          {"id": "a", "shape": [2, 2], "dtype": "f64", "values": [1, 2, 3, 4]},
+          {"id": "b", "shape": [2, 2], "dtype": "f64", "values": [5, 6, 7, 8]}
+        ],
+        "nodes": [
+          {"id": "mm", "operation": "matmul", "inputs": ["a", "b"],
+           "unit": "mpu:matrix", "memory_space": "host:matrix"},
+          {"id": "act", "operation": "relu", "inputs": ["mm"],
+           "unit": "mpu:matrix", "memory_space": "host:vector"}
+        ],
+        "outputs": ["act"]
+      })";
+      avant::DeviceWorkloadRequest invalid_request;
+      invalid_request.document = invalid_placement;
+      invalid_request.memory_space = "host:matrix";
+      invalid_request.threads = 1;
+      auto invalid =
+          avant::execute_workload(split.value(), invalid_request);
+      expect(invalid.ok() && !invalid.value().succeeded &&
+                 !invalid.value().reasons.empty(),
+             "workload rejects a unit that is not connected to its requested "
+             "memory space");
 
       avant::DeviceExecutionRequest matrix;
       matrix.operation = "matmul";

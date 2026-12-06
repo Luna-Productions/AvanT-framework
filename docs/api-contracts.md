@@ -643,16 +643,23 @@ A workload graph is a versioned document:
   ],
   "nodes": [
     {"id": "attn", "operation": "attention", "inputs": ["q", "k", "v"],
-     "params": {"causal": false}}
+     "params": {"causal": false}, "unit": "tpu:0", "memory_space": "tensor:0"}
   ],
   "outputs": ["attn"]
 }
 ```
 
+`unit` and `memory_space` are optional node affinities. When present, the runtime
+must honor them or fail the node; it does not silently choose another unit or
+space.
+
 Execution emits `avant.workload-execution/v1` with `succeeded`, `state`,
-`termination_reason`, device/backend identity, queue, memory space, thread and
-timeout fields, wall/CPU time, current/peak memory, per-node unit/backend/dtype/
-shape/wall-time/checksum records, output tensors and reasons/warnings.
+`termination_reason`, device/backend identity, queue, default memory space,
+thread and timeout fields, wall/CPU time, current/peak memory, per-node
+unit/backend/dtype/memory-space/shape/wall-time/transfer/checksum records, output
+tensors, a measured `transfers` array and reasons/warnings. Each transfer names
+the source, destination, selected interconnect, bytes, duration and verification
+result.
 
 See [compute-engine.md](compute-engine.md) for the full contract and examples.
 

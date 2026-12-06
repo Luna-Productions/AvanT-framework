@@ -14,8 +14,11 @@ ComputeGraph (inputs, nodes, outputs)
         │
         ▼
 GraphExecutionContext
-  ├── allocator       → compiled host-backed memory space
-  ├── select_unit     → executable processing unit for operation + dtype
+  ├── allocator       → default compiled host-backed memory space
+  ├── allocate_space  → allocator for a named compiled memory space
+  ├── select_placement→ unit + memory space for each node
+  ├── transfer        → measured cross-space copy over an interconnect
+  ├── select_unit     → legacy operation + dtype unit selector
   ├── threads         → worker limit
   └── timeout / token → cooperative cancellation
         │
@@ -115,8 +118,10 @@ outputs.
     {"id": "b", "shape": [2, 2], "dtype": "f64", "values": [5, 6, 7, 8]}
   ],
   "nodes": [
-    {"id": "mm", "operation": "matmul", "inputs": ["a", "b"]},
-    {"id": "act", "operation": "relu", "inputs": ["mm"]}
+    {"id": "mm", "operation": "matmul", "inputs": ["a", "b"],
+     "unit": "mpu:matrix", "memory_space": "host:matrix"},
+    {"id": "act", "operation": "relu", "inputs": ["mm"],
+     "unit": "vpu:vector", "memory_space": "host:vector"}
   ],
   "outputs": ["act"]
 }
@@ -134,6 +139,10 @@ Rules:
   before execution.
 - `outputs` defaults to the last node when omitted.
 - `params` supports `axis`, `epsilon`, `scale`, `causal` and `shape`.
+- `unit` and `memory_space` are optional node affinities. When present, the
+  runtime must honor them or fail the node; it never silently falls back to a
+  different unit or space.
+- Inputs without an affinity use the request's default memory space.
 
 Invalid documents are rejected before execution with an explicit reason.
 
@@ -141,17 +150,29 @@ Invalid documents are rejected before execution with an explicit reason.
 
 `execute_graph(graph, context)` performs:
 
-1. Validate the allocator, unit selector, thread count and timeout.
+1. Validate the allocator, placement selector, thread count and timeout.
 2. Compute a topological order and reject cycles.
-3. Allocate all graph inputs through the compiled memory space.
+3. Allocate all graph inputs through the default compiled memory space.
 4. For each node:
-   - resolve input tensors;
-   - ask `select_unit(operation, dtype)` for an executable unit;
-   - run the CPU kernel with the remaining timeout token;
-   - record unit, backend, dtype, shape, wall time and checksum;
+   - resolve the input tensors and their source memory spaces;
+   - ask `select_placement(node, dtype)` for an executable unit and target
+     memory space, or fall back to `select_unit` when no placement is declared;
+   - reject a unit that does not support the operation/dtype or is not connected
+     to the target space;
+   - copy each input that lives in another space into the target space through
+     the compiled interconnect and record the measured transfer;
+   - run the CPU kernel with the remaining timeout token and a target-space
+     allocator;
+   - record unit, backend, dtype, target space, transfer bytes/time, shape, wall
+     time and checksum;
    - release intermediate tensors after their last consumer.
 5. Retain requested outputs and report current/peak memory.
 6. Report `completed`, `failed`, `timed_out` or `cancelled`.
+
+Cross-space copies are real host `memcpy` operations over a declared
+host-memcpy interconnect. They are measured, verified and accounted in both
+spaces. A missing link, a non-host-backed space or a unit that is not connected
+to the target space fails the node rather than silently rerouting it.
 
 Cancellation and timeout are cooperative. The graph timer and any external
 `std::stop_token` request a stop; kernels check it between work chunks. A
@@ -170,6 +191,9 @@ and never reports a successful result checksum.
   still covers the full tensor.
 - Graph nodes execute sequentially. Queue depth is a validated configuration
   limit, not a concurrency guarantee.
+- Per-node placement can span multiple host-backed spaces, but every transfer
+  is still a local host `memcpy`. Device memory, pinned memory, peer memory and
+  remote transport remain unavailable.
 
 ## Report schema
 
@@ -180,9 +204,14 @@ and never reports a successful result checksum.
 - `execution_class`, `queue_id`, `memory_space`, `software_emulation`
 - `threads`, `timeout_ms`, `node_count`
 - `wall_time_us`, `cpu_time_us`
-- `memory.current_bytes`, `memory.peak_bytes`
-- per-node `unit`, `backend`, `dtype`, `shape`, `wall_time_us`, `checksum`
-- output tensors with dtype, shape, bytes, checksum and retained values
+- `memory.current_bytes`, `memory.peak_bytes`, aggregated across every
+  host-backed space in the constructed device
+- per-node `unit`, `backend`, `dtype`, `memory_space`, `shape`, `wall_time_us`,
+  `input_transfer_bytes`, `input_transfer_ns`, `input_transfer_us`, `checksum`
+- output tensors with dtype, shape, `memory_space`, bytes, checksum and retained
+  values
+- a `transfers` array with `from`, `to`, `link_id`, `bytes`, `duration_ns`,
+  `duration_us` and `verified`
 - reasons and warnings
 
 Retained output values are capped at 64 elements per tensor; `values_truncated`
@@ -206,6 +235,11 @@ allocated in this build:
 Selecting a non-host-backed space is rejected. This is deliberate: a report must
 not claim device memory that the process cannot allocate.
 
+Workload nodes can name a host-backed space directly. The runtime allocates the
+node output in that space and copies inputs from other spaces through a declared
+interconnect. This makes a tensor-memory or split-memory composition executable
+without presenting those spaces as physical VRAM.
+
 ## Testing
 
 The unit suite covers:
@@ -218,8 +252,11 @@ The unit suite covers:
 - attention, softmax and layer normalization;
 - negative attention scale and pre-cancelled operation rejection;
 - workload parsing, serialization and schema rejection;
+- node-level unit and memory-space affinity parsing and serialization;
 - heterogeneous compiled execution with tensor and vector units;
 - execution in `tensor_memory`;
+- split-memory execution with a measured, verified transfer over a compiled
+  interconnect, plus rejection of a unit not connected to its requested space;
 - deterministic output values, `node_count` and JSON report validity.
 
 The CLI suite covers `hardware operations`, `hardware components` and

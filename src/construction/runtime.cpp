@@ -32,6 +32,26 @@ bool dtype_matches(std::string_view left, std::string_view right) {
              compute::dtype_name(parsed_right.value());
 }
 
+const CompiledMemorySpace* find_memory_space(const CompiledDevice& device,
+                                             std::string_view id) {
+  for (const auto& space : device.memory_spaces) {
+    if (space.id == id) {
+      return &space;
+    }
+  }
+  return nullptr;
+}
+
+const CompiledProcessingUnit* find_processing_unit(const CompiledDevice& device,
+                                                   std::string_view id) {
+  for (const auto& unit : device.processing_units) {
+    if (unit.id == id) {
+      return &unit;
+    }
+  }
+  return nullptr;
+}
+
 bool unit_linked_to_space(const CompiledDevice& device,
                           std::string_view unit_id,
                           std::string_view space_id);
@@ -80,6 +100,23 @@ bool space_has_executable_unit(const CompiledDevice& device,
   return false;
 }
 
+bool spaces_linked(const CompiledDevice& device, std::string_view left,
+                   std::string_view right) {
+  if (left == right) {
+    return true;
+  }
+  for (const auto& link : device.interconnects) {
+    if (!link.supported) {
+      continue;
+    }
+    if ((link.from == left && link.to == right) ||
+        (link.from == right && link.to == left)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 bool space_supports_graph(const CompiledDevice& device,
                           std::string_view space_id,
                           const compute::ComputeGraph& graph) {
@@ -101,6 +138,19 @@ bool space_supports_graph(const CompiledDevice& device,
                        [&dtypes](const std::string& input) {
                          return dtypes.contains(input);
                        })) {
+        continue;
+      }
+      if (!node.memory_space.empty()) {
+        const CompiledMemorySpace* target =
+            find_memory_space(device, node.memory_space);
+        if (target == nullptr || !target->available || !target->host_backed ||
+            !spaces_linked(device, space_id, node.memory_space)) {
+          continue;
+        }
+        dtypes[node.id] = dtypes[node.inputs.front()];
+        resolved[index] = true;
+        --remaining;
+        progress = true;
         continue;
       }
       const std::string dtype_name =
@@ -482,36 +532,114 @@ Result<compute::GraphExecutionReport> execute_workload(
       [&memory_runtime, space_id, alignment](std::uint64_t bytes) {
         return memory_runtime.value().allocate(space_id, bytes, alignment);
       };
-  context.memory_stats = [&memory_runtime, space_id] {
-    return memory_runtime.value().stats(space_id);
+  context.allocate_space =
+      [&memory_runtime, &device](std::string_view space,
+                                 std::uint64_t bytes) {
+        const CompiledMemorySpace* compiled =
+            find_memory_space(device, space);
+        const std::size_t space_alignment =
+            compiled == nullptr ? 64 : compiled->alignment;
+        return memory_runtime.value().allocate(space, bytes, space_alignment);
+      };
+  context.transfer = [&memory_runtime](
+                         std::string_view from, std::string_view to,
+                         const void* source, void* destination,
+                         std::uint64_t bytes)
+      -> Result<compute::GraphTransferReport> {
+    auto transfer =
+        memory_runtime.value().transfer(from, to, source, destination, bytes);
+    if (!transfer.ok()) {
+      return transfer.status();
+    }
+    return compute::GraphTransferReport{
+        transfer.value().from, transfer.value().to, transfer.value().link_id,
+        transfer.value().bytes, transfer.value().duration_ns,
+        transfer.value().duration_us, transfer.value().verified};
   };
-  context.select_unit =
-      [&device, space_id](std::string_view operation,
-                          compute::DType dtype) -> Result<compute::UnitRoute> {
+  context.memory_stats = [&memory_runtime] {
+    return memory_runtime.value().aggregate_stats();
+  };
+  context.select_placement =
+      [&device, space_id](const compute::GraphNode& node,
+                          compute::DType dtype)
+      -> Result<compute::NodePlacement> {
+    const std::string target_space =
+        node.memory_space.empty() ? space_id : node.memory_space;
+    const CompiledMemorySpace* memory =
+        find_memory_space(device, target_space);
+    if (memory == nullptr || !memory->available || !memory->host_backed) {
+      return Status(StatusCode::not_found,
+                    "memory space '" + target_space +
+                        "' is not available and host-backed on compiled "
+                        "device '" +
+                        device.id + "'");
+    }
     const std::string dtype_name = compute::dtype_name(dtype);
-    for (const auto& unit : device.processing_units) {
-      if (unit.executable && contains(unit.operations, operation) &&
-          std::any_of(unit.dtypes.begin(), unit.dtypes.end(),
-                      [&dtype_name](const std::string& configured) {
-                        return dtype_matches(configured, dtype_name);
-                      })) {
-        if (!unit_linked_to_space(device, unit.id, space_id)) {
+    const CompiledProcessingUnit* selected = nullptr;
+    if (!node.unit.empty()) {
+      selected = find_processing_unit(device, node.unit);
+      if (selected == nullptr) {
+        return Status(StatusCode::not_found,
+                      "processing unit '" + node.unit +
+                          "' is not part of compiled device '" + device.id +
+                          "'");
+      }
+      if (!selected->executable) {
+        return Status(StatusCode::unsupported,
+                      "processing unit '" + selected->id +
+                          "' is not executable");
+      }
+      if (!contains(selected->operations, node.operation)) {
+        return Status(StatusCode::unsupported,
+                      "processing unit '" + selected->id +
+                          "' does not declare operation '" + node.operation +
+                          "'");
+      }
+      if (!std::any_of(selected->dtypes.begin(), selected->dtypes.end(),
+                       [&dtype_name](const std::string& configured) {
+                         return dtype_matches(configured, dtype_name);
+                       })) {
+        return Status(StatusCode::unsupported,
+                      "processing unit '" + selected->id +
+                          "' does not declare dtype '" + dtype_name + "'");
+      }
+      if (!unit_linked_to_space(device, selected->id, target_space)) {
+        return Status(
+            StatusCode::unsupported,
+            "processing unit '" + selected->id +
+                "' is not connected to memory space '" + target_space + "'");
+      }
+    } else {
+      for (const auto& unit : device.processing_units) {
+        if (!unit.executable || !contains(unit.operations, node.operation) ||
+            !unit_linked_to_space(device, unit.id, target_space)) {
           continue;
         }
-        if (unit.backend == "cpu-kernel" && device.backend == "cpu-matmul") {
-          return Status(StatusCode::unsupported,
-                        "unit '" + unit.id +
-                            "' requires cpu-kernel but the device backend is "
-                            "cpu-matmul");
+        if (std::any_of(unit.dtypes.begin(), unit.dtypes.end(),
+                        [&dtype_name](const std::string& configured) {
+                          return dtype_matches(configured, dtype_name);
+                        })) {
+          selected = &unit;
+          break;
         }
-        return compute::UnitRoute{unit.id, unit.backend};
+      }
+      if (selected == nullptr) {
+        return Status(
+            StatusCode::unsupported,
+            "no executable processing unit connected to memory space '" +
+                target_space + "' supports operation '" + node.operation +
+                "' with dtype '" + dtype_name + "'");
       }
     }
-    return Status(StatusCode::unsupported,
-                  "no executable processing unit connected to memory space '" +
-                      std::string(space_id) + "' supports operation '" +
-                      std::string(operation) + "' with dtype '" + dtype_name +
-                      "'");
+    if (selected->backend == "cpu-kernel" &&
+        device.backend == "cpu-matmul") {
+      return Status(StatusCode::unsupported,
+                    "unit '" + selected->id +
+                        "' requires cpu-kernel but the device backend is "
+                        "cpu-matmul");
+    }
+    return compute::NodePlacement{selected->id, selected->backend,
+                                  target_space};
   };
   auto report = compute::execute_graph(graph.value(), context);
   if (!report.ok()) {
@@ -696,6 +824,18 @@ Result<MemoryTransferReport> ConstructedMemory::transfer(
 MemoryStats ConstructedMemory::stats(std::string_view space_id) const {
   const SpaceRuntime* space = find_space(space_id);
   return space == nullptr ? MemoryStats{} : space->engine.stats();
+}
+
+MemoryStats ConstructedMemory::aggregate_stats() const {
+  MemoryStats total;
+  for (const auto& space : spaces_) {
+    const MemoryStats stats = space.engine.stats();
+    total.limit_bytes += stats.limit_bytes;
+    total.current_bytes += stats.current_bytes;
+    total.peak_bytes += stats.peak_bytes;
+    total.allocation_count += stats.allocation_count;
+  }
+  return total;
 }
 
 bool ConstructedMemory::has_space(std::string_view space_id) const {

@@ -2,7 +2,7 @@
 
 - **Project:** AvanT Compute Framework
 - **Owner and maintainer:** Neko AI
-- **Repository:** <https://github.com/g3stavo73/AvanT-framework>
+- **Repository:** <https://github.com/Luna-Productions/AvanT-framework>
 - **Report date:** 2026-12-05
 - **Repository baseline:** `aa2e770` (initial empty repository) → foundation commit in this repository
 

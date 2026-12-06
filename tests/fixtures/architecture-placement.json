@@ -1,0 +1,26 @@
+{
+  "schema": "avant.architecture/v1",
+  "id": "placement-fixture",
+  "kind": "heterogeneous",
+  "provenance": "logical",
+  "workload": "inference",
+  "backend": "cpu-kernel",
+  "processing_units": [
+    {"id": "mpu:matrix", "kind": "matrix", "count": 1, "threads": 1,
+     "operations": ["matmul"], "dtypes": ["f64"]},
+    {"id": "vpu:vector", "kind": "vector", "count": 1, "threads": 1,
+     "operations": ["add", "relu"], "dtypes": ["f64"]}
+  ],
+  "memory_spaces": [
+    {"id": "host:matrix", "domain": "host_ram", "bytes": 8388608},
+    {"id": "host:vector", "domain": "host_ram", "bytes": 8388608}
+  ],
+  "interconnects": [
+    {"id": "link:matrix", "from": "mpu:matrix", "to": "host:matrix"},
+    {"id": "link:vector", "from": "vpu:vector", "to": "host:vector"},
+    {"id": "link:memory", "from": "host:matrix", "to": "host:vector",
+     "mechanism": "host_memcpy", "synchronization": "synchronous",
+     "local": true}
+  ],
+  "queues": [{"id": "queue:0", "depth": 2, "policy": "fifo"}]
+}

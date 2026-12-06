@@ -32,7 +32,7 @@ security model.
 ## Quick install without Node
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/g3stavo73/AvanT-framework/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/Luna-Productions/AvanT-framework/main/install.sh | sh
 ```
 
 The default prefix is `$HOME/.local`. Add `$HOME/.local/bin` to `PATH`:
@@ -46,7 +46,7 @@ avant doctor
 ## Pin a version
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/g3stavo73/AvanT-framework/main/install.sh \
+curl -fsSL https://raw.githubusercontent.com/Luna-Productions/AvanT-framework/main/install.sh \
   | sh -s -- --version 0.3.0
 ```
 
@@ -59,7 +59,7 @@ or npm. Android, Termux, Windows ARM64 and musl/Alpine are not supported.
 ## Build from source without cloning
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/g3stavo73/AvanT-framework/main/install.sh \
+curl -fsSL https://raw.githubusercontent.com/Luna-Productions/AvanT-framework/main/install.sh \
   | sh -s -- --from-source --prefix "$HOME/.local"
 ```
 
@@ -87,7 +87,7 @@ Environment overrides:
 | --- | --- |
 | `AVANT_PREFIX` | Install prefix |
 | `AVANT_VERSION` | Release version |
-| `AVANT_REPO` | GitHub repository, default `g3stavo73/AvanT-framework` |
+| `AVANT_REPO` | GitHub repository, default `Luna-Productions/AvanT-framework` |
 | `AVANT_RELEASE_BASE_URL` | Release download base URL |
 | `AVANT_SOURCE_BASE_URL` | Source archive base URL |
 | `AVANT_TARBALL_URL` | Direct release archive URL |
