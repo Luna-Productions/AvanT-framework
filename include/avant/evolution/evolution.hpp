@@ -64,6 +64,8 @@ struct CandidateMeasurement {
   std::uint64_t cpu_time_us = 0;
   std::uint64_t checksum = 0;
   std::uint64_t working_set_bytes = 0;
+  std::uint64_t memory_peak_bytes = 0;
+  unsigned node_count = 0;
   double speedup_vs_reference = 0.0;
   std::vector<std::string> reasons;
   std::vector<std::string> warnings;
@@ -85,9 +87,13 @@ struct EvolutionReport {
   WorkloadAnalysis analysis;
   std::vector<CandidateMeasurement> candidates;
   std::string reference_candidate;
-  std::string selected_candidate;
-  std::string selection_reason;
-  double selected_speedup = 0.0;
+  std::string recommended_candidate;
+  std::string recommendation_reason;
+  double recommendation_speedup = 0.0;
+  // The engine never applies an architecture. A human or calling system must
+  // explicitly accept the recommendation before constructing or deploying it.
+  bool requires_user_approval = true;
+  bool applied = false;
   std::vector<Bottleneck> bottlenecks;
   std::vector<std::string> recommendations;
   std::vector<std::string> limitations;

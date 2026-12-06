@@ -1,0 +1,20 @@
+{
+  "schema": "avant.workload/v1",
+  "id": "attention-fixture",
+  "inputs": [
+    {"id": "a", "shape": [2, 2], "dtype": "f64", "values": [1, 2, 3, 4]},
+    {"id": "b", "shape": [2, 2], "dtype": "f64", "values": [5, 6, 7, 8]},
+    {"id": "q", "shape": [2, 2], "dtype": "f64", "values": [1, 0, 0, 1]},
+    {"id": "k", "shape": [2, 2], "dtype": "f64", "values": [1, 0, 0, 1]},
+    {"id": "v", "shape": [2, 2], "dtype": "f64", "values": [10, 20, 30, 40]}
+  ],
+  "nodes": [
+    {"id": "mm", "operation": "matmul", "inputs": ["a", "b"]},
+    {"id": "act", "operation": "relu", "inputs": ["mm"]},
+    {"id": "attn", "operation": "attention", "inputs": ["q", "k", "v"],
+     "params": {"causal": false}},
+    {"id": "norm", "operation": "layer_norm", "inputs": ["attn"],
+     "params": {"epsilon": 1e-5}}
+  ],
+  "outputs": ["act", "norm"]
+}

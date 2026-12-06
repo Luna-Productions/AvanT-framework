@@ -1,0 +1,75 @@
+{
+  "schema": "avant.architecture/v1",
+  "id": "heterogeneous-fixture",
+  "kind": "heterogeneous",
+  "provenance": "logical",
+  "workload": "attention",
+  "backend": "cpu-kernel",
+  "processing_units": [
+    {
+      "id": "vpu:0",
+      "kind": "vector",
+      "count": 1,
+      "threads": 1,
+      "operations": ["relu", "add"],
+      "dtypes": ["f64"],
+      "input_types": ["tensor"],
+      "output_types": ["tensor"],
+      "parallelism": "data",
+      "memory_bytes": 1024
+    },
+    {
+      "id": "tpu:0",
+      "kind": "tensor",
+      "count": 1,
+      "threads": 2,
+      "operations": ["matmul", "attention", "layer_norm", "softmax"],
+      "dtypes": ["f64"],
+      "input_types": ["tensor"],
+      "output_types": ["tensor"],
+      "parallelism": "data",
+      "memory_bytes": 2048
+    },
+    {
+      "id": "rdu:0",
+      "kind": "reduction",
+      "count": 1,
+      "threads": 1,
+      "operations": ["reduce_sum"],
+      "dtypes": ["f64"],
+      "input_types": ["tensor"],
+      "output_types": ["tensor"],
+      "parallelism": "data"
+    }
+  ],
+  "memory_spaces": [
+    {
+      "id": "host:0",
+      "domain": "host_ram",
+      "backing": "host",
+      "bytes": 8388608,
+      "alignment": 64,
+      "local": true,
+      "controller": "host-controller",
+      "provenance": "declared",
+      "measured": false
+    },
+    {
+      "id": "tensor:0",
+      "domain": "tensor_memory",
+      "backing": "host",
+      "bytes": 4194304,
+      "alignment": 64,
+      "local": true,
+      "controller": "tensor-controller"
+    }
+  ],
+  "interconnects": [
+    {"id": "link:v-host", "from": "vpu:0", "to": "host:0", "mechanism": "host_memcpy", "local": true},
+    {"id": "link:t-host", "from": "tpu:0", "to": "host:0", "mechanism": "host_memcpy", "local": true},
+    {"id": "link:t-tensor", "from": "tpu:0", "to": "tensor:0", "mechanism": "host_memcpy", "local": true},
+    {"id": "link:r-tensor", "from": "rdu:0", "to": "tensor:0", "mechanism": "host_memcpy", "local": true}
+  ],
+  "queues": [{"id": "queue:0", "depth": 4, "policy": "fifo"}],
+  "scheduling": {"policy": "fifo", "isolation": "process-local"}
+}

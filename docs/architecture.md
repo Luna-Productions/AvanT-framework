@@ -3,9 +3,10 @@
 **Status:** the `core`, `hardware` (Linux effective CPU/memory), `memory` (host domain),
 `scheduler` (operation/workload registry, request documents and advisory feasibility),
 `fabric`, `device` (artificial device model, profiles and builder), `construction`
-(`avant.architecture/v1` composition, registry and execution validation), `evolution`
-(experimental candidate construction and measured comparison) and `runtime` (CPU lifecycle,
-cancellation, timeout and process-local reservations) slices exist. A real GPU backend,
+(`avant.architecture/v1` composition, registry and execution validation), `compute`
+(tensors, workload graphs and CPU kernels), `evolution` (experimental candidate
+construction and measured comparison) and `runtime` (CPU lifecycle, cancellation,
+timeout and process-local reservations) slices exist. A real GPU backend,
 profiler, daemon and distributed execution remain proposed or research work.
 
 ## 1. Design goals
@@ -71,8 +72,9 @@ vendor SDKs, but no vendor SDK is exposed through a public AvanT header.
 | `fabric` | Logical AI pools, memory domains, framework adapters, measured provenance | `core`, `hardware` | Implemented as a measured report plus bounded `avant.hardware/v1` artificial-pool creation |
 | `scheduler` | Requirement validation, operations, feasibility, placement, reservations | `core`, `hardware` | Operation/workload registry, request validation and advisory planner; process-local reservations live in runtime |
 | `device` | Artificial device model, capabilities, profiles, builder | `core`, `hardware`, `fabric`, `scheduler` | CPU device report, profile registry and CPU-valid builder implemented; GPU device is unavailable |
-| `construction` | `avant.architecture/v1` parsing, processing units, memory/interconnect composition, registry and execution validation | `core`, `device`, `memory`, `runtime`, `backends` | CPU-backed devices and software GPUs implemented; physical GPU construction unavailable |
-| `evolution` | Workload analysis, candidate architecture generation, measured comparison, bottleneck report and selection | `core`, `construction`, `runtime`, `scheduler` | Experimental rule-based engine; real CPU measurements only |
+| `construction` | `avant.architecture/v1` parsing, processing units, memory/interconnect composition, registry and execution validation | `core`, `device`, `memory`, `runtime`, `compute`, `backends` | CPU-backed devices and software GPUs implemented; physical GPU construction unavailable |
+| `compute` | Typed tensors, operation catalog, workload graphs, CPU kernels and execution reports | `core`, `memory`, `runtime` | Implemented on CPU; no accelerator kernels |
+| `evolution` | Workload analysis, candidate architecture generation, measured comparison, bottleneck report and recommendation | `core`, `construction`, `runtime`, `scheduler` | Experimental rule-based engine; real CPU measurements only |
 | `runtime` | Sessions, execution lifecycle, cancellation, events | `core`, `hardware`, `memory`, `scheduler`, `backends` | CPU lifecycle, cancellation, timeout and process-local reservations implemented |
 | `backends` | CPU, CUDA, Vulkan, HIP, SYCL execution adapters | `core`, `hardware`, `memory` | CPU matrix backend implemented; CUDA/HIP/Vulkan/SYCL are unavailable interfaces |
 | `profiler` | Metrics, traces, bottleneck analysis, recommendations | `core`, `runtime`, `hardware` | Process-local timing/RSS only; profiler proposed |

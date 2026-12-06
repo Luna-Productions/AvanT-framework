@@ -13,6 +13,7 @@
 #include <utility>
 
 #include "avant/core/json.hpp"
+#include "avant/version.hpp"
 
 namespace avant {
 namespace {
@@ -21,20 +22,33 @@ bool contains(const std::vector<std::string>& values, std::string_view value) {
   return std::find(values.begin(), values.end(), value) != values.end();
 }
 
+bool dtype_matches(std::string_view left, std::string_view right) {
+  const auto parsed_left = compute::parse_dtype(left);
+  const auto parsed_right = compute::parse_dtype(right);
+  return parsed_left.ok() && parsed_right.ok() &&
+         compute::dtype_name(parsed_left.value()) ==
+             compute::dtype_name(parsed_right.value());
+}
+
 const CompiledProcessingUnit* select_unit(const CompiledDevice& device,
                                           const DeviceExecutionRequest& request) {
   for (const auto& unit : device.processing_units) {
     if (unit.executable && contains(unit.operations, request.operation) &&
-        contains(unit.dtypes, request.dtype)) {
+        std::any_of(unit.dtypes.begin(), unit.dtypes.end(),
+                    [&request](const std::string& configured) {
+                      return dtype_matches(configured, request.dtype);
+                    })) {
       return &unit;
     }
   }
   return nullptr;
 }
 
-const CompiledMemorySpace* select_memory(const CompiledDevice& device) {
+const CompiledMemorySpace* select_memory(const CompiledDevice& device,
+                                         std::string_view id = {}) {
   for (const auto& space : device.memory_spaces) {
-    if (space.available && space.domain == "host_ram") {
+    if (space.available && space.host_backed &&
+        (id.empty() || space.id == id)) {
       return &space;
     }
   }
@@ -106,6 +120,48 @@ std::size_t DeviceRegistry::size() const {
   return devices_.size();
 }
 
+ExecutionReport graph_execution_report(const DeviceExecutionRequest& request,
+                                       const compute::GraphExecutionReport& graph) {
+  ExecutionReport report;
+  report.schema = std::string(kExecutionSchema);
+  report.workload = request.operation;
+  report.device_id = graph.device_id;
+  report.backend = graph.backend;
+  report.provenance = graph.provenance;
+  report.device_kind = graph.device_kind;
+  report.execution_class = graph.execution_class;
+  report.queue_id = graph.queue_id;
+  report.memory_space = graph.memory_space;
+  report.software_emulation = graph.software_emulation;
+  report.succeeded = graph.succeeded;
+  report.state = graph.state;
+  report.termination_reason = graph.termination_reason;
+  report.started_at = graph.started_at;
+  report.finished_at = graph.finished_at;
+  report.requested_threads = graph.threads;
+  report.matrix_size = request.matrix_size;
+  report.working_set_bytes = graph.memory_peak_bytes;
+  report.memory_current_bytes = graph.memory_current_bytes;
+  report.memory_peak_bytes = graph.memory_peak_bytes;
+  report.wall_time_us = graph.wall_time_us;
+  report.cpu_time_us = graph.cpu_time_us;
+  report.timeout_ms = graph.timeout_ms;
+  report.timed_out = graph.state == ExecutionState::timed_out;
+  report.cancelled = graph.state == ExecutionState::cancelled;
+  report.reasons = graph.reasons;
+  report.warnings = graph.warnings;
+  for (const auto& output : graph.outputs) {
+    report.checksum += output.checksum;
+  }
+  for (const auto& node : graph.nodes) {
+    if (node.succeeded) {
+      report.processing_unit = node.unit;
+      break;
+    }
+  }
+  return report;
+}
+
 Result<ExecutionReport> execute_device(
     const CompiledDevice& device, const DeviceExecutionRequest& request) {
   if (!device.executable || device.state == DeviceState::unavailable) {
@@ -148,6 +204,24 @@ Result<ExecutionReport> execute_device(
   if (request.matrix_size < 2) {
     return Status(StatusCode::invalid_argument,
                   "matrix_size must be at least 2");
+  }
+
+  if (request.operation != "matmul" || request.dtype != "uint64") {
+    auto graph = compute::make_benchmark_graph(
+        request.operation, request.dtype, request.matrix_size);
+    if (!graph.ok()) {
+      return graph.status();
+    }
+    DeviceWorkloadRequest workload;
+    workload.document = compute::to_json(graph.value());
+    workload.threads = request.threads;
+    workload.timeout_ms = request.timeout_ms;
+    workload.queue_id = request.queue_id;
+    auto report = execute_workload(device, workload);
+    if (!report.ok()) {
+      return report.status();
+    }
+    return graph_execution_report(request, report.value());
   }
 
   auto backend = create_backend(device.backend);
@@ -207,6 +281,134 @@ Result<ExecutionReport> execute_device(
   return report;
 }
 
+Result<compute::GraphExecutionReport> execute_workload(
+    const CompiledDevice& device, const DeviceWorkloadRequest& request) {
+  if (!device.executable || device.state == DeviceState::unavailable) {
+    return Status(StatusCode::unsupported,
+                  "compiled device '" + device.id +
+                      "' is not executable; construction did not validate a "
+                      "runtime path");
+  }
+  auto graph = compute::parse_compute_graph(request.document);
+  if (!graph.ok()) {
+    return graph.status();
+  }
+  const CompiledMemorySpace* memory = select_memory(device, request.memory_space);
+  if (memory == nullptr) {
+    if (!request.memory_space.empty()) {
+      return Status(StatusCode::not_found,
+                    "memory space '" + request.memory_space +
+                        "' is not available or is not host-backed on compiled "
+                        "device '" + device.id + "'");
+    }
+    return Status(StatusCode::resource_exhausted,
+                  "compiled device has no available host-backed memory space");
+  }
+  const CompiledQueue* queue = select_queue(device, request.queue_id);
+  if (queue == nullptr) {
+    return Status(StatusCode::invalid_argument,
+                  "queue '" + request.queue_id +
+                      "' is not available on compiled device '" + device.id +
+                      "'");
+  }
+  const unsigned threads =
+      request.threads == 0 ? device.worker_threads : request.threads;
+  if (threads == 0) {
+    return Status(StatusCode::invalid_argument,
+                  "compiled device has no worker threads");
+  }
+  if (threads > device.worker_threads) {
+    return Status(StatusCode::resource_exhausted,
+                  "requested " + std::to_string(threads) +
+                      " thread(s), but the compiled device allows " +
+                      std::to_string(device.worker_threads));
+  }
+  if (device.backend != "cpu-kernel" && device.backend != "cpu-matmul") {
+    return Status(StatusCode::unsupported,
+                  "backend '" + device.backend +
+                      "' has no graph execution path");
+  }
+  auto memory_runtime = ConstructedMemory::create(device);
+  if (!memory_runtime.ok()) {
+    return memory_runtime.status();
+  }
+  const std::string space_id = memory->id;
+  const std::size_t alignment = memory->alignment;
+  compute::GraphExecutionContext context;
+  context.device_id = device.id;
+  context.device_kind = device.kind;
+  context.backend = device.backend;
+  context.provenance = device.provenance;
+  context.execution_class = device.execution_class;
+  context.queue_id = queue->id;
+  context.memory_space = space_id;
+  context.software_emulation = device.software_emulation;
+  context.threads = threads;
+  context.timeout_ms = request.timeout_ms;
+  context.allocate =
+      [&memory_runtime, space_id, alignment](std::uint64_t bytes) {
+        return memory_runtime.value().allocate(space_id, bytes, alignment);
+      };
+  context.memory_stats = [&memory_runtime, space_id] {
+    return memory_runtime.value().stats(space_id);
+  };
+  context.select_unit = [&device](std::string_view operation,
+                                  compute::DType dtype) -> Result<compute::UnitRoute> {
+    const std::string dtype_name = compute::dtype_name(dtype);
+    for (const auto& unit : device.processing_units) {
+      if (unit.executable && contains(unit.operations, operation) &&
+          std::any_of(unit.dtypes.begin(), unit.dtypes.end(),
+                      [&dtype_name](const std::string& configured) {
+                        return dtype_matches(configured, dtype_name);
+                      })) {
+        if (unit.backend == "cpu-kernel" && device.backend == "cpu-matmul") {
+          return Status(StatusCode::unsupported,
+                        "unit '" + unit.id +
+                            "' requires cpu-kernel but the device backend is "
+                            "cpu-matmul");
+        }
+        return compute::UnitRoute{unit.id, unit.backend};
+      }
+    }
+    return Status(StatusCode::unsupported,
+                  "no executable processing unit supports operation '" +
+                      std::string(operation) + "' with dtype '" +
+                      dtype_name + "'");
+  };
+  auto report = compute::execute_graph(graph.value(), context);
+  if (!report.ok()) {
+    return report.status();
+  }
+  report.value().warnings.push_back(
+      "Workload nodes executed sequentially on the selected processing units; "
+      "queue depth is a configuration limit, not concurrent scheduling.");
+  if (device.software_emulation) {
+    report.value().warnings.push_back(
+        "This execution used a CPU-backed software GPU. It is software "
+        "execution on the host CPU, not physical GPU acceleration.");
+  }
+  return report;
+}
+
+Result<compute::GraphExecutionReport> execute_workload(
+    DeviceRegistry& registry, std::string_view device_id,
+    const DeviceWorkloadRequest& request) {
+  const CompiledDevice* device = registry.find(device_id);
+  if (device == nullptr) {
+    return Status(StatusCode::not_found,
+                  "device '" + std::string(device_id) +
+                      "' is not registered");
+  }
+  auto report = execute_workload(*device, request);
+  if (report.ok() && report.value().succeeded) {
+    const Status updated = registry.set_state(device_id, DeviceState::available);
+    if (!updated.ok()) {
+      return updated;
+    }
+  }
+  return report;
+}
+
 const ConstructedMemory::SpaceRuntime* ConstructedMemory::find_space(
     std::string_view space_id) const {
   for (const auto& space : spaces_) {
@@ -221,15 +423,15 @@ Result<ConstructedMemory> ConstructedMemory::create(
     const CompiledDevice& device) {
   ConstructedMemory memory;
   for (const auto& space : device.memory_spaces) {
-    if (!space.available || space.domain != "host_ram") {
+    if (!space.available || !space.host_backed) {
       continue;
     }
     auto engine = HostMemoryEngine::create(space.bytes);
     if (!engine.ok()) {
       return engine.status();
     }
-    memory.spaces_.push_back(
-        SpaceRuntime{space.id, space.domain, std::move(engine.value())});
+    memory.spaces_.push_back(SpaceRuntime{space.id, space.domain, true,
+                                          std::move(engine.value())});
   }
   return memory;
 }
@@ -243,10 +445,10 @@ Result<HostAllocation> ConstructedMemory::allocate(
                   "memory space '" + std::string(space_id) +
                       "' is not part of this constructed device");
   }
-  if (space->domain != "host_ram") {
+  if (!space->host_backed) {
     return Status(StatusCode::unsupported,
                   "memory space '" + std::string(space_id) +
-                      "' has no allocator; only host_ram is implemented");
+                      "' has no allocator in this build");
   }
   return space->engine.allocate(bytes, alignment);
 }
@@ -272,11 +474,9 @@ Result<MemoryTransferReport> ConstructedMemory::transfer(
     return Status(StatusCode::not_found,
                   "transfer endpoint is not a host-backed memory space");
   }
-  if (source_space->domain != "host_ram" ||
-      destination_space->domain != "host_ram") {
+  if (!source_space->host_backed || !destination_space->host_backed) {
     return Status(StatusCode::unsupported,
-                  "cross-domain transfer is not implemented; only host_ram to "
-                  "host_ram copies are available");
+                  "transfer endpoints must be host-backed memory spaces");
   }
 
   const auto start = std::chrono::steady_clock::now();

@@ -84,9 +84,11 @@ The document is backend-independent. A complete example is in
 }
 ```
 
-`kind` is `cpu`, `gpu` or `software_gpu`. A physical `gpu` request is rejected because no
-physical GPU backend exists. `software_gpu` composes a CPU-backed software device and is
-always reported with `software_emulation: true`.
+`kind` is `cpu`, `gpu`, `software_gpu`, `heterogeneous` or `artificial`. A physical `gpu`
+request is rejected because no physical GPU backend exists. `software_gpu` composes a
+CPU-backed software device and is always reported with `software_emulation: true`.
+`heterogeneous` and `artificial` are explicit labels for multi-unit CPU compositions; they
+do not imply physical accelerator capacity.
 
 `workload` is intent metadata (`general`, `inference`, `training`, `fine-tuning`,
 `attention`, `memory-intensive`, or a caller-defined label). It does not make the current
@@ -98,12 +100,13 @@ Each unit declares a kind, count, worker threads, operations, dtypes and executi
 
 | Kind | Current executable capability | Notes |
 | --- | --- | --- |
-| `general` | `matmul`, `uint64` via `cpu-matmul` | General software lane; not a new physical core |
-| `matrix` | `matmul`, `uint64` via `cpu-matmul` | Primary CPU-backed matrix unit |
-| `tensor` | `matmul`, `uint64` via `cpu-matmul` | Software tensor unit; same measured CPU backend |
-| `vector` | None | Structural only until a vector kernel exists |
-| `reduction` | None | Structural only until a reduction kernel exists |
-| `transform` | None | Structural only until a transform kernel exists |
+| `general` | Cross-category CPU operations | General software lane; not a new physical core |
+| `matrix` | `matmul` | Primary CPU-backed matrix unit |
+| `tensor` | `matmul`, `attention`, `layer_norm`, `softmax`, `gelu` | Software tensor unit; same measured CPU backend |
+| `vector` | Element-wise and activation operations | Real CPU kernels; not a new physical vector core |
+| `reduction` | `reduce_sum`, `reduce_mean`, `reduce_max` | Axis reductions on the CPU |
+| `transform` | `transpose`, `reshape` | Layout transforms on the CPU |
+| `parallel` | `matmul` | Scheduling shape over CPU worker threads |
 
 A unit is executable only when **every** declared operation/dtype pair has an implemented
 backend. Naming a unit `tensor` does not create tensor cores. Requesting an unsupported
@@ -121,9 +124,11 @@ Memory spaces are explicit domains, not interchangeable byte pools.
 | Domain | Current implementation |
 | --- | --- |
 | `host_ram` | Real `HostMemoryEngine` with alignment, accounting and a per-space limit |
+| `tensor_memory` | Host-backed tensor arena; selectable by workload execution |
+| `shared_memory` | Host-backed shared arena |
+| `unified_memory` | Host-backed unified arena |
 | `pinned_host` | No allocator; unavailable |
 | `device_memory` | No allocator; unavailable |
-| `unified_memory` | No allocator; unavailable |
 | `peer_memory` | No allocator; unavailable |
 | `remote_memory` | No transport or allocator; unavailable |
 
@@ -172,17 +177,21 @@ A CPU architecture composes logical processing units over measured host CPU capa
 
 - worker threads are bounded by effective CPU capacity;
 - the host-memory limit is bounded by measured effective host memory;
-- execution uses the existing deterministic `cpu-matmul` runtime;
+- execution uses the configured CPU backend (`cpu-matmul` for the legacy matrix
+  path, `cpu-kernel` for tensor graphs);
 - resource limits and process-local reservations still apply;
 - a logical CPU unit is not an additional physical core.
 
-A valid CPU composition can execute `matmul` with `uint64` inputs. That is the only
-operation with a real execution path in this build.
+A valid CPU composition can execute the operation set implemented by `avant::compute`:
+matrix, element-wise, activation, reduction, transform and attention operations. The
+`cpu-matmul` backend remains the integer matrix reference path; `cpu-kernel` serves the
+tensor operation graph.
 
 ## 8. Artificial GPU construction
 
 A `software_gpu` architecture composes matrix/tensor units, host staging memory, a
-synchronous interconnect and FIFO dispatch queues. It executes through `cpu-matmul`.
+synchronous interconnect and FIFO dispatch queues. It executes through the
+configured CPU backend and reports `software_emulation: true`.
 
 The compiled device and execution report carry:
 
@@ -244,7 +253,32 @@ Exit codes:
 - `64`: usage or document error;
 - `70`: internal failure.
 
-## 11. Use by the Architectural Evolution Engine
+## 11. Tensor workload execution
+
+`execute_workload(device, request)` accepts an `avant.workload/v1` document and
+executes it on a compiled device. It selects a host-backed memory space (default:
+the first available one, or `request.memory_space`), selects a queue, checks the
+worker-thread limit, creates a `ConstructedMemory`, and supplies the compute layer
+with:
+
+- an allocator backed by the selected memory space;
+- a unit selector that matches operation and dtype against executable processing
+  units;
+- the queue id, device id, backend and execution class;
+- the timeout and cancellation token.
+
+The result is an `avant.workload-execution/v1` report. Per-node reports name the
+unit and backend that actually ran. The CLI exposes this path as:
+
+```bash
+avant hardware execute --spec architecture.json --workload workload.json \
+  --memory-space tensor:0 --threads 2 --json
+```
+
+See [compute-engine.md](compute-engine.md) for the tensor, operation and graph
+contracts.
+
+## 12. Use by the Architectural Evolution Engine
 
 The experimental `avant evolve` command uses this engine directly: it generates an
 `ArchitectureSpec`, calls `compile_architecture`, registers executable candidates in a
@@ -254,7 +288,7 @@ validation or create a second execution stack.
 
 See [evolution-engine.md](evolution-engine.md).
 
-## 12. Tests and evidence
+## 13. Tests and evidence
 
 Behavioral tests cover:
 
@@ -269,10 +303,12 @@ Behavioral tests cover:
 - malformed and unknown-schema documents are rejected;
 - installed-package consumers can construct and execute a device.
 
-See `tests/test_main.cpp`, `tests/fixtures/architecture-*.json` and the
-`avant_architecture_*` CTest entries.
+See `tests/test_main.cpp`, `tests/fixtures/architecture-*.json`,
+`tests/fixtures/heterogeneous-architecture.json`,
+`tests/fixtures/workload-attention.json` and the `avant_architecture_*` and
+`avant_hardware_*` CTest entries.
 
-## 13. Phase status
+## 14. Phase status
 
 | Phase | Status |
 | --- | --- |
@@ -283,10 +319,12 @@ See `tests/test_main.cpp`, `tests/fixtures/architecture-*.json` and the
 | 5. Hardware compilation/composition pipeline | Implemented as software composition |
 | 6. Physical GPU backend and distributed construction | Not implemented |
 
-## 14. Limitations
+## 15. Limitations
 
-- Only `matmul` with `uint64` has a real execution path.
-- Vector, reduction and transform units are structural placeholders.
+- CPU tensor kernels implement the documented operation set; physical accelerator
+  kernels are not implemented.
+- Vector, reduction and transform units execute real CPU kernels but are not
+  separate physical instruction sets.
 - A software GPU is not physical GPU acceleration and has no VRAM.
 - Physical CUDA, HIP, Vulkan and SYCL backends are interface boundaries only.
 - Interconnect support is local synchronous `memcpy`; no PCIe, NVLink or network transport.

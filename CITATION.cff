@@ -1,0 +1,18 @@
+cff-version: 1.2.0
+message: "If you use AvanT in research, cite the framework and the version you used."
+title: "AvanT: a measured artificial compute fabric"
+abstract: "AvanT discovers measured CPU and memory capacity, composes software-defined processing units and memory spaces, and executes deterministic tensor workloads through CPU kernels."
+type: software
+authors:
+  - name: "Neko AI"
+version: "0.3.0"
+date-released: "2026-12-05"
+license: Apache-2.0
+repository-code: "https://github.com/g3stavo73/AvanT-framework"
+keywords:
+  - artificial-compute
+  - cpu
+  - tensor
+  - workload
+  - architecture
+  - cpp

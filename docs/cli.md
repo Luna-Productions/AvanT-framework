@@ -45,11 +45,13 @@ Add `build/dev` to `PATH`, or install with `cmake --install build/dev --prefix /
 | `avant hardware` | Report artificial devices, memory domains, backends and operations (`avant.device/v1`). |
 | `avant hardware --spec FILE\|-` | Show the device view of an `avant.hardware/v1` definition. |
 | `avant hardware profiles` | List the versioned hardware profile registry (`avant.profile/v1`). |
+| `avant hardware operations` | List implemented CPU tensor operations (`avant.operations/v1`). |
+| `avant hardware components` | List processing-unit kinds and execution semantics (`avant.components/v1`). |
 | `avant hardware build --profile ID` | Validate a profile and overrides into a device configuration (`avant.build/v1`). |
 | `avant hardware build --profile-file FILE\|-` | Validate a declarative `avant.profile/v1` document. |
 | `avant hardware construct --spec FILE\|-` | Compile an `avant.architecture/v1` composition (`avant.compiled/v1`). |
 | `avant hardware compile --spec FILE\|-` | Alias for `construct`. |
-| `avant hardware execute --spec FILE\|-` | Compile, register and execute one workload, emitting `avant.execution/v1`. |
+| `avant hardware execute --spec FILE\|-` | Compile, register and execute one workload. Emits `avant.execution/v1` for the legacy matrix path or `avant.workload-execution/v1` with `--workload`. |
 | `avant evolve` | Generate, construct, measure and compare artificial architectures (`avant.evolution/v1`, experimental). |
 | `avant plan` | Evaluate a workload, operation, framework and CPU/RAM/GPU request, or a `avant.request/v1` document. |
 | `avant run` | Execute the deterministic `cpu-matmul` workload with optional timeout and report measurements. |
@@ -84,16 +86,20 @@ avant hardware
 avant hardware --json | jq '.devices[] | {id, state, executable}'
 avant hardware --spec tests/fixtures/hardware-v1.json --json
 avant hardware profiles --json | jq '.profiles[].id'
+avant hardware operations --json | jq '.operations[].id'
+avant hardware components --json
 avant hardware build --profile inference --json
 avant hardware build --profile-file tests/fixtures/profile-v1.json --json
 cat tests/fixtures/profile-v1.json | avant hardware build --profile-file - --json
 avant hardware construct --spec tests/fixtures/architecture-cpu-v1.json --json
 avant hardware execute --spec tests/fixtures/architecture-cpu-v1.json --matrix-size 32 --json
 avant hardware execute --spec tests/fixtures/architecture-software-gpu-v1.json --matrix-size 32
+avant hardware execute --spec tests/fixtures/heterogeneous-architecture.json \
+  --workload tests/fixtures/workload-attention.json --memory-space tensor:0 --threads 2 --json
 cat tests/fixtures/architecture-cpu-v1.json | avant hardware execute --spec - --json
 avant evolve --workload inference --matrix-size 128
-avant evolve --workload inference --matrix-size 128 --json | jq '.selected_candidate'
-avant evolve --workload attention --operation attention --matrix-size 64
+avant evolve --workload inference --matrix-size 128 --json | jq '.recommended_candidate'
+avant evolve --workload attention --operation attention --dtype f64 --matrix-size 64
 avant hardware build --profile training --json
 avant plan --cpu-cores 4 --ram-gb 16
 avant plan --cpu-cores 2 --ram-mb 512 --workload cpu-matmul --operation matmul --framework native-cli
@@ -110,10 +116,11 @@ avant completion bash > /etc/bash_completion.d/avant
 
 `plan` exits `0` for a feasible request and `2` for an infeasible request. A GPU request is
 infeasible in this milestone because no accelerator backend is compiled in. It is never silently
-mapped to CPU. `--operation` defaults to `matmul`; proposed operations such as `attention` are
-infeasible and explain that no kernel is implemented.
+mapped to CPU. `--operation` defaults to `matmul`; unknown operations are infeasible and
+explain that no kernel is registered.
 
-The supported workload is `cpu-matmul` and the supported framework adapter is `native-cli`.
+The supported workloads are `cpu-matmul` and `cpu-tensor`; the supported framework adapter is
+`native-cli`.
 Unsupported values are infeasible and explain what is missing. A feasible plan reports the selected
 device, backend and effective capacity; it is still advisory and creates no reservation.
 
@@ -142,16 +149,20 @@ composition of processing units, memory spaces, interconnects and queues. It emi
 capability is unavailable, and `64` for an invalid document. A compiled device is
 `configured`, not operational. `hardware execute` also registers the device and runs one
 real workload; a successful execution moves it to `available` and reports the selected
-processing unit, queue, memory space, backend and execution class. A `software_gpu`
-composition executes through the CPU backend and reports `software_emulation: true`; it is
-never presented as physical GPU acceleration. See
-[construction-engine.md](construction-engine.md).
+processing unit, queue, memory space, backend and execution class. With `--workload FILE|-`,
+it parses an `avant.workload/v1` graph and emits `avant.workload-execution/v1`; with
+`--memory-space ID` it selects a host-backed memory space such as `tensor:0`. A
+`software_gpu` composition executes through the CPU backend and reports
+`software_emulation: true`; it is never presented as physical GPU acceleration. See
+[construction-engine.md](construction-engine.md) and
+[compute-engine.md](compute-engine.md).
 
 `evolve` analyzes the requested workload against measured local capacity, generates a small
 rule-based architecture space, constructs each candidate, executes every executable candidate
-and selects the fastest measured result. It emits `avant.evolution/v1` with `maturity:
+and recommends the fastest measured result. It emits `avant.evolution/v1` with `maturity:
 experimental`, real wall-time and checksum evidence, candidate rejection reasons, bottlenecks,
-recommendations and limitations. It exits `0` when a candidate is selected, `2` when none is
+recommendations, limitations and an explicit approval gate (`requires_user_approval: true`,
+`applied: false`). It exits `0` when a recommendation is produced, `2` when none is
 executable, and `3` when execution was attempted but none succeeded. It never labels a
 CPU-backed software GPU as physical acceleration. See
 [evolution-engine.md](evolution-engine.md).
@@ -193,9 +204,12 @@ Successful JSON payloads retain their existing contracts:
 - `avant.fabric/v1` from `fabric` (including applied `avant.hardware/v1` definitions)
 - `avant.device/v1` from `hardware`
 - `avant.profile/v1` from `hardware profiles`
+- `avant.operations/v1` from `hardware operations`
+- `avant.components/v1` from `hardware components`
 - `avant.build/v1` from `hardware build`
 - `avant.compiled/v1` from `hardware construct` / `hardware compile`
 - `avant.execution/v1` from `hardware execute`
+- `avant.workload-execution/v1` from `hardware execute --workload`
 - `avant.evolution/v1` from `evolve`
 - `avant.plan/v1` from `plan`
 - `avant.execution/v1` from `run`

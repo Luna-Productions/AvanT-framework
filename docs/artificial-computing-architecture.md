@@ -31,7 +31,7 @@ construction + validation
 real execution and measurement
       |
       v
-bottleneck analysis and selection
+bottleneck analysis and recommendation
       |
       +----> evolve the architecture
 ```
@@ -198,7 +198,7 @@ generic CPU:
 
 | Workload | Architectural direction | Current state |
 | --- | --- | --- |
-| Inference | tensor units, low-latency queues, weight locality, mixed precision | Software tensor candidate; uint64 matmul only |
+| Inference | tensor units, low-latency queues, weight locality, mixed precision | Software tensor candidate; CPU kernels only |
 | Training | high-bandwidth memory, collective fabric, checkpoint locality | Rejected without a real accelerator backend |
 | Fine-tuning | memory hierarchy, adapter locality, elastic capacity | Rejected without a real accelerator backend |
 | Attention | tiled tensor units, reduction units, on-chip reuse | Operation registered as proposed; no kernel |
@@ -247,7 +247,7 @@ That is the beginning of an honest cost model.
 | `avant.architecture/v1` | Implemented | Desired composable architecture |
 | `avant.compiled/v1` | Implemented | Validated composition and rejection evidence |
 | `avant.execution/v1` | Implemented for CPU | Measured execution report |
-| `avant.evolution/v1` | Experimental | Candidate construction, measurement and selection |
+| `avant.evolution/v1` | Experimental | Candidate construction, measurement and recommendation |
 | `avant.workload/v1` | Planned | Model-level workload intent and graph |
 | `avant.capacity/v1` | Planned | Measured/declared local and remote capacity claims |
 | `avant.system/v1` | Planned | Composed multi-node artificial system |
@@ -273,10 +273,10 @@ backends, memory and interconnects; pass tests and installed consumer checks.
 - Workload analysis over measured local capacity.
 - Rule-based candidate generation.
 - Real candidate construction and execution.
-- Measured comparison, bottleneck report and selection.
+- Measured comparison, bottleneck report and recommendation.
 - `avant.evolution/v1` and `avant evolve`.
 
-**Exit criteria:** at least one candidate executes, selection is based on measured wall time,
+**Exit criteria:** at least one candidate executes, the recommendation is based on measured wall time,
 unsupported workloads produce a useful rejection report, and no software result is labeled as
 physical accelerator performance.
 
@@ -319,7 +319,7 @@ physical accelerator performance.
 | Host memory construction | Implemented and verified | `ConstructedMemory`, tests |
 | Software GPU composition | Implemented, CPU-backed | `software_emulation: true` |
 | Evolution candidate generation | Experimental | `avant evolve`, tests |
-| Measured evolution selection | Experimental | Real wall-time comparison |
+| Measured evolution recommendation | Experimental | Real wall-time comparison |
 | Physical GPU backend | Unavailable | Rejected with reasons |
 | Distributed capacity | Planned | No implementation |
 | Model graph analysis | Planned | No implementation |

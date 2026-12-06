@@ -4,9 +4,13 @@
 #include "avant/construction/backend.hpp"
 
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
+#include "avant/compute/graph.hpp"
+#include "avant/compute/operations.hpp"
+#include "avant/memory/host_memory.hpp"
 #include "avant/version.hpp"
 
 namespace avant {
@@ -14,17 +18,18 @@ namespace {
 
 class CpuMatmulBackend final : public ExecutionBackend {
  public:
-  static Result<std::unique_ptr<CpuMatmulBackend>> create() {
+  static Result<std::unique_ptr<CpuMatmulBackend>> create(
+      std::string id = "cpu-matmul") {
     auto runtime = Runtime::create();
     if (!runtime.ok()) {
       return runtime.status();
     }
     return std::unique_ptr<CpuMatmulBackend>(
-        new CpuMatmulBackend(std::move(runtime.value())));
+        new CpuMatmulBackend(std::move(runtime.value()), std::move(id)));
   }
 
   [[nodiscard]] std::string_view id() const noexcept override {
-    return "cpu-matmul";
+    return id_;
   }
   [[nodiscard]] std::string_view execution_class() const noexcept override {
     return "cpu";
@@ -32,19 +37,34 @@ class CpuMatmulBackend final : public ExecutionBackend {
   [[nodiscard]] bool available() const noexcept override { return true; }
 
   [[nodiscard]] BackendDescriptor descriptor() const override {
-    return {.id = "cpu-matmul",
+    std::vector<std::string> supported = {"matmul"};
+    if (id_ == "cpu-kernel") {
+      supported.clear();
+      for (const auto& operation : compute::operation_catalog()) {
+        supported.push_back(operation.id);
+      }
+    }
+    return {.id = id_,
             .status = "available",
             .available = true,
-            .operations = {"matmul"},
-            .memory_domains = {"host_ram"},
+            .operations = std::move(supported),
+            .memory_domains = {"host_ram", "tensor_memory", "shared_memory",
+                               "unified_memory"},
             .detail =
-                "Host CPU execution through the deterministic cpu-matmul "
-                "runtime. This is software execution on a CPU, not GPU "
-                "acceleration."};
+                id_ == "cpu-kernel"
+                    ? "Host CPU tensor kernels for implemented operations. "
+                      "This is software execution on a CPU, not GPU "
+                      "acceleration."
+                    : "Host CPU execution through the deterministic "
+                      "cpu-matmul runtime. This is software execution on a "
+                      "CPU, not GPU acceleration."};
   }
 
   [[nodiscard]] Result<ExecutionReport> execute(
       const BackendExecutionRequest& request) const override {
+    if (id_ == "cpu-kernel") {
+      return execute_tensor(request);
+    }
     if (request.operation != "matmul") {
       return Status(StatusCode::unsupported,
                     "cpu-matmul backend does not implement operation '" +
@@ -66,17 +86,88 @@ class CpuMatmulBackend final : public ExecutionBackend {
       return report.status();
     }
     report.value().device_id = "cpu:0";
-    report.value().backend = "cpu-matmul";
+    report.value().backend = id_;
     report.value().provenance = "physical";
     report.value().execution_class = "cpu";
     report.value().device_kind = "cpu";
     return report;
   }
 
+  Result<ExecutionReport> execute_tensor(
+      const BackendExecutionRequest& request) const {
+    auto graph = compute::make_benchmark_graph(request.operation, request.dtype,
+                                               request.matrix_size);
+    if (!graph.ok()) {
+      return graph.status();
+    }
+    const std::uint64_t capacity =
+        request.ram_bytes == 0 ? (1ULL << 30) : request.ram_bytes;
+    auto memory = HostMemoryEngine::create(capacity);
+    if (!memory.ok()) {
+      return memory.status();
+    }
+    compute::GraphExecutionContext context;
+    context.device_id = "cpu:0";
+    context.device_kind = "cpu";
+    context.backend = id_;
+    context.provenance = "physical";
+    context.execution_class = "cpu";
+    context.queue_id = "queue:0";
+    context.memory_space = "host:0";
+    context.threads = request.threads == 0 ? 1 : request.threads;
+    context.timeout_ms = request.timeout_ms;
+    context.allocate = [&memory](std::uint64_t bytes) {
+      return memory.value().allocate(bytes);
+    };
+    context.memory_stats = [&memory] { return memory.value().stats(); };
+    context.select_unit = [this](std::string_view, compute::DType) {
+      return compute::UnitRoute{"cpu:0", id_};
+    };
+    auto graph_report = compute::execute_graph(graph.value(), context);
+    if (!graph_report.ok()) {
+      return graph_report.status();
+    }
+    const auto& source = graph_report.value();
+    ExecutionReport report;
+    report.schema = std::string(kExecutionSchema);
+    report.workload = request.operation;
+    report.device_id = "cpu:0";
+    report.backend = id_;
+    report.provenance = "physical";
+    report.execution_class = "cpu";
+    report.device_kind = "cpu";
+    report.queue_id = context.queue_id;
+    report.memory_space = context.memory_space;
+    report.succeeded = source.succeeded;
+    report.state = source.state;
+    report.termination_reason = source.termination_reason;
+    report.started_at = source.started_at;
+    report.finished_at = source.finished_at;
+    report.requested_threads = source.threads;
+    report.matrix_size = request.matrix_size;
+    report.working_set_bytes = source.memory_peak_bytes;
+    report.memory_current_bytes = source.memory_current_bytes;
+    report.memory_peak_bytes = source.memory_peak_bytes;
+    report.wall_time_us = source.wall_time_us;
+    report.cpu_time_us = source.cpu_time_us;
+    report.timeout_ms = source.timeout_ms;
+    report.timed_out = source.state == ExecutionState::timed_out;
+    report.cancelled = source.state == ExecutionState::cancelled;
+    report.reasons = source.reasons;
+    report.warnings = source.warnings;
+    for (const auto& output : source.outputs) {
+      report.checksum += output.checksum;
+    }
+    report.processing_unit = "cpu:0";
+    return report;
+  }
+
  private:
-  explicit CpuMatmulBackend(Runtime runtime) : runtime_(std::move(runtime)) {}
+  CpuMatmulBackend(Runtime runtime, std::string id)
+      : runtime_(std::move(runtime)), id_(std::move(id)) {}
 
   Runtime runtime_;
+  std::string id_;
 };
 
 }  // namespace
@@ -112,6 +203,22 @@ std::optional<BackendDescriptor> find_backend(std::string_view id) {
         .detail =
             "Host CPU execution through the deterministic cpu-matmul runtime. "
             "This is software execution on a CPU, not GPU acceleration."};
+  }
+  if (id == "cpu-kernel") {
+    std::vector<std::string> supported;
+    for (const auto& operation : compute::operation_catalog()) {
+      supported.push_back(operation.id);
+    }
+    return BackendDescriptor{
+        .id = "cpu-kernel",
+        .status = "available",
+        .available = true,
+        .operations = std::move(supported),
+        .memory_domains = {"host_ram", "tensor_memory", "shared_memory",
+                           "unified_memory"},
+        .detail =
+            "Host CPU tensor kernels for every operation in the compute "
+            "catalog. Execution is software on a CPU, not GPU acceleration."};
   }
   if (id == "cuda") {
     return BackendDescriptor{
@@ -174,6 +281,13 @@ std::optional<BackendDescriptor> find_backend(std::string_view id) {
 Result<std::unique_ptr<ExecutionBackend>> create_backend(std::string_view id) {
   if (id == "cpu-matmul" || id == "cpu") {
     auto backend = CpuMatmulBackend::create();
+    if (!backend.ok()) {
+      return backend.status();
+    }
+    return std::unique_ptr<ExecutionBackend>(std::move(backend.value()));
+  }
+  if (id == "cpu-kernel") {
+    auto backend = CpuMatmulBackend::create("cpu-kernel");
     if (!backend.ok()) {
       return backend.status();
     }

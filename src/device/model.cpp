@@ -323,8 +323,8 @@ Result<DeviceReport> discover_devices(const FabricReport& source) {
       }
       device.limitations = {
           "Logical CPU view over measured worker-thread capacity.",
-          "Operations execute through the existing cpu-matmul backend; no "
-          "synthetic or GPU instruction path is implied.",
+          "Operations execute through CPU kernel backends; no synthetic or "
+          "GPU instruction path is implied.",
       };
     } else {
       device.memory_domains = {"pinned_host", "device_memory", "unified_memory",
@@ -384,6 +384,10 @@ Result<DeviceReport> discover_devices(const FabricReport& source) {
            "Remote memory is a contract boundary only. No distributed "
            "transport, address space or failure model is implemented."});
 
+  std::vector<std::string> kernel_operations;
+  for (const auto& operation : executable) {
+    kernel_operations.push_back(operation.id);
+  }
   report.backends = {
       {.id = "cpu",
        .status = "available",
@@ -391,8 +395,17 @@ Result<DeviceReport> discover_devices(const FabricReport& source) {
        .operations = {"matmul"},
        .memory_domains = {"host_ram"},
        .detail =
-           "Host CPU discovery and the cpu-matmul execution backend are "
-           "available."},
+           "Host CPU discovery and the legacy cpu-matmul execution backend "
+           "are available."},
+      {.id = "cpu-kernel",
+       .status = "available",
+       .available = true,
+       .operations = kernel_operations,
+       .memory_domains = {"host_ram", "tensor_memory", "shared_memory",
+                          "unified_memory"},
+       .detail =
+           "Host CPU tensor kernels for implemented operations. Execution is "
+           "software on a CPU, not GPU acceleration."},
       {.id = "gpu",
        .status = "unavailable",
        .available = false,
@@ -414,8 +427,9 @@ Result<DeviceReport> discover_devices(const FabricReport& source) {
   report.limitations = {
       "Artificial devices are logical views over measured physical capacity; "
       "they do not add CPUs, GPUs, RAM or VRAM.",
-      "Only matmul has a real execution path in this build. Element-wise, "
-      "reduction and attention kernels are not implemented.",
+      "CPU tensor kernels implement matrix, element-wise, activation, "
+      "reduction, normalization, transform and attention operations. No "
+      "physical accelerator kernel is implemented.",
       "The GPU device is present with zero capacity and executable=false until "
       "a real backend can discover and execute work.",
       "Simulated pools remain unavailable and cannot satisfy physical "

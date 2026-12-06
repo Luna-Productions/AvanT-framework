@@ -2,7 +2,9 @@
 // Copyright 2026 Neko AI
 
 #include <chrono>
+#include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <future>
 #include <iostream>
 #include <stop_token>
@@ -10,6 +12,9 @@
 #include <string_view>
 #include <thread>
 
+#include "avant/compute/graph.hpp"
+#include "avant/compute/operations.hpp"
+#include "avant/compute/tensor.hpp"
 #include "avant/construction/construction.hpp"
 #include "avant/core/json.hpp"
 #include "avant/core/status.hpp"
@@ -614,8 +619,10 @@ void test_plan() {
              !avant::workload_supports_framework("cpu-matmul", "pytorch"),
          "registry validates framework support");
   expect(avant::operation_is_executable("matmul") &&
-             !avant::operation_is_executable("attention"),
-         "operation registry distinguishes implemented and proposed kernels");
+             avant::operation_is_executable("attention") &&
+             !avant::operation_is_executable("unknown-op"),
+         "operation registry distinguishes implemented kernels from unknown "
+         "operations");
 
   avant::ResourceRequest feasible;
   feasible.cpu_cores = 1;
@@ -648,14 +655,14 @@ void test_plan() {
   }
 
   auto unsupported_operation = feasible;
-  unsupported_operation.operation = "attention";
+  unsupported_operation.operation = "unknown-op";
   auto operation_decision = avant::plan(unsupported_operation, cpu.value());
   expect(operation_decision.ok() && !operation_decision.value().feasible,
-         "proposed operation is infeasible");
+         "unknown operation is infeasible");
   if (operation_decision.ok()) {
-    expect(operation_decision.value().reasons.front().find("proposed") !=
+    expect(operation_decision.value().reasons.front().find("not registered") !=
                std::string::npos,
-           "operation rejection explains that the kernel is proposed");
+           "operation rejection explains that the kernel is not registered");
   }
 
   auto unsupported_framework = feasible;
@@ -821,6 +828,290 @@ void test_artificial_devices() {
                "simulated accelerator stays unavailable");
       }
     }
+  }
+}
+
+void test_compute_engine() {
+  expect(avant::compute::find_operation_info("attention") != nullptr,
+         "attention is registered in the operation catalog");
+  expect(avant::compute::operation_supports_dtype("matmul", "float32") &&
+             avant::compute::operation_supports_dtype("matmul", "f64"),
+         "matmul advertises short and descriptive floating-point dtypes");
+  expect(avant::compute::unit_kind_supports_operation("vector", "relu") &&
+             avant::compute::unit_kind_supports_operation("reduction",
+                                                           "reduce_sum") &&
+             avant::compute::unit_kind_supports_operation("transform",
+                                                           "transpose"),
+         "processing-unit kinds map to their operation groups");
+
+  auto memory = avant::HostMemoryEngine::create(4ULL * 1024ULL * 1024ULL);
+  expect(memory.ok(), "compute test memory engine is created");
+  if (!memory.ok()) {
+    return;
+  }
+  const avant::compute::BufferAllocator allocator =
+      [&memory](std::uint64_t bytes) {
+        return memory.value().allocate(bytes, 64);
+      };
+
+  auto a = avant::compute::Tensor::from_values(
+      {2, 2}, avant::compute::DType::f64, {1, 2, 3, 4}, allocator);
+  auto b = avant::compute::Tensor::from_values(
+      {2, 2}, avant::compute::DType::f64, {5, 6, 7, 8}, allocator);
+  expect(a.ok() && b.ok(), "f64 tensors are created from values");
+  if (!a.ok() || !b.ok()) {
+    return;
+  }
+  expect(std::string(avant::compute::dtype_name(a.value().dtype())) == "f64" &&
+             a.value().element_count() == 4 && a.value().bytes() == 32,
+         "tensor reports dtype, element count and byte size");
+  expect(a.value().get(0) == 1.0 && a.value().get(3) == 4.0,
+         "tensor values are readable");
+
+  auto matmul = avant::compute::execute_operation(
+      "matmul", {a.value(), b.value()}, {}, 2, std::stop_token{}, allocator);
+  expect(matmul.ok(), "f64 matmul executes");
+  if (matmul.ok()) {
+    const auto values = matmul.value().output.values();
+    expect(values.size() == 4 && values[0] == 19.0 && values[1] == 22.0 &&
+               values[2] == 43.0 && values[3] == 50.0,
+           "f64 matmul produces the expected result");
+  }
+
+  auto added = avant::compute::execute_operation(
+      "add", {a.value(), b.value()}, {}, 2, std::stop_token{}, allocator);
+  expect(added.ok() && added.value().output.values()[0] == 6.0,
+         "element-wise add executes");
+
+  auto relu = avant::compute::execute_operation(
+      "relu", {a.value()}, {}, 2, std::stop_token{}, allocator);
+  expect(relu.ok() && relu.value().output.values()[0] == 1.0,
+         "relu activation executes");
+
+  avant::compute::OperationParams scale_params;
+  scale_params.scale = 2.0;
+  auto scaled = avant::compute::execute_operation(
+      "scale", {a.value()}, scale_params, 2, std::stop_token{}, allocator);
+  expect(scaled.ok() && scaled.value().output.values()[3] == 8.0,
+         "scale operation executes");
+
+  auto reduced = avant::compute::execute_operation(
+      "reduce_sum", {a.value()}, {}, 2, std::stop_token{}, allocator);
+  expect(reduced.ok() && reduced.value().output.shape() ==
+                              std::vector<std::uint64_t>({2}) &&
+             reduced.value().output.values()[0] == 3.0 &&
+             reduced.value().output.values()[1] == 7.0,
+         "reduce_sum reduces the last dimension");
+
+  auto wide = avant::compute::Tensor::from_values(
+      {2, 3}, avant::compute::DType::f64, {1, 2, 3, 4, 5, 6}, allocator);
+  expect(wide.ok(), "rectangular tensor is created");
+  if (wide.ok()) {
+    auto transposed = avant::compute::execute_operation(
+        "transpose", {wide.value()}, {}, 2, std::stop_token{}, allocator);
+    expect(transposed.ok() &&
+               transposed.value().output.shape() ==
+                   std::vector<std::uint64_t>({3, 2}) &&
+               transposed.value().output.get(0) == 1.0 &&
+               transposed.value().output.get(1) == 4.0,
+           "transpose changes the tensor layout");
+  }
+
+  auto q = avant::compute::Tensor::from_values(
+      {2, 2}, avant::compute::DType::f64, {0, 0, 0, 0}, allocator);
+  auto v = avant::compute::Tensor::from_values(
+      {2, 2}, avant::compute::DType::f64, {10, 20, 30, 40}, allocator);
+  expect(q.ok() && v.ok(), "attention inputs are created");
+  if (q.ok() && v.ok()) {
+    auto attention = avant::compute::execute_operation(
+        "attention", {q.value(), q.value(), v.value()}, {}, 2,
+        std::stop_token{}, allocator);
+    expect(attention.ok() &&
+               attention.value().output.values() ==
+                   std::vector<double>({20, 30, 20, 30}),
+           "uniform attention returns row means of the value tensor");
+    auto normalized = avant::compute::execute_operation(
+        "layer_norm", {v.value()}, {}, 2, std::stop_token{}, allocator);
+    expect(normalized.ok() &&
+               std::abs(normalized.value().output.values()[0] + 1.0) < 1e-6 &&
+               std::abs(normalized.value().output.values()[1] - 1.0) < 1e-6,
+           "layer_norm normalizes each row");
+    auto softmax = avant::compute::execute_operation(
+        "softmax", {v.value()}, {}, 2, std::stop_token{}, allocator);
+    expect(softmax.ok() &&
+               std::abs(softmax.value().output.values()[0] +
+                        softmax.value().output.values()[1] - 1.0) <
+                   1e-9,
+           "softmax produces a normalized row");
+  }
+
+  const std::string workload = R"({
+    "schema": "avant.workload/v1",
+    "id": "compute-smoke",
+    "inputs": [
+      {"id": "a", "shape": [2, 2], "dtype": "f64", "values": [1, 2, 3, 4]},
+      {"id": "b", "shape": [2, 2], "dtype": "f64", "values": [5, 6, 7, 8]}
+    ],
+    "nodes": [
+      {"id": "mm", "operation": "matmul", "inputs": ["a", "b"]},
+      {"id": "act", "operation": "relu", "inputs": ["mm"]}
+    ],
+    "outputs": ["act"]
+  })";
+  auto graph = avant::compute::parse_compute_graph(workload);
+  expect(graph.ok() && graph.value().nodes.size() == 2,
+         "avant.workload/v1 parses into a graph");
+  if (graph.ok()) {
+    auto serialized = avant::compute::to_json(graph.value());
+    auto reparsed = avant::compute::parse_compute_graph(serialized);
+    expect(reparsed.ok(), "serialized compute graph parses again");
+  }
+  expect(!avant::compute::parse_compute_graph(
+              R"({"schema":"avant.workload/v2","inputs":[],"nodes":[],"outputs":[]})")
+              .ok(),
+         "unknown workload schema is rejected");
+  expect(!avant::compute::parse_compute_graph(R"({
+    "schema": "avant.workload/v1",
+    "inputs": [{"id": "a", "shape": [1], "dtype": "f64", "values": [1]}],
+    "nodes": [{"id": "n", "operation": "relu", "inputs": ["a"]}],
+    "outputs": ["missing"]
+  })").ok(),
+         "unknown workload outputs are rejected during parsing");
+  expect(!avant::compute::parse_compute_graph(R"({
+    "schema": "avant.workload/v1",
+    "inputs": [{"id": "a", "shape": [2], "dtype": "f64", "values": [1, 2]}],
+    "nodes": [{"id": "n", "operation": "layer_norm", "inputs": ["a"],
+               "params": {"epsilon": -1}}],
+    "outputs": ["n"]
+  })").ok(),
+         "negative layer-normalization epsilon is rejected");
+  auto benchmark = avant::compute::make_benchmark_graph("attention", "f64", 8);
+  expect(benchmark.ok() && benchmark.value().nodes.size() == 1,
+         "benchmark graph is generated for attention");
+
+  auto zero_graph = avant::compute::parse_compute_graph(R"({
+    "schema": "avant.workload/v1",
+    "id": "zero-inputs",
+    "inputs": [
+      {"id": "a", "shape": [2, 2], "dtype": "f64"},
+      {"id": "b", "shape": [2, 2], "dtype": "f64"}
+    ],
+    "nodes": [{"id": "sum", "operation": "add", "inputs": ["a", "b"]}],
+    "outputs": ["sum"]
+  })");
+  expect(zero_graph.ok(), "workload inputs may omit explicit values");
+  if (zero_graph.ok()) {
+    avant::compute::GraphExecutionContext context;
+    context.threads = 1;
+    context.allocate = allocator;
+    context.select_unit = [](std::string_view, avant::compute::DType) {
+      return avant::Result<avant::compute::UnitRoute>(
+          avant::compute::UnitRoute{"test:0", "cpu-kernel"});
+    };
+    auto report = avant::compute::execute_graph(zero_graph.value(), context);
+    expect(report.ok() && report.value().succeeded &&
+               report.value().outputs.size() == 1 &&
+               report.value().outputs[0].values ==
+                   std::vector<double>({0, 0, 0, 0}),
+           "omitted workload values initialize tensors to zero");
+  }
+
+  const std::string architecture = R"({
+    "schema": "avant.architecture/v1",
+    "id": "heterogeneous-compute-test",
+    "kind": "heterogeneous",
+    "workload": "attention",
+    "backend": "cpu-kernel",
+    "processing_units": [
+      {"id": "vpu:0", "kind": "vector", "count": 1, "threads": 1,
+       "operations": ["relu"], "dtypes": ["float64"]},
+      {"id": "tpu:0", "kind": "tensor", "count": 1, "threads": 2,
+       "operations": ["matmul", "attention", "layer_norm"], "dtypes": ["float64"]}
+    ],
+    "memory_spaces": [
+      {"id": "host:0", "domain": "host_ram", "bytes": 4194304, "alignment": 64},
+      {"id": "tensor:0", "domain": "tensor_memory", "bytes": 2097152, "alignment": 64}
+    ],
+    "interconnects": [
+      {"id": "link:0", "from": "vpu:0", "to": "host:0", "mechanism": "host_memcpy", "local": true},
+      {"id": "link:1", "from": "tpu:0", "to": "tensor:0", "mechanism": "host_memcpy", "local": true}
+    ],
+    "queues": [{"id": "queue:0", "depth": 4, "policy": "fifo"}],
+    "scheduling": {"policy": "fifo", "isolation": "process-local"}
+  })";
+  auto parsed = avant::parse_architecture(architecture);
+  expect(parsed.ok(), "heterogeneous architecture parses");
+  if (!parsed.ok()) {
+    return;
+  }
+  auto compiled = avant::compile_architecture(parsed.value());
+  expect(compiled.ok() && compiled.value().executable,
+         "heterogeneous architecture compiles as executable");
+  std::string artificial_text = architecture;
+  const auto heterogeneous_kind = artificial_text.find("\"heterogeneous\"");
+  if (heterogeneous_kind != std::string::npos) {
+    artificial_text.replace(heterogeneous_kind, std::strlen("\"heterogeneous\""),
+                            "\"artificial\"");
+  }
+  auto artificial = avant::parse_architecture(artificial_text);
+  expect(artificial.ok(), "artificial architecture parses");
+  if (artificial.ok()) {
+    auto artificial_compiled =
+        avant::compile_architecture(artificial.value());
+    expect(artificial_compiled.ok() &&
+               artificial_compiled.value().executable &&
+               artificial_compiled.value().kind == "artificial",
+           "artificial architecture compiles as executable");
+  }
+  if (!compiled.ok()) {
+    return;
+  }
+  bool tensor_memory = false;
+  for (const auto& space : compiled.value().memory_spaces) {
+    if (space.id == "tensor:0") {
+      tensor_memory = space.host_backed && space.available;
+    }
+  }
+  expect(tensor_memory, "tensor memory is host-backed and available");
+
+  avant::DeviceRegistry registry;
+  expect(registry.register_device(std::move(compiled.value())).ok(),
+         "heterogeneous device registers");
+  avant::DeviceWorkloadRequest request;
+  request.document = workload;
+  request.memory_space = "tensor:0";
+  request.threads = 1;
+  auto report = avant::execute_workload(registry, "heterogeneous-compute-test",
+                                        request);
+  expect(report.ok() && report.value().succeeded,
+         "heterogeneous workload executes");
+  if (report.ok()) {
+    expect(report.value().memory_space == "tensor:0",
+           "workload executes in the requested memory space");
+    expect(report.value().nodes.size() == 2 &&
+               report.value().nodes[0].unit == "tpu:0" &&
+               report.value().nodes[1].unit == "vpu:0",
+           "workload nodes select tensor and vector units");
+    expect(report.value().outputs.size() == 1 &&
+               report.value().outputs.front().values ==
+                   std::vector<double>({19, 22, 43, 50}),
+           "workload output preserves deterministic values");
+    const std::string json = avant::compute::to_json(report.value());
+    expect(avant::json::parse(json).ok(),
+           "workload execution report is valid JSON");
+  }
+  auto kernel_backend = avant::create_backend("cpu-kernel");
+  expect(kernel_backend.ok(), "cpu-kernel backend is available");
+  if (kernel_backend.ok()) {
+    avant::BackendExecutionRequest backend_request;
+    backend_request.operation = "attention";
+    backend_request.dtype = "f64";
+    backend_request.matrix_size = 4;
+    backend_request.threads = 1;
+    auto execution = kernel_backend.value()->execute(backend_request);
+    expect(execution.ok() && execution.value().succeeded &&
+               execution.value().backend == "cpu-kernel",
+           "cpu-kernel backend executes a tensor benchmark graph");
   }
 }
 
@@ -1262,13 +1553,13 @@ void test_profiles_and_builder() {
          "explicit GPU build is rejected");
 
   avant::HardwareBuildRequest unsupported_operation;
-  unsupported_operation.operations = {"attention"};
+  unsupported_operation.operations = {"unknown-op"};
   auto operation_result = avant::build_hardware(unsupported_operation);
   expect(operation_result.ok() && !operation_result.value().feasible,
-         "unimplemented operation is rejected");
+         "unknown operation is rejected");
 
   avant::HardwareBuildRequest unsupported_dtype;
-  unsupported_dtype.dtypes = {"float32"};
+  unsupported_dtype.dtypes = {"bf16"};
   auto dtype_result = avant::build_hardware(unsupported_dtype);
   expect(dtype_result.ok() && !dtype_result.value().feasible,
          "unsupported dtype is rejected");
@@ -1459,10 +1750,12 @@ void test_evolution_engine() {
            "evolution report is labeled experimental");
     expect(!report.value().candidates.empty(),
            "evolution reports candidate measurements");
-    expect(!report.value().selected_candidate.empty(),
-           "evolution selects a measured candidate");
-    expect(report.value().selected_speedup >= 1.0,
-           "selected candidate is not slower than the serial reference");
+    expect(!report.value().recommended_candidate.empty(),
+           "evolution recommends a measured candidate");
+    expect(report.value().recommendation_speedup >= 1.0,
+           "recommended candidate is not slower than the serial reference");
+    expect(report.value().requires_user_approval && !report.value().applied,
+           "evolution never applies a recommendation without user approval");
     bool any_success = false;
     for (const auto& candidate : report.value().candidates) {
       any_success = any_success || candidate.succeeded;
@@ -1489,14 +1782,14 @@ void test_evolution_engine() {
 
   avant::EvolutionRequest unsupported;
   unsupported.workload = "attention";
-  unsupported.operation = "attention";
+  unsupported.operation = "unknown-op";
   unsupported.matrix_size = 32;
   unsupported.target_threads = 1;
   auto rejected = avant::evolve_architecture(unsupported);
   expect(rejected.ok(), "unsupported operation still produces a report");
   if (rejected.ok()) {
-    expect(rejected.value().selected_candidate.empty(),
-           "unsupported operation selects no architecture");
+    expect(rejected.value().recommended_candidate.empty(),
+           "unsupported operation recommends no architecture");
     bool any_success = false;
     for (const auto& candidate : rejected.value().candidates) {
       any_success = any_success || candidate.succeeded;
@@ -1526,6 +1819,7 @@ int main() {
   test_fabric();
   test_artificial_hardware();
   test_artificial_devices();
+  test_compute_engine();
   test_construction_engine();
   test_evolution_engine();
   test_profiles_and_builder();

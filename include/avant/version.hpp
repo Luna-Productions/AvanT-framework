@@ -27,5 +27,8 @@ inline constexpr std::string_view kArchitectureSchema =
     "avant.architecture/v1";
 inline constexpr std::string_view kCompiledSchema = "avant.compiled/v1";
 inline constexpr std::string_view kEvolutionSchema = "avant.evolution/v1";
+inline constexpr std::string_view kWorkloadSchema = "avant.workload/v1";
+inline constexpr std::string_view kWorkloadExecutionSchema =
+    "avant.workload-execution/v1";
 
 }  // namespace avant

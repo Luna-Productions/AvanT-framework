@@ -1,6 +1,11 @@
 cmake_minimum_required(VERSION 3.20...4.5)
 
-project(AvanT VERSION 0.3.0 LANGUAGES CXX)
+project(AvanT
+  VERSION 0.3.0
+  DESCRIPTION "A measured artificial compute fabric for AI workloads"
+  HOMEPAGE_URL "https://github.com/g3stavo73/AvanT-framework"
+  LANGUAGES CXX
+)
 
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
@@ -52,16 +57,6 @@ set_target_properties(avant_hardware PROPERTIES EXPORT_NAME hardware)
 target_link_libraries(avant_hardware PUBLIC avant_core)
 avant_set_warnings(avant_hardware)
 
-add_library(avant_scheduler
-  src/scheduler/planner.cpp
-  src/scheduler/registry.cpp
-  src/scheduler/request.cpp
-)
-add_library(AvanT::scheduler ALIAS avant_scheduler)
-set_target_properties(avant_scheduler PROPERTIES EXPORT_NAME scheduler)
-target_link_libraries(avant_scheduler PUBLIC avant_hardware)
-avant_set_warnings(avant_scheduler)
-
 add_library(avant_runtime
   src/memory/host_memory.cpp
   src/runtime/execution.cpp
@@ -71,6 +66,26 @@ add_library(AvanT::runtime ALIAS avant_runtime)
 set_target_properties(avant_runtime PROPERTIES EXPORT_NAME runtime)
 target_link_libraries(avant_runtime PUBLIC avant_hardware Threads::Threads)
 avant_set_warnings(avant_runtime)
+
+add_library(avant_compute
+  src/compute/tensor.cpp
+  src/compute/operations.cpp
+  src/compute/graph.cpp
+)
+add_library(AvanT::compute ALIAS avant_compute)
+set_target_properties(avant_compute PROPERTIES EXPORT_NAME compute)
+target_link_libraries(avant_compute PUBLIC avant_runtime avant_core)
+avant_set_warnings(avant_compute)
+
+add_library(avant_scheduler
+  src/scheduler/planner.cpp
+  src/scheduler/registry.cpp
+  src/scheduler/request.cpp
+)
+add_library(AvanT::scheduler ALIAS avant_scheduler)
+set_target_properties(avant_scheduler PROPERTIES EXPORT_NAME scheduler)
+target_link_libraries(avant_scheduler PUBLIC avant_hardware avant_compute)
+avant_set_warnings(avant_scheduler)
 
 add_library(avant_fabric
   src/fabric/fabric.cpp
@@ -98,7 +113,7 @@ add_library(avant_construction
 )
 add_library(AvanT::construction ALIAS avant_construction)
 set_target_properties(avant_construction PROPERTIES EXPORT_NAME construction)
-target_link_libraries(avant_construction PUBLIC avant_device avant_runtime)
+target_link_libraries(avant_construction PUBLIC avant_device avant_runtime avant_compute)
 avant_set_warnings(avant_construction)
 
 add_library(avant_evolution
@@ -127,8 +142,8 @@ if(AVANT_BUILD_TESTS)
   add_subdirectory(tests)
 endif()
 
-install(TARGETS avant_core avant_hardware avant_scheduler avant_runtime avant_fabric
-  avant_device avant_construction avant_evolution avant
+install(TARGETS avant_core avant_hardware avant_runtime avant_compute
+  avant_scheduler avant_fabric avant_device avant_construction avant_evolution avant
   EXPORT AvanTTargets
   RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
   LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}

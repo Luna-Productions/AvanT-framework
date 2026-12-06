@@ -166,7 +166,8 @@ Details and sources are in [technology-evaluation.md](technology-evaluation.md).
 | GPU/VRAM request rejection | **Verified and implemented** | Fails closed with explanation |
 | Windows/macOS CPU discovery | **Implemented, not verified here** | Native branches; requires CI runner results |
 | GPU discovery | **Proposed** | Requires backend-specific probe |
-| CPU execution runtime | **Implemented (built-in workload)** | Lifecycle, cancellation, timeout, `avant.execution/v1` |
+| CPU execution runtime | **Implemented** | Built-in matrix workload and `avant.workload/v1` tensor graphs; lifecycle, cancellation, timeout, `avant.execution/v1` |
+| Tensor compute engine | **Implemented on CPU** | Typed tensors, operation catalog, graph execution and `avant.workload-execution/v1` |
 | Host memory engine | **Implemented** | Aligned allocation, accounting, CPU runtime integration |
 | Scheduler reservations | **Implemented, process-local** | RAII lease; not machine-wide |
 | Versioned request document | **Implemented** | `avant.request/v1`, `avant plan --request` |

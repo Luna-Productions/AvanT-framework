@@ -1,29 +1,62 @@
 # AvanT documentation
 
+This directory contains the normative contracts, architecture notes and research
+records for AvanT. Start with the document that matches your task.
+
+## Getting started
+
 | Document | Purpose |
 | --- | --- |
-| [Install](install.md) | npm/npx, release and source bootstrap without cloning |
-| [Distribution](distribution.md) | Distribution audit, npm package family, lifecycle, security and platform status |
-| [Foundation report](foundation-report.md) | Scope, feasibility, architecture summary, milestone, risks |
-| [CLI](cli.md) | Commands, monochrome logo, JSON errors, exit codes and shell completion |
-| [Architecture](architecture.md) | Modules, resource model, lifecycle, backend contract |
-| [Hardware discovery](hardware-discovery.md) | Host versus effective CPU/memory, cgroups, affinity, platform status |
-| [CPU runtime](runtime.md) | Lifecycle, cancellation, timeout, reservations and measured report |
-| [Memory engine](memory-engine.md) | Host allocation, accounting and unavailable memory domains |
-| [Artificial compute fabric](fabric.md) | Logical AI pools, memory domains, provenance rules |
-| [Artificial hardware model](artificial-hardware.md) | Devices, operations, profiles, builder, memory domains and limitations |
-| [Construction engine](construction-engine.md) | `avant.architecture/v1`, processing units, memory, interconnects, compilation, software GPU and execution |
-| [Artificial computing architecture](artificial-computing-architecture.md) | Target AI-native architecture, artificial capacity fabric, evolution loop and implementation phases |
-| [Evolution engine](evolution-engine.md) | Experimental `avant.evolution/v1`, candidate generation, measured comparison, bottlenecks and selection |
-| [Ecosystem audit](ecosystem-audit-2026-12-05.md) | Verified baseline, findings, disposition, acceptance gates |
-| [Terminology](terminology.md) | Normative definitions and capacity rules |
-| [Technology evaluation](technology-evaluation.md) | Primary-source evaluation of C++, CUDA, Vulkan, HIP, SYCL, LLVM, TVM, IREE |
-| [ZipCloud integration](integration-zipcloud.md) | Responsibility matrix, boundary, workflow, security, performance, roadmap |
-| [API contracts](api-contracts.md) | Current and proposed versioned JSON/C ABI contracts |
-| [Roadmap](roadmap.md) | Phased milestones and acceptance criteria |
-| [Engineering guide](engineering.md) | Build, style, testing, security and review |
-| [Brand](brand/README.md) | Monochrome mark, ASCII variants and reference artwork |
+| [Install](install.md) | Install from npm, a release archive or source |
+| [Distribution](distribution.md) | Package family, platform matrix and trust model |
+| [CLI](cli.md) | Commands, JSON output, exit codes and completion |
+| [Examples](../examples/README.md) | Copy-paste command examples |
+
+## Runtime and compute
+
+| Document | Purpose |
+| --- | --- |
+| [Compute engine](compute-engine.md) | Tensors, operation catalog, workload graphs and reports |
+| [Construction engine](construction-engine.md) | Architecture compilation and constructed execution |
+| [CPU runtime](runtime.md) | Lifecycle, cancellation, timeout and metrics |
+| [Memory engine](memory-engine.md) | Host allocation, alignment and accounting |
+| [Fabric](fabric.md) | Logical pools, memory domains and capacity rules |
+
+## Artificial hardware and evolution
+
+| Document | Purpose |
+| --- | --- |
+| [Artificial hardware model](artificial-hardware.md) | Devices, operations, profiles and builder |
+| [Artificial computing architecture](artificial-computing-architecture.md) | Research direction and design constraints |
+| [Evolution engine](evolution-engine.md) | Experimental candidate search and recommendations |
+| [Hardware discovery](hardware-discovery.md) | Host versus effective capacity and cgroups |
+
+## Contracts and architecture
+
+| Document | Purpose |
+| --- | --- |
+| [API contracts](api-contracts.md) | Versioned JSON contracts |
+| [Architecture](architecture.md) | Modules, resource model and lifecycle |
+| [Terminology](terminology.md) | Normative definitions and accounting rules |
+| [Foundation report](foundation-report.md) | Scope, feasibility and risks |
+| [Roadmap](roadmap.md) | Milestones and acceptance criteria |
+| [Engineering guide](engineering.md) | Build, style, testing and review rules |
+| [Technology evaluation](technology-evaluation.md) | Backend and language evaluation |
 | [Decisions](decisions/) | Architecture decision records |
 
-Status labels used throughout: **Verified and implemented**, **Partially implemented**,
-**Proposed**, **Research required**, **Not feasible under current assumptions**.
+## Integration
+
+| Document | Purpose |
+| --- | --- |
+| [ZipCloud integration](integration-zipcloud.md) | Responsibility matrix and process boundary |
+| [Ecosystem audit](ecosystem-audit-2026-12-05.md) | Baseline findings and acceptance gates |
+| [Brand](brand/README.md) | Logo artwork and monochrome policy |
+
+## Status vocabulary
+
+- **Implemented**: code exists and is exercised by tests in this repository.
+- **Implemented, CI-verified**: code exists and platform CI exercises it.
+- **Experimental**: code exists, is tested, and its API or results may change.
+- **Unavailable**: the capability is reported but cannot execute in this build.
+- **Proposed**: a contract or design sketch exists; no implementation is claimed.
+- **Research required**: the problem is not yet solved by this project.

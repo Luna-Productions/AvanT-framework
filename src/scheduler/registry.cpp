@@ -5,46 +5,25 @@
 
 #include <algorithm>
 
+#include "avant/compute/operations.hpp"
+
 namespace avant {
 
 const std::vector<OperationDescriptor>& operations() {
-  static const std::vector<OperationDescriptor> registry = {
-      {
-          .id = "matmul",
-          .category = "tensor",
+  static const std::vector<OperationDescriptor> registry = [] {
+    std::vector<OperationDescriptor> result;
+    for (const auto& operation : compute::operation_catalog()) {
+      result.push_back({
+          .id = operation.id,
+          .category = operation.category,
           .status = "implemented",
-          .backend = "cpu-matmul",
-          .dtypes = {"uint64"},
-          .detail =
-              "Deterministic CPU matrix multiplication over uint64 values. "
-              "This is the only operation with a real execution path in this "
-              "build.",
-      },
-      {
-          .id = "elementwise",
-          .category = "tensor",
-          .status = "proposed",
-          .backend = "",
-          .dtypes = {},
-          .detail = "No element-wise kernel or backend is implemented.",
-      },
-      {
-          .id = "reduction",
-          .category = "tensor",
-          .status = "proposed",
-          .backend = "",
-          .dtypes = {},
-          .detail = "No reduction kernel or backend is implemented.",
-      },
-      {
-          .id = "attention",
-          .category = "transformer",
-          .status = "proposed",
-          .backend = "",
-          .dtypes = {},
-          .detail = "No attention kernel or backend is implemented.",
-      },
-  };
+          .backend = operation.backend,
+          .dtypes = operation.dtypes,
+          .detail = operation.semantics,
+      });
+    }
+    return result;
+  }();
   return registry;
 }
 
@@ -73,6 +52,21 @@ const std::vector<WorkloadDescriptor>& workloads() {
           .detail =
               "Deterministic CPU matrix multiplication with a measured "
               "checksum.",
+      },
+      {
+          .id = std::string(kCpuTensorWorkload),
+          .backend = "cpu-kernel",
+          .memory_domain = "host_ram",
+          .operations = {"matmul", "add", "subtract", "multiply",
+                         "divide", "relu", "sigmoid", "tanh", "gelu",
+                         "scale", "vector_add", "vector_scale",
+                         "reduce_sum", "reduce_mean", "reduce_max",
+                         "transpose", "reshape", "softmax", "layer_norm",
+                         "attention"},
+          .framework_adapters = {std::string(kNativeCliFramework)},
+          .detail =
+              "Tensor operation graph over real CPU kernels with allocated "
+              "tensor storage and measured execution.",
       },
   };
   return registry;

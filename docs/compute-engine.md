@@ -1,0 +1,206 @@
+# Compute engine
+
+`avant::compute` is the tensor and workload execution layer. It sits above the
+construction engine and below the CLI. It owns typed tensor storage, CPU kernels,
+workload graph parsing, graph execution and the execution report.
+
+## Layers
+
+```text
+avant.workload/v1 document
+        │
+        ▼
+ComputeGraph (inputs, nodes, outputs)
+        │
+        ▼
+GraphExecutionContext
+  ├── allocator       → compiled host-backed memory space
+  ├── select_unit     → executable processing unit for operation + dtype
+  ├── threads         → worker limit
+  └── timeout / token → cooperative cancellation
+        │
+        ▼
+execute_operation(...)
+        │
+        ▼
+avant.workload-execution/v1 report
+```
+
+The compute layer never allocates memory on its own. Every tensor allocation goes
+through a `BufferAllocator` supplied by the construction runtime. This is what
+keeps host-memory accounting real.
+
+## Tensor
+
+`avant::compute::Tensor` is a typed, host-backed multidimensional array.
+
+| Property | Meaning |
+| --- | --- |
+| `shape()` | Row-major dimensions |
+| `dtype()` | `f32`, `f64`, `i64` or `u64` |
+| `element_count()` | Product of dimensions |
+| `bytes()` | Allocated byte count |
+| `get(index)` | Read one element as `double` |
+| `set(index, value)` | Write one element, converted to the tensor dtype |
+| `checksum()` | Deterministic FNV-1a checksum over the raw bytes |
+| `values()` | Copy all elements as `double` |
+
+Tensors are created with `create`, `from_values` or `zeros`. Copies share the same
+`HostAllocation`; operations always create a new output through the allocator.
+
+## Operations
+
+The operation catalog is the source of truth for the CLI, planner, builder and
+construction compiler.
+
+| Operation | Category | Semantics |
+| --- | --- | --- |
+| `matmul` | tensor | Rank-2 matrix multiplication |
+| `add` | elementwise | Equal-shape addition |
+| `subtract` | elementwise | Equal-shape subtraction |
+| `multiply` | elementwise | Equal-shape multiplication |
+| `divide` | elementwise | Equal-shape division |
+| `relu` | activation | Rectified linear unit |
+| `sigmoid` | activation | Logistic sigmoid |
+| `tanh` | activation | Hyperbolic tangent |
+| `gelu` | activation | Tanh-approximation GELU |
+| `scale` | vector | Multiply every element by a scalar |
+| `vector_add` | vector | Alias for `add` |
+| `vector_scale` | vector | Alias for `scale` |
+| `reduce_sum` | reduction | Sum over an axis |
+| `reduce_mean` | reduction | Mean over an axis |
+| `reduce_max` | reduction | Maximum over an axis |
+| `transpose` | transform | Swap the dimensions of a rank-2 tensor |
+| `reshape` | transform | Reinterpret the element count with a new shape |
+| `softmax` | reduction | Numerically stable softmax over the last dimension |
+| `layer_norm` | normalization | Row-wise layer normalization |
+| `attention` | transformer | Scaled dot-product attention |
+
+All kernels are deterministic CPU implementations. Integer tensors are promoted to
+`double` for computation and converted back on write. This is a reference path,
+not a claim of accelerator instruction parity.
+
+`operation_catalog()` exposes the structured list. `operation_catalog_json()` and
+`component_catalog_json()` are used by:
+
+```bash
+avant hardware operations --json
+avant hardware components --json
+```
+
+## Workload schema
+
+`avant.workload/v1` describes named inputs, a directed node graph and named
+outputs.
+
+```json
+{
+  "schema": "avant.workload/v1",
+  "id": "attention-smoke",
+  "inputs": [
+    {"id": "a", "shape": [2, 2], "dtype": "f64", "values": [1, 2, 3, 4]},
+    {"id": "b", "shape": [2, 2], "dtype": "f64", "values": [5, 6, 7, 8]}
+  ],
+  "nodes": [
+    {"id": "mm", "operation": "matmul", "inputs": ["a", "b"]},
+    {"id": "act", "operation": "relu", "inputs": ["mm"]}
+  ],
+  "outputs": ["act"]
+}
+```
+
+Rules:
+
+- `inputs` must be non-empty.
+- Every input needs `id`, `shape` and `dtype`. `values` is optional; when present
+  it must contain exactly the product of the shape, and when omitted the tensor
+  is zero-initialized.
+- `nodes` must be non-empty and topologically acyclic.
+- Node ids are unique across inputs and nodes.
+- A node input may refer to an input id or to any node id; cycles are rejected
+  before execution.
+- `outputs` defaults to the last node when omitted.
+- `params` supports `axis`, `epsilon`, `scale`, `causal` and `shape`.
+
+Invalid documents are rejected before execution with an explicit reason.
+
+## Execution
+
+`execute_graph(graph, context)` performs:
+
+1. Validate the allocator, unit selector, thread count and timeout.
+2. Compute a topological order and reject cycles.
+3. Allocate all graph inputs through the compiled memory space.
+4. For each node:
+   - resolve input tensors;
+   - ask `select_unit(operation, dtype)` for an executable unit;
+   - run the CPU kernel with the remaining timeout token;
+   - record unit, backend, dtype, shape, wall time and checksum;
+   - release intermediate tensors after their last consumer.
+5. Retain requested outputs and report current/peak memory.
+6. Report `completed`, `failed`, `timed_out` or `cancelled`.
+
+Cancellation and timeout are cooperative. The graph timer and any external
+`std::stop_token` request a stop; kernels check it between work chunks.
+
+## Report schema
+
+`avant.workload-execution/v1` includes:
+
+- `succeeded`, `state`, `termination_reason`
+- `device_id`, `device_kind`, `backend`, `provenance`
+- `execution_class`, `queue_id`, `memory_space`, `software_emulation`
+- `threads`, `timeout_ms`, `node_count`
+- `wall_time_us`, `cpu_time_us`
+- `memory.current_bytes`, `memory.peak_bytes`
+- per-node `unit`, `backend`, `dtype`, `shape`, `wall_time_us`, `checksum`
+- output tensors with dtype, shape, bytes, checksum and retained values
+- reasons and warnings
+
+Retained output values are capped at 64 elements per tensor; `values_truncated`
+marks the cap. The full checksum is always computed.
+
+## Memory spaces
+
+The construction compiler marks a memory domain as host-backed when it can be
+allocated in this build:
+
+| Domain | Host-backed | Notes |
+| --- | --- | --- |
+| `host_ram` | Yes | General host memory |
+| `tensor_memory` | Yes | Host-backed tensor arena |
+| `shared_memory` | Yes | Host-backed shared arena |
+| `unified_memory` | Yes | Host-backed unified arena |
+| `device_memory` | No | No device allocator |
+| `pinned_host` | No | No pinned allocator |
+| `peer_memory` | No | No peer transport |
+
+Selecting a non-host-backed space is rejected. This is deliberate: a report must
+not claim device memory that the process cannot allocate.
+
+## Testing
+
+The unit suite covers:
+
+- tensor creation, dtype and value access;
+- f64 matmul and element-wise operations;
+- activation, scale, reduction and transpose;
+- attention, softmax and layer normalization;
+- workload parsing, serialization and schema rejection;
+- heterogeneous compiled execution with tensor and vector units;
+- execution in `tensor_memory`;
+- deterministic output values and JSON report validity.
+
+The CLI suite covers `hardware operations`, `hardware components` and
+`hardware execute --workload`.
+
+## Limitations
+
+- CPU kernels only. No CUDA, HIP, Vulkan, SYCL or Metal backend is implemented.
+- No operator fusion, autotuning, training loop or autograd.
+- Graph nodes execute sequentially. Queue depth is a configuration limit, not a
+  concurrent scheduler.
+- Integer kernels use double-precision accumulation and convert back to the
+  tensor dtype. This is a reference implementation, not a bit-exact accelerator
+  model.
+- Distributed execution and remote memory are not implemented.

@@ -57,13 +57,13 @@ int main() {
   evolution_request.matrix_size = 16;
   evolution_request.target_threads = 1;
   auto evolution = avant::evolve_architecture(evolution_request);
-  if (!evolution.ok() || evolution.value().selected_candidate.empty()) {
+  if (!evolution.ok() || evolution.value().recommended_candidate.empty()) {
     std::cerr << "architecture evolution failed\n";
     return 1;
   }
   std::cout << report.devices.size() << " devices, " << executable
             << " executable; constructed and executed "
             << compiled.value().id << "; evolved "
-            << evolution.value().selected_candidate << "\n";
+            << evolution.value().recommended_candidate << "\n";
   return executable == 0 ? 1 : 0;
 }

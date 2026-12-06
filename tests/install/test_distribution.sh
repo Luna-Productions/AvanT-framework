@@ -201,13 +201,8 @@ mkdir -p "$project"
 assert_eq "$("$project/node_modules/.bin/avant" version)" "AvanT 0.3.0"
 assert_eq "$(cd "$project" && npx --no-install avant-framework version)" "AvanT 0.3.0"
 "$project/node_modules/.bin/avant" version --json | grep -q "avant.version/v1" || fail "npm launcher did not preserve JSON output"
-if "$project/node_modules/.bin/avant" evolve --workload attention --operation attention --matrix-size 32 --json > "$TMP/evolve.log" 2>&1; then
-  fail "npm launcher did not preserve the native exit code"
-else
-  code=$?
-  assert_eq "$code" "2"
-fi
-grep -q "no executable kernel" "$TMP/evolve.log" || fail "native error text was not preserved"
+"$project/node_modules/.bin/avant" evolve --workload attention --operation attention --dtype f64 --matrix-size 32 --json > "$TMP/evolve.log" 2>&1 || fail "npm launcher did not preserve the native exit code"
+grep -q "recommended_candidate" "$TMP/evolve.log" || fail "native evolution output was not preserved"
 pass "npm install and native execution"
 
 printf '%s\n' "==> npm: global install and removal"

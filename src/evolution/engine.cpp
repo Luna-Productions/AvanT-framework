@@ -17,6 +17,7 @@
 #include "avant/core/json.hpp"
 #include "avant/core/time.hpp"
 #include "avant/hardware/cpu.hpp"
+#include "avant/compute/operations.hpp"
 #include "avant/scheduler/registry.hpp"
 #include "avant/version.hpp"
 
@@ -24,10 +25,6 @@ namespace avant {
 namespace {
 
 constexpr std::uint64_t kMiB = 1024ULL * 1024ULL;
-
-bool contains(const std::vector<std::string>& values, std::string_view value) {
-  return std::find(values.begin(), values.end(), value) != values.end();
-}
 
 std::uint64_t estimate_working_set(unsigned matrix_size) {
   const std::uint64_t n = matrix_size;
@@ -68,6 +65,39 @@ ArchitectureSpec base_spec(std::string id, std::string kind,
   spec.scheduling_policy = "fifo";
   spec.isolation = "process-local";
   return spec;
+}
+
+ProcessingUnitKind unit_kind_for_operation(std::string_view operation) {
+  if (operation == "matmul") {
+    return ProcessingUnitKind::matrix;
+  }
+  if (operation == "add" || operation == "subtract" ||
+      operation == "multiply" || operation == "divide" ||
+      operation == "relu" || operation == "sigmoid" ||
+      operation == "tanh" || operation == "gelu" ||
+      operation == "scale" || operation == "vector_add" ||
+      operation == "vector_scale") {
+    return ProcessingUnitKind::vector;
+  }
+  if (operation == "reduce_sum" || operation == "reduce_mean" ||
+      operation == "reduce_max") {
+    return ProcessingUnitKind::reduction;
+  }
+  if (operation == "transpose" || operation == "reshape") {
+    return ProcessingUnitKind::transform;
+  }
+  if (operation == "attention" || operation == "layer_norm" ||
+      operation == "softmax") {
+    return ProcessingUnitKind::tensor;
+  }
+  return ProcessingUnitKind::general;
+}
+
+std::string candidate_backend(const WorkloadAnalysis& analysis) {
+  if (analysis.operation == "matmul" && analysis.dtype == "uint64") {
+    return "cpu-matmul";
+  }
+  return "cpu-kernel";
 }
 
 void add_unit(ArchitectureSpec& spec, std::string id, ProcessingUnitKind kind,
@@ -129,6 +159,7 @@ CandidateArchitecture single_unit_candidate(const WorkloadAnalysis& analysis,
   candidate.rationale = std::move(rationale);
   candidate.spec = base_spec(candidate.id, std::move(kind),
                              std::move(provenance), analysis.workload_class);
+  candidate.spec.backend_id = candidate_backend(analysis);
   add_unit(candidate.spec, "unit:0", unit_kind, 1, threads, analysis);
   add_memory(candidate.spec, "host:0",
              candidate_memory_bytes(analysis.working_set_bytes), candidate.id);
@@ -180,6 +211,9 @@ void write_candidate(std::ostringstream& out,
   out << "      \"checksum\": " << candidate.checksum << ",\n";
   out << "      \"working_set_bytes\": " << candidate.working_set_bytes
       << ",\n";
+  out << "      \"memory_peak_bytes\": " << candidate.memory_peak_bytes
+      << ",\n";
+  out << "      \"node_count\": " << candidate.node_count << ",\n";
   out << "      \"speedup_vs_reference\": "
       << number(candidate.speedup_vs_reference) << ",\n";
   out << "      \"reasons\": ";
@@ -232,7 +266,8 @@ Result<WorkloadAnalysis> analyze_workload(const EvolutionRequest& request) {
   const OperationDescriptor* operation = find_operation(request.operation);
   analysis.operation_registered = operation != nullptr;
   const bool dtype_supported =
-      operation != nullptr && contains(operation->dtypes, request.dtype);
+      operation != nullptr &&
+      compute::operation_supports_dtype(request.operation, request.dtype);
   const bool kernel_implemented =
       operation != nullptr && operation->status == "implemented" &&
       !operation->backend.empty();
@@ -316,14 +351,14 @@ std::vector<CandidateArchitecture> generate_candidates(
       analysis, "reference-serial", "serial-reference",
       "Single matrix unit with one worker thread. This is the measured "
       "baseline, not a claim of optimality.",
-      "cpu", "physical", ProcessingUnitKind::matrix, 1, 1));
+      "cpu", "physical", unit_kind_for_operation(analysis.operation), 1, 1));
 
   if (analysis.target_threads > 1) {
     candidates.push_back(single_unit_candidate(
         analysis, "parallel-cpu", "parallel-reference",
         "Single matrix unit with multiple worker threads over the measured "
         "host CPU. It tests whether available parallelism helps this workload.",
-        "cpu", "physical", ProcessingUnitKind::matrix,
+        "cpu", "physical", unit_kind_for_operation(analysis.operation),
         analysis.target_threads, 4));
   }
 
@@ -346,6 +381,7 @@ std::vector<CandidateArchitecture> generate_candidates(
         "execution.";
     wide.spec = base_spec(wide.id, "software_gpu", "software",
                           analysis.workload_class);
+    wide.spec.backend_id = candidate_backend(analysis);
     add_unit(wide.spec, "tensor:0", ProcessingUnitKind::tensor, 1, 1,
              analysis);
     add_unit(wide.spec, "tensor:1", ProcessingUnitKind::tensor, 1, 1,
@@ -368,7 +404,9 @@ std::vector<CandidateArchitecture> generate_candidates(
         "probe, not a claim of hierarchy performance.";
     hierarchical.spec = base_spec(hierarchical.id, "cpu", "physical",
                                   analysis.workload_class);
-    add_unit(hierarchical.spec, "unit:0", ProcessingUnitKind::matrix, 1,
+    hierarchical.spec.backend_id = candidate_backend(analysis);
+    add_unit(hierarchical.spec, "unit:0",
+             unit_kind_for_operation(analysis.operation), 1,
              analysis.target_threads, analysis);
     add_memory(hierarchical.spec, "host:0", memory_bytes, hierarchical.id);
     add_memory(hierarchical.spec, "host:1", memory_bytes, hierarchical.id);
@@ -454,6 +492,7 @@ Result<EvolutionReport> evolve_architecture(const EvolutionRequest& request) {
     measurement.cpu_time_us = result.value().cpu_time_us;
     measurement.checksum = result.value().checksum;
     measurement.working_set_bytes = result.value().working_set_bytes;
+    measurement.memory_peak_bytes = result.value().memory_peak_bytes;
     for (const auto& warning : result.value().warnings) {
       add_unique(measurement.warnings, warning);
     }
@@ -499,20 +538,22 @@ Result<EvolutionReport> evolve_architecture(const EvolutionRequest& request) {
   }
 
   if (best == nullptr) {
-    report.selection_reason =
-        "No candidate produced a successful measured execution. Selection is "
-        "empty; the bottlenecks explain why.";
+    report.recommendation_reason =
+        "No candidate produced a successful measured execution. The "
+        "recommendation is empty; the bottlenecks explain why.";
   } else {
-    report.selected_candidate = best->id;
-    report.selected_speedup =
+    report.recommended_candidate = best->id;
+    report.recommendation_speedup =
         reference != nullptr && reference->succeeded && best->wall_time_us > 0
             ? static_cast<double>(reference->wall_time_us) /
                   static_cast<double>(best->wall_time_us)
             : 0.0;
-    report.selection_reason =
-        "Selected '" + best->id +
+    report.recommendation_reason =
+        "Recommended '" + best->id +
         "' because it produced the lowest measured wall time (" +
-        std::to_string(best->wall_time_us) + " us) among successful candidates.";
+        std::to_string(best->wall_time_us) +
+        " us) among successful candidates. This is a recommendation only; "
+        "the engine does not apply it.";
   }
 
   const auto add_bottleneck = [&report](std::string category,
@@ -652,17 +693,16 @@ Result<EvolutionReport> evolve_architecture(const EvolutionRequest& request) {
   report.limitations = {
       "Candidate generation is a small rule-based space, not a general "
       "architecture search or autotuner.",
-      "Only matmul with uint64 has a real execution path in this build.",
-      "Every successful candidate currently executes through the same "
-      "cpu-matmul backend.",
-      "Software GPUs are CPU-backed software execution, not physical GPU "
-      "acceleration.",
+      "Every successful candidate still executes on host CPU kernels; no "
+      "physical accelerator is measured.",
+      "The recommendation is not applied. Construct or deploy a candidate "
+      "only after explicit user approval.",
       "No physical GPU, distributed capacity, remote memory or asynchronous "
       "interconnect is implemented.",
       "Measured wall time is process-local and includes runtime and "
       "construction overhead.",
-      "The workload class is intent metadata; model graphs, attention, "
-      "training loops and fine-tuning are not yet analyzed.",
+      "The workload class is intent metadata; model graphs, training loops "
+      "and fine-tuning are not yet analyzed.",
   };
 
   return report;
@@ -710,11 +750,16 @@ std::string to_json(const EvolutionReport& report) {
   out << "\n  },\n";
   out << "  \"reference_candidate\": "
       << json::quote(report.reference_candidate) << ",\n";
-  out << "  \"selected_candidate\": "
-      << json::quote(report.selected_candidate) << ",\n";
-  out << "  \"selection_reason\": "
-      << json::quote(report.selection_reason) << ",\n";
-  out << "  \"selected_speedup\": " << number(report.selected_speedup) << ",\n";
+  out << "  \"recommended_candidate\": "
+      << json::quote(report.recommended_candidate) << ",\n";
+  out << "  \"recommendation_reason\": "
+      << json::quote(report.recommendation_reason) << ",\n";
+  out << "  \"recommendation_speedup\": "
+      << number(report.recommendation_speedup) << ",\n";
+  out << "  \"requires_user_approval\": "
+      << (report.requires_user_approval ? "true" : "false") << ",\n";
+  out << "  \"applied\": " << (report.applied ? "true" : "false")
+      << ",\n";
   out << "  \"candidates\": [\n";
   for (std::size_t index = 0; index < report.candidates.size(); ++index) {
     write_candidate(out, report.candidates[index]);

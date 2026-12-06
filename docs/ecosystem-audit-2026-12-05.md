@@ -33,7 +33,7 @@ between measured capability and claims.
 | P0 | A runtime report could be confused with device telemetry. | No runtime module existed. | The report labels process-local CPU utilization and estimated working set explicitly. GPU telemetry is still absent and not claimed. |
 | P1 | The planner is advisory and creates no reservation. | `plan()` warnings and `docs/architecture.md`. | Planner remains advisory; `run` acquires a process-local RAII reservation. |
 | P1 | No cancellation or timeout in the execution path. | New `Runtime::execute` has no cancellation token. | **Fixed:** cooperative `std::stop_token`, timer timeout, joined workers. |
-| P1 | No versioned execution artifact format. | `cpu-matmul` is a built-in workload, not a file format. | Open. A versioned artifact is required before arbitrary model or kernel input. |
+| P1 | No versioned execution artifact format. | `cpu-matmul` was a built-in workload, not a file format. | **Implemented** `avant.workload/v1` graphs and `avant.workload-execution/v1` reports. Model weight loading and checkpoint artifacts remain open. |
 | P1 | No GPU discovery or execution. | `capabilities.cpp` reports `gpu: false`. | Correctly fail-closed. Do not add a backend until it discovers and executes a test kernel. |
 | P1 | No logical AI fabric contract; clients could confuse logical units with physical capacity. | No fabric module existed. | **Implemented** `avant.fabric/v1` with physical provenance, zero-capacity unavailable pools, framework adapter status and explicit limitations. |
 | P2 | `avant plan` accepted RAM/VRAM only in whole gigabytes, so a 512 MB request became 1 GB. | `main.cpp` parsed `--ram-gb`/`--vram-gb`. | **Fixed** with additive `--ram-mb`/`--vram-mb`; ZipCloud sends exact megabytes. |
@@ -54,7 +54,7 @@ between measured capability and claims.
 - Added exact `--ram-mb`/`--vram-mb` plan options.
 - Added the experimental Architectural Evolution Engine (`avant evolve`,
   `avant.evolution/v1`) over the construction engine, with measured candidate comparison,
-  bottleneck reporting and selection.
+  bottleneck reporting and recommendation.
 - Added `docs/artificial-computing-architecture.md` and `docs/evolution-engine.md`.
 
 ## 5. What changed in 0.2.0

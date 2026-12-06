@@ -11,6 +11,7 @@
 #include <string_view>
 #include <vector>
 
+#include "avant/compute/graph.hpp"
 #include "avant/construction/backend.hpp"
 #include "avant/core/result.hpp"
 #include "avant/device/device.hpp"
@@ -24,8 +25,10 @@ enum class ProcessingUnitKind {
   matrix,
   tensor,
   vector,
+  parallel,
   reduction,
   transform,
+  specialized,
 };
 
 [[nodiscard]] const char* processing_unit_kind_name(
@@ -38,16 +41,26 @@ struct ProcessingUnitSpec {
   unsigned threads = 1;
   std::vector<std::string> operations = {"matmul"};
   std::vector<std::string> dtypes = {"uint64"};
+  std::vector<std::string> input_types = {"tensor"};
+  std::vector<std::string> output_types = {"tensor"};
   std::string execution = "auto";
+  std::string parallelism = "data";
+  std::uint64_t memory_bytes = 0;
+  std::string provenance = "declared";
+  std::string measurement = "unmeasured";
 };
 
 struct MemorySpaceSpec {
   std::string id;
   std::string domain = "host_ram";
+  std::string backing = "host";
   std::uint64_t bytes = 0;
   std::size_t alignment = 64;
   bool local = true;
   std::string owner;
+  std::string controller;
+  std::string provenance = "declared";
+  bool measured = false;
 };
 
 struct InterconnectSpec {
@@ -95,6 +108,12 @@ struct CompiledProcessingUnit {
   unsigned threads = 1;
   std::vector<std::string> operations;
   std::vector<std::string> dtypes;
+  std::vector<std::string> input_types;
+  std::vector<std::string> output_types;
+  std::string parallelism;
+  std::uint64_t memory_requirement_bytes = 0;
+  std::string provenance;
+  std::string measurement;
   std::string backend;
   bool executable = false;
   std::vector<std::string> reasons;
@@ -104,10 +123,15 @@ struct CompiledProcessingUnit {
 struct CompiledMemorySpace {
   std::string id;
   std::string domain;
+  std::string backing;
   std::uint64_t bytes = 0;
   std::size_t alignment = 64;
   bool local = true;
   std::string owner;
+  std::string controller;
+  std::string provenance;
+  bool measured = false;
+  bool host_backed = false;
   bool available = false;
   std::string allocator;
   std::string detail;
@@ -194,6 +218,14 @@ struct DeviceExecutionRequest {
   std::string queue_id;
 };
 
+struct DeviceWorkloadRequest {
+  std::string document;
+  unsigned threads = 0;
+  std::uint64_t timeout_ms = 0;
+  std::string queue_id;
+  std::string memory_space;
+};
+
 // Executes through the compiled device's backend. CPU-backed software GPUs
 // are reported as software execution, never as physical GPU acceleration.
 [[nodiscard]] Result<ExecutionReport> execute_device(
@@ -203,6 +235,16 @@ struct DeviceExecutionRequest {
 [[nodiscard]] Result<ExecutionReport> execute_device(
     DeviceRegistry& registry, std::string_view device_id,
     const DeviceExecutionRequest& request);
+
+// Executes an avant.workload/v1 operation graph on a compiled composition.
+// Each node is routed to a compatible executable processing unit and every
+// tensor is allocated through a compiled memory space.
+[[nodiscard]] Result<compute::GraphExecutionReport> execute_workload(
+    const CompiledDevice& device, const DeviceWorkloadRequest& request);
+
+[[nodiscard]] Result<compute::GraphExecutionReport> execute_workload(
+    DeviceRegistry& registry, std::string_view device_id,
+    const DeviceWorkloadRequest& request);
 
 struct MemoryTransferReport {
   std::string schema;
@@ -237,6 +279,7 @@ class ConstructedMemory {
   struct SpaceRuntime {
     std::string id;
     std::string domain;
+    bool host_backed = false;
     HostMemoryEngine engine;
   };
 

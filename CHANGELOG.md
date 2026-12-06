@@ -7,6 +7,23 @@ project uses semantic versioning.
 
 ### Added
 
+- `avant::compute` tensor and operation graph engine: typed host-backed tensors,
+  a versioned operation catalog, CPU kernels, topological workload execution,
+  cooperative cancellation/timeout, per-node measurement and deterministic
+  checksums.
+- `avant.workload/v1` workload documents and `avant.workload-execution/v1`
+  execution reports.
+- CPU kernels for `matmul`, element-wise arithmetic, activations, scaling,
+  reductions, transpose, reshape, softmax, layer normalization and attention.
+- Heterogeneous CPU processing units: `tensor`, `vector`, `reduction` and
+  `transform` kinds are executable through `cpu-kernel`.
+- Host-backed `tensor_memory`, `shared_memory` and `unified_memory` spaces for
+  constructed devices and workload execution.
+- `cpu-tensor` workload registry entry and `cpu-kernel` execution backend.
+- `avant hardware operations` and `avant hardware components` catalog commands.
+- `avant hardware execute --workload FILE|-` and `--memory-space ID`.
+- Compute and workload unit tests, heterogeneous and attention CLI fixtures, and
+  `docs/compute-engine.md`.
 - npm/npx distribution through `avant-framework` and platform packages for Linux x86_64, Linux
   ARM64, macOS x86_64/ARM64 and Windows x86_64. The JavaScript launcher only resolves and spawns
   the native `avant` executable; it performs no install-time download.
@@ -32,8 +49,8 @@ project uses semantic versioning.
 - `avant.device/v1` artificial device report with lifecycle, provenance, resource mappings,
   operations, memory domains, backend status and limits. `cpu:0` is executable; `gpu:0` is
   present and unavailable with zero capacity.
-- AI operation registry: `matmul` implemented on CPU; element-wise, reduction and attention
-  proposed and rejected by the planner and builder.
+- AI operation registry: all documented tensor operations are implemented on the CPU;
+  unknown operations are rejected by the planner and builder.
 - `avant.profile/v1` hardware profiles for general compute, inference, training and fine-tuning.
 - `avant.build/v1` builder validation for CPU-valid profiles, with explicit rejection of GPU,
   VRAM, accelerator-required, proposed-operation, unsupported-dtype and over-capacity requests.
@@ -54,8 +71,9 @@ project uses semantic versioning.
   limits, registration, timeout cleanup and installed consumers.
 - `docs/construction-engine.md`.
 - Experimental Architectural Evolution Engine: `avant evolve` analyzes measured local capacity,
-  generates a rule-based candidate space, constructs and executes each candidate, and selects
-  the fastest measured result.
+  generates a rule-based candidate space, constructs and executes each candidate, and
+  recommends the fastest measured result. It never applies a recommendation without explicit
+  user approval.
 - `avant.evolution/v1` report with candidate composition, real wall-time/checksum evidence,
   rejection reasons, bottleneck categories, recommendations and explicit limitations.
 - Evolution candidates: serial reference, parallel CPU, software tensor GPU, wide software GPU
@@ -93,6 +111,14 @@ project uses semantic versioning.
 
 ### Changed
 
+- Evolution reports now use `recommended_candidate`, `recommendation_reason`,
+  `recommendation_speedup`, `requires_user_approval` and `applied` instead of
+  `selected_candidate`, `selection_reason` and `selected_speedup`.
+- Operation discovery, planning and construction now share the compute operation
+  catalog. Operation dtypes accept both short (`f64`) and descriptive (`float64`)
+  names.
+- README and construction, CLI, compute and evolution documentation now describe
+  the tensor engine, heterogeneous composition and recommendation-only evolution.
 - Release builds now run the test suite before packaging, and npm publication is gated by a
   protected `npm` environment and `NPM_TOKEN`. Package generation rejects version mismatches.
 - CLI and installer output are monochrome; `--no-color` and `NO_COLOR` remain accepted for compatibility.
@@ -109,9 +135,9 @@ project uses semantic versioning.
 ### Notes
 
 - Reservations are process-local. They are not machine-wide, distributed or a node-daemon lease.
-- GPU execution, device memory, pinned memory, unified memory, peer memory, profiler, daemon,
-  distributed execution and optional Python bindings remain proposed or research work. The
-  builder is implemented for CPU-valid profiles only.
+- GPU execution, device memory, pinned memory, peer memory, profiler, daemon, distributed
+  execution and optional Python bindings remain proposed or research work. `tensor_memory`,
+  `shared_memory` and `unified_memory` are host-backed arenas, not physical device memory.
 - The construction engine composes software execution structures. A software GPU executes on
   the host CPU and is not physical GPU acceleration. Physical GPU construction, asynchronous
   interconnects and distributed devices remain unimplemented.

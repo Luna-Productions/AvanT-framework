@@ -1,8 +1,9 @@
 # Architectural Evolution Engine
 
 **Status:** experimental. The engine constructs real CPU-backed candidates and measures real
-local execution. Candidate generation and selection are a rule-based prototype, not a general
-autotuner or a model compiler.
+local execution. Candidate generation and recommendation are a rule-based prototype, not a
+general autotuner or a model compiler. The engine never applies a recommendation without
+explicit user approval.
 
 The Architectural Evolution Engine is the first implementation of the loop described in
 [artificial-computing-architecture.md](artificial-computing-architecture.md). It uses the
@@ -20,7 +21,7 @@ Example:
 ```bash
 ./build/dev/avant evolve --workload inference --matrix-size 128 --json
 ./build/dev/avant evolve --workload memory-intensive --matrix-size 256
-./build/dev/avant evolve --workload attention --operation attention --matrix-size 64
+./build/dev/avant evolve --workload attention --operation attention --dtype f64 --matrix-size 64
 ```
 
 The command is part of the existing `avant` binary. It does not create a second CLI.
@@ -37,7 +38,7 @@ or select a different kernel.
 
 | Code | Meaning |
 | --- | --- |
-| `0` | At least one candidate executed and a candidate was selected |
+| `0` | At least one candidate executed and a recommendation was produced |
 | `2` | No candidate was executable, so no execution was attempted |
 | `3` | At least one candidate was executed but none succeeded |
 | `64` | Usage error |
@@ -73,37 +74,43 @@ for each candidate:
 compare measured wall time
       |
       v
-bottlenecks + recommendations + selection
+bottlenecks + recommendation + approval gate
       |
       v
 avant.evolution/v1
 ```
 
-All candidate execution goes through the existing `cpu-matmul` runtime. A candidate that
+Candidate execution goes through the existing construction runtime: `cpu-matmul` for the
+legacy integer matrix path and `cpu-kernel` for tensor operation graphs. A candidate that
 cannot be compiled or executed is retained in the report with its rejection evidence.
 
 ## 3. Candidate strategies
 
 | Candidate | Composition | Purpose | Current limitation |
 | --- | --- | --- | --- |
-| `reference-serial` | One matrix unit, one thread | Measured baseline | CPU only |
-| `parallel-cpu` | One matrix unit, measured threads | Tests host thread parallelism | Same CPU backend |
+| `reference-serial` | One operation-appropriate unit, one thread | Measured baseline | CPU only |
+| `parallel-cpu` | One operation-appropriate unit, measured threads | Tests host thread parallelism | Same CPU backend |
 | `tensor-software-gpu` | One tensor unit, software provenance | Tests software-GPU composition | CPU execution, not GPU |
 | `wide-tensor-software-gpu` | Two tensor units, one shared host memory, FIFO queue | Tests wider composition and queue depth | One synchronous request at a time |
-| `hierarchical-host` | One matrix unit, two host memory spaces | Tests explicit memory hierarchy construction | Executor uses one staging space; no hierarchy speedup claimed |
+| `hierarchical-host` | One operation-appropriate unit, two host memory spaces | Tests explicit memory hierarchy construction | Executor uses one staging space; no hierarchy speedup claimed |
+
+The unit kind follows the requested operation: matrix for `matmul`, vector for element-wise
+and activation work, reduction for reductions, transform for layout changes, and tensor for
+attention and normalization. The backend follows the operation set: `cpu-matmul` for the
+legacy integer matrix path, `cpu-kernel` for tensor graphs.
 
 The candidate space is deterministic for the same measured host snapshot. It is deliberately
 small so the report stays explainable.
 
 ## 4. Measurement rules
 
-- `wall_time_us`, `cpu_time_us`, `checksum` and `working_set_bytes` come from
-  `avant.execution/v1` and the real CPU runtime.
+- `wall_time_us`, `cpu_time_us`, `checksum`, `working_set_bytes` and
+  `memory_peak_bytes` come from the real execution report.
 - A candidate is `executed` only when an execution was attempted.
 - A candidate is `succeeded` only when the execution report says the workload completed.
 - `speedup_vs_reference` is `reference.wall_time_us / candidate.wall_time_us`.
-- The selected candidate is the successful candidate with the lowest measured wall time. Ties
-  prefer fewer worker threads.
+- The recommended candidate is the successful candidate with the lowest measured wall time.
+  Ties prefer fewer worker threads.
 - If the serial reference fails, speedup is `0` and the report recommends inspecting the
   reference rejection.
 - No benchmark value is synthesized, estimated or copied from a table.
@@ -121,7 +128,7 @@ The current engine reports these categories:
 | `parallelism` | Measured CPU capacity or candidate parallelism is too small, or extra threads did not help |
 | `memory` | Estimated working set exceeds measured effective host memory |
 | `emulation` | A software-GPU candidate succeeded, but execution was on the CPU |
-| `backend-homogeneity` | Every successful candidate uses `cpu-matmul` |
+| `backend-homogeneity` | Every successful candidate uses a host CPU backend |
 | `workload-granularity` | Architecture differences are below measurement relevance |
 | `accelerator` | Training or fine-tuning expects an accelerator that is unavailable |
 
@@ -161,9 +168,11 @@ counters, transfer costs and topology evidence.
     "observations": ["..."]
   },
   "reference_candidate": "reference-serial",
-  "selected_candidate": "parallel-cpu",
-  "selection_reason": "Selected 'parallel-cpu' because it produced the lowest measured wall time ...",
-  "selected_speedup": 1.23,
+  "recommended_candidate": "parallel-cpu",
+  "recommendation_reason": "Recommended 'parallel-cpu' because it produced the lowest measured wall time ...",
+  "recommendation_speedup": 1.23,
+  "requires_user_approval": true,
+  "applied": false,
   "candidates": [
     {
       "id": "reference-serial",
@@ -180,6 +189,8 @@ counters, transfer costs and topology evidence.
       "cpu_time_us": 1200,
       "checksum": 123456789,
       "working_set_bytes": 393216,
+      "memory_peak_bytes": 393216,
+      "node_count": 1,
       "speedup_vs_reference": 1.0,
       "reasons": [],
       "warnings": []
@@ -198,14 +209,15 @@ counters, transfer costs and topology evidence.
 ```
 
 Fields are additive; consumers must ignore unknown members. A report with
-`selected_candidate: ""` means no architecture was selected.
+`recommended_candidate: ""` means no architecture was recommended. `applied` is always
+`false`; `requires_user_approval` is always `true`.
 
 ## 7. What is implemented
 
 - `include/avant/evolution/evolution.hpp` and `src/evolution/engine.cpp`.
 - `avant_evolution` / `AvanT::evolution` CMake target.
 - `avant evolve` command, help, completions and JSON output.
-- Workload analysis, candidate generation, construction, execution and selection.
+- Workload analysis, candidate generation, construction, execution and recommendation.
 - Bottleneck and recommendation generation.
 - Unit tests and CLI tests for success, unsupported operation and usage errors.
 - CI JSON validation.
@@ -213,7 +225,7 @@ Fields are additive; consumers must ignore unknown members. A report with
 ## 8. What is not implemented
 
 - Model graph or operation-DAG analysis.
-- Attention, reduction, element-wise, training or fine-tuning kernels.
+- Training, fine-tuning and autograd kernels.
 - Physical GPU, CUDA, HIP, Vulkan or SYCL backends.
 - Device-memory allocation or measured transfers between domains.
 - Multi-node capacity composition, remote execution or distributed memory.
@@ -223,9 +235,9 @@ Fields are additive; consumers must ignore unknown members. A report with
 
 ## 9. Next steps
 
-1. Add `avant.workload/v1` graph intent and a real attention/reduction kernel or explicit
-   rejection path.
-2. Add measured memory-transfer and queue-overhead evidence to candidate reports.
+1. Add measured memory-transfer and queue-overhead evidence to candidate reports.
+2. Add explicit approval and apply steps so a recommendation can be promoted to a registered
+   device without bypassing the construction compiler.
 3. Introduce `avant.capacity/v1` and topology-aware multi-node composition.
 4. Add a physical accelerator backend and backend-gated hardware tests.
 5. Replace the fixed candidate list with a search policy driven by measured bottlenecks.

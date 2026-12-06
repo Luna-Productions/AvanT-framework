@@ -12,6 +12,7 @@
 #include <string_view>
 #include <vector>
 
+#include "avant/compute/operations.hpp"
 #include "avant/core/json.hpp"
 #include "avant/core/time.hpp"
 #include "avant/hardware/cpu.hpp"
@@ -24,22 +25,31 @@ bool contains(const std::vector<std::string>& values, std::string_view value) {
   return std::find(values.begin(), values.end(), value) != values.end();
 }
 
-bool is_host_domain(std::string_view domain) { return domain == "host_ram"; }
+bool is_host_backed_domain(std::string_view domain) {
+  return domain == "host_ram" || domain == "tensor_memory" ||
+         domain == "shared_memory" || domain == "unified_memory";
+}
 
 std::string unit_backend(ProcessingUnitKind kind, std::string_view operation,
                          std::string_view dtype,
                          std::string_view execution) {
-  if (execution != "auto" && execution != "cpu-matmul") {
+  if (execution != "auto" && execution != "cpu" &&
+      execution != "cpu-kernel" && execution != "cpu-matmul") {
     return {};
   }
-  if (operation != "matmul" || dtype != "uint64") {
+  if (!compute::operation_supports_dtype(operation, dtype)) {
     return {};
   }
-  if (kind == ProcessingUnitKind::general || kind == ProcessingUnitKind::matrix ||
-      kind == ProcessingUnitKind::tensor) {
-    return "cpu-matmul";
+  if (!compute::unit_kind_supports_operation(
+          processing_unit_kind_name(kind), operation)) {
+    return {};
   }
-  return {};
+  if (execution == "cpu-matmul" &&
+      (operation != "matmul" || dtype != "uint64")) {
+    return {};
+  }
+  return operation == "matmul" && dtype == "uint64" ? "cpu-matmul"
+                                                    : "cpu-kernel";
 }
 
 const CompiledMemorySpace* find_memory_space(const CompiledDevice& device,
@@ -74,8 +84,7 @@ bool has_supported_link_to_host_memory(const CompiledDevice& device,
     } else if (link.to == unit_id) {
       memory = find_memory_space(device, link.from);
     }
-    if (memory != nullptr && memory->available &&
-        is_host_domain(memory->domain)) {
+    if (memory != nullptr && memory->available && memory->host_backed) {
       return true;
     }
   }
@@ -107,6 +116,20 @@ void write_unit(std::ostringstream& out, const CompiledProcessingUnit& unit,
   out << indent << "  \"dtypes\": ";
   write_strings(out, unit.dtypes, std::string(indent) + "  ");
   out << ",\n";
+  out << indent << "  \"input_types\": ";
+  write_strings(out, unit.input_types, std::string(indent) + "  ");
+  out << ",\n";
+  out << indent << "  \"output_types\": ";
+  write_strings(out, unit.output_types, std::string(indent) + "  ");
+  out << ",\n";
+  out << indent << "  \"parallelism\": " << json::quote(unit.parallelism)
+      << ",\n";
+  out << indent << "  \"memory_requirement_bytes\": "
+      << unit.memory_requirement_bytes << ",\n";
+  out << indent << "  \"provenance\": " << json::quote(unit.provenance)
+      << ",\n";
+  out << indent << "  \"measurement\": " << json::quote(unit.measurement)
+      << ",\n";
   out << indent << "  \"backend\": ";
   if (unit.backend.empty()) {
     out << "null";
@@ -128,11 +151,21 @@ void write_memory(std::ostringstream& out, const CompiledMemorySpace& memory,
   out << indent << "{\n";
   out << indent << "  \"id\": " << json::quote(memory.id) << ",\n";
   out << indent << "  \"domain\": " << json::quote(memory.domain) << ",\n";
+  out << indent << "  \"backing\": " << json::quote(memory.backing)
+      << ",\n";
   out << indent << "  \"bytes\": " << memory.bytes << ",\n";
   out << indent << "  \"alignment\": " << memory.alignment << ",\n";
   out << indent << "  \"local\": " << (memory.local ? "true" : "false")
       << ",\n";
   out << indent << "  \"owner\": " << json::quote(memory.owner) << ",\n";
+  out << indent << "  \"controller\": " << json::quote(memory.controller)
+      << ",\n";
+  out << indent << "  \"provenance\": " << json::quote(memory.provenance)
+      << ",\n";
+  out << indent << "  \"measured\": "
+      << (memory.measured ? "true" : "false") << ",\n";
+  out << indent << "  \"host_backed\": "
+      << (memory.host_backed ? "true" : "false") << ",\n";
   out << indent << "  \"available\": "
       << (memory.available ? "true" : "false") << ",\n";
   out << indent << "  \"allocator\": ";
@@ -234,11 +267,15 @@ Result<CompiledDevice> compile_architecture(const ArchitectureSpec& spec) {
           "software_gpu requires provenance 'software'; it must not be "
           "reported as physical GPU capacity.");
     }
+  } else if (spec.kind == "heterogeneous" || spec.kind == "artificial") {
+    device.kind = spec.kind;
   } else {
     device.kind = "cpu";
   }
 
-  const auto backend = find_backend(spec.backend_id);
+  const std::string requested_backend =
+      spec.backend_id == "auto" ? "cpu-kernel" : spec.backend_id;
+  const auto backend = find_backend(requested_backend);
   if (!backend.has_value()) {
     reject("Backend '" + spec.backend_id +
            "' is not a known execution backend.");
@@ -260,23 +297,35 @@ Result<CompiledDevice> compile_architecture(const ArchitectureSpec& spec) {
     unit.threads = spec_unit.threads;
     unit.operations = spec_unit.operations;
     unit.dtypes = spec_unit.dtypes;
+    unit.input_types = spec_unit.input_types;
+    unit.output_types = spec_unit.output_types;
+    unit.parallelism = spec_unit.parallelism;
+    unit.memory_requirement_bytes = spec_unit.memory_bytes;
+    unit.provenance = spec_unit.provenance;
+    unit.measurement = spec_unit.measurement;
 
     bool unit_ok = true;
+    if (!contains(spec_unit.input_types, "tensor") ||
+        !contains(spec_unit.output_types, "tensor")) {
+      unit_ok = false;
+      unit.reasons.push_back(
+          "Only tensor input and output types are executable in this build.");
+    }
+    if (spec_unit.parallelism.empty()) {
+      unit_ok = false;
+      unit.reasons.push_back("Processing unit parallelism must not be empty.");
+    }
     for (const auto& operation_id : spec_unit.operations) {
-      const OperationDescriptor* operation = find_operation(operation_id);
+      const compute::OperationInfo* operation =
+          compute::find_operation_info(operation_id);
       if (operation == nullptr) {
         unit_ok = false;
         unit.reasons.push_back("Operation '" + operation_id +
                                "' is not registered.");
         continue;
       }
-      if (operation->status != "implemented" || operation->backend.empty()) {
-        unit_ok = false;
-        unit.reasons.push_back("Operation '" + operation_id + "' is " +
-                               operation->status + ", not executable.");
-      }
       for (const auto& dtype : spec_unit.dtypes) {
-        if (!contains(operation->dtypes, dtype)) {
+        if (!compute::operation_supports_dtype(operation_id, dtype)) {
           unit_ok = false;
           unit.reasons.push_back("Operation '" + operation_id +
                                  "' does not support dtype '" + dtype + "'.");
@@ -292,12 +341,16 @@ Result<CompiledDevice> compile_architecture(const ArchitectureSpec& spec) {
               std::string(processing_unit_kind_name(spec_unit.kind)) +
               "' has no backend for operation '" + operation_id +
               "' with dtype '" + dtype + "'.");
-        } else {
+        } else if (selected == "cpu-kernel") {
+          unit.backend = selected;
+        } else if (unit.backend.empty()) {
           unit.backend = selected;
         }
       }
     }
-    if (spec_unit.execution != "auto" && spec_unit.execution != "cpu-matmul") {
+    if (spec_unit.execution != "auto" && spec_unit.execution != "cpu" &&
+        spec_unit.execution != "cpu-kernel" &&
+        spec_unit.execution != "cpu-matmul") {
       unit_ok = false;
       unit.reasons.push_back("Requested execution mapping '" +
                              spec_unit.execution +
@@ -307,6 +360,13 @@ Result<CompiledDevice> compile_architecture(const ArchitectureSpec& spec) {
       unit_ok = false;
       unit.reasons.push_back(
           "No implemented backend maps this processing unit.");
+    }
+    if (unit_ok && unit.backend == "cpu-kernel" &&
+        device.backend == "cpu-matmul") {
+      unit_ok = false;
+      unit.reasons.push_back(
+          "This unit requires the cpu-kernel backend; set the architecture "
+          "backend to cpu-kernel or auto.");
     }
     unit.executable = unit_ok;
     if (unit_ok) {
@@ -361,24 +421,44 @@ Result<CompiledDevice> compile_architecture(const ArchitectureSpec& spec) {
   }
 
   std::uint64_t host_memory_total = 0;
+  std::uint64_t unit_memory_total = 0;
+  for (const auto& unit : device.processing_units) {
+    if (unit.memory_requirement_bytes >
+        std::numeric_limits<std::uint64_t>::max() - unit_memory_total) {
+      reject("Processing-unit memory requirement overflows the supported "
+             "range.");
+    } else {
+      unit_memory_total += unit.memory_requirement_bytes;
+    }
+  }
   for (const auto& spec_space : spec.memory_spaces) {
     CompiledMemorySpace memory;
     memory.id = spec_space.id;
     memory.domain = spec_space.domain;
+    memory.backing = spec_space.backing;
     memory.bytes = spec_space.bytes;
     memory.alignment = spec_space.alignment;
     memory.local = spec_space.local;
     memory.owner = spec_space.owner;
-    if (is_host_domain(spec_space.domain)) {
+    memory.controller = spec_space.controller;
+    memory.provenance = spec_space.provenance;
+    memory.measured = spec_space.measured;
+    memory.host_backed = is_host_backed_domain(spec_space.domain);
+    if (memory.host_backed) {
       if (!spec_space.local) {
-        reject("Host memory space '" + memory.id +
-               "' must be local; remote host memory is not implemented.");
+        reject("Host-backed memory space '" + memory.id +
+               "' must be local; remote memory is not implemented.");
+      }
+      if (spec_space.backing != "host") {
+        reject("Host-backed memory space '" + memory.id +
+               "' requires backing 'host'; no other allocator is "
+               "implemented.");
       }
       memory.available = true;
       memory.allocator = "HostMemoryEngine";
       memory.detail =
           "Host-backed memory space with a process-local allocation limit. "
-          "It is not VRAM, pinned memory or unified memory.";
+          "It is real host memory, not physical VRAM or pinned memory.";
       if (spec_space.bytes >
           std::numeric_limits<std::uint64_t>::max() - host_memory_total) {
         reject("Host memory space total overflows the supported range.");
@@ -395,7 +475,7 @@ Result<CompiledDevice> compile_architecture(const ArchitectureSpec& spec) {
     device.memory_spaces.push_back(std::move(memory));
   }
   if (host_memory_total == 0) {
-    reject("The architecture has no available host-memory space.");
+    reject("The architecture has no available host-backed memory space.");
   } else if (!cpu.value().host_memory.available_known ||
              cpu.value().host_memory.effective_available_bytes == 0) {
     reject("Measured effective host memory is unavailable.");
@@ -405,6 +485,11 @@ Result<CompiledDevice> compile_architecture(const ArchitectureSpec& spec) {
            " host-memory bytes, exceeding measured effective availability of " +
            std::to_string(cpu.value().host_memory.effective_available_bytes) +
            " bytes.");
+  }
+  if (unit_memory_total > host_memory_total) {
+    reject("Processing units declare " + std::to_string(unit_memory_total) +
+           " bytes of memory, exceeding the compiled memory spaces (" +
+           std::to_string(host_memory_total) + " bytes).");
   }
 
   for (const auto& spec_link : spec.interconnects) {
@@ -504,8 +589,8 @@ Result<CompiledDevice> compile_architecture(const ArchitectureSpec& spec) {
     device.executor = "cpu-runtime";
     device.warnings.push_back(
         "This is a software GPU composed from logical processing units. It "
-        "executes on the host CPU through cpu-matmul and is not physical GPU "
-        "acceleration.");
+        "executes on the host CPU through the CPU kernel backend and is not "
+        "physical GPU acceleration.");
   }
   device.warnings.push_back(
       "Logical processing units do not add physical CPU cores or physical "
@@ -513,16 +598,18 @@ Result<CompiledDevice> compile_architecture(const ArchitectureSpec& spec) {
   device.warnings.push_back(
       "Memory limits are process-local; they are not machine-wide leases.");
   device.warnings.push_back(
-      "Only the matmul operation with uint64 values is executable in this "
-      "build.");
+      "Executable operations are implemented CPU kernels. They are not "
+      "physical accelerator instructions.");
   device.limitations = {
       "No physical GPU, CUDA, HIP, Vulkan or SYCL backend is implemented.",
-      "No kernel generation or code generation is performed; the pipeline "
-      "composes existing software execution structures.",
+      "The CPU tensor kernels are scalar C++ loops; no generated code or "
+      "vendor math library is used.",
+      "Memory domains other than host-backed host_ram, tensor_memory, "
+      "shared_memory and unified_memory have no allocator.",
       "No network interconnect, distributed execution or remote memory "
       "transport is implemented.",
-      "The current executor runs one request synchronously; queue depth is a "
-      "validated configuration limit, not a concurrent scheduler.",
+      "Graph nodes execute sequentially; queue depth is a validated "
+      "configuration limit, not a concurrent scheduler.",
   };
 
   device.executable = executable;

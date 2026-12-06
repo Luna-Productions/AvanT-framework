@@ -6,6 +6,7 @@
 #include <string>
 #include <string_view>
 
+#include "avant/compute/operations.hpp"
 #include "avant/core/json.hpp"
 #include "avant/core/time.hpp"
 #include "avant/device/device.hpp"
@@ -24,8 +25,7 @@ bool has_available_gpu(const std::vector<ArtificialDevice>& devices) {
 
 bool operation_supports_dtype(const OperationDescriptor& operation,
                               std::string_view dtype) {
-  return std::find(operation.dtypes.begin(), operation.dtypes.end(), dtype) !=
-         operation.dtypes.end();
+  return compute::operation_supports_dtype(operation.id, dtype);
 }
 
 bool dtype_is_supported(const std::vector<std::string>& requested_operations,
@@ -253,9 +253,15 @@ Result<HardwareBuildResult> build_hardware(
       feasible = false;
       result.reasons.push_back(
           "No executable operation supports dtype '" + dtype +
-          "'. The CPU reference backend currently supports uint64 matmul.");
+          "'. The CPU tensor kernels support f32, f64, i64 and u64 "
+          "operations.");
     }
   }
+  const bool needs_tensor_kernel =
+      std::any_of(requested_operations.begin(), requested_operations.end(),
+                  [](const std::string& id) { return id != "matmul"; });
+  const std::string selected_backend =
+      needs_tensor_kernel ? "cpu-kernel" : "cpu-matmul";
 
   const ArtificialDevice* cpu = nullptr;
   for (const auto& device : report.devices) {
@@ -291,6 +297,7 @@ Result<HardwareBuildResult> build_hardware(
     for (auto& device : result.devices) {
       if (device.id == "cpu:0") {
         device.profile_id = profile->id;
+        device.backend = selected_backend;
         device.state = DeviceState::configured;
         device.logical_units = static_cast<double>(cpu_cores);
         device.effective_units =
@@ -299,13 +306,13 @@ Result<HardwareBuildResult> build_hardware(
         device.limits.max_memory_bytes = ram_bytes;
         device.detail =
             "Configured CPU device for profile '" + profile->id +
-            "'. It executes through cpu-matmul and owns no additional "
-            "physical capacity.";
+            "'. It executes through " + selected_backend +
+            " and owns no additional physical capacity.";
       }
     }
     result.feasible = true;
     result.selected_device = "cpu:0";
-    result.selected_backend = cpu->backend;
+    result.selected_backend = selected_backend;
     result.reasons.push_back(
         "Profile '" + profile->id +
         "' fits within measured effective CPU and host-memory capacity.");
@@ -317,8 +324,9 @@ Result<HardwareBuildResult> build_hardware(
           "GPU-accelerated inference.");
     }
     result.warnings.push_back(
-        "The CPU device supports only the implemented matmul operation with "
-        "uint64 inputs in this build.");
+        "The CPU device executes the implemented operation set through "
+        "software kernels; it does not claim physical accelerator "
+        "instructions.");
   } else {
     result.feasible = false;
   }

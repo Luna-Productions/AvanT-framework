@@ -143,9 +143,10 @@ adding a GPU backend.
 - `avant.device/v1` artificial device report with lifecycle, provenance, mappings, operations,
   memory domains, backend status and limits.
 - `cpu:0` executable device over measured CPU; `gpu:0` present and unavailable with zero capacity.
-- Operation registry: `matmul` implemented on CPU; element-wise, reduction and attention proposed.
+- Operation registry: matrix, element-wise, activation, reduction, transform, attention and
+  normalization operations implemented on CPU.
 - `avant.profile/v1` profiles for general compute, inference, training and fine-tuning.
-- `avant.build/v1` builder that rejects unavailable GPU/VRAM, proposed operations, unsupported
+- `avant.build/v1` builder that rejects unavailable GPU/VRAM, unknown operations, unsupported
   dtypes and over-capacity requests.
 - Operation-aware planning and execution reports with device/backend identity.
 - `avant hardware`, `avant hardware profiles` and `avant hardware build` CLI commands.
@@ -222,7 +223,7 @@ configuration.
 
 **Acceptance criteria**
 
-- At least one candidate executes and selection is based on measured wall time.
+- At least one candidate executes and the recommendation is based on measured wall time.
 - Unsupported workloads produce a rejection report with an operation bottleneck.
 - Software GPU candidates are labeled software emulation.
 - No benchmark value is synthesized.
@@ -328,6 +329,12 @@ Vulkan is proposed for vendor neutrality.
 **Partial implementation:** `avant.architecture/v1` and the construction engine now compile
 CPU-backed compositions into validated executable devices. Physical GPU composition, broader
 plan generation and artifact binding remain open.
+
+**Compute layer (implemented ahead of this phase):** `avant::compute` executes
+`avant.workload/v1` tensor graphs on CPU kernels through compiled host-backed
+memory spaces. It provides typed tensors, an operation catalog, topological
+execution, cancellation/timeout and `avant.workload-execution/v1` evidence.
+Operator fusion, autotuning and artifact binding remain open.
 
 **Deliverables**
 

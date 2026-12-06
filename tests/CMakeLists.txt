@@ -359,9 +359,9 @@ add_test(NAME avant_hardware_unknown_subcommand COMMAND ${CMAKE_COMMAND}
 )
 add_test(NAME avant_plan_operation_rejected COMMAND ${CMAKE_COMMAND}
   -DCLI=$<TARGET_FILE:avant>
-  -DARGS=plan,--cpu-cores,1,--ram-mb,64,--operation,attention,--json
+  -DARGS=plan,--cpu-cores,1,--ram-mb,64,--operation,unknown-op,--json
   -DEXPECTED_EXIT=2
-  "-DEXPECTED_REGEX=proposed"
+  "-DEXPECTED_REGEX=not registered"
   -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
 )
 add_test(NAME avant_hardware_custom_profile COMMAND ${CMAKE_COMMAND}
@@ -461,6 +461,32 @@ add_test(NAME avant_architecture_stdin_execute COMMAND ${CMAKE_COMMAND}
   -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
 )
 
+add_test(NAME avant_hardware_operations_json COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=hardware,operations,--json
+  -DEXPECTED_REGEX=avant.operations/v1
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
+add_test(NAME avant_hardware_components_json COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=hardware,components,--json
+  -DEXPECTED_REGEX=avant.components/v1
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
+add_test(NAME avant_architecture_workload_execute_json COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=hardware,execute,--spec,${CMAKE_CURRENT_SOURCE_DIR}/fixtures/heterogeneous-architecture.json,--workload,${CMAKE_CURRENT_SOURCE_DIR}/fixtures/workload-attention.json,--memory-space,tensor:0,--threads,2,--json
+  -DEXPECTED_REGEX=avant.workload-execution/v1
+  -DEXPECTED_NO_ANSI=1
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
+add_test(NAME avant_evolve_attention_json COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=evolve,--workload,attention,--operation,attention,--dtype,f64,--matrix-size,8,--threads,2,--json
+  -DEXPECTED_REGEX=recommended_candidate
+  -DEXPECTED_NO_ANSI=1
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
 add_test(NAME avant_evolve_json COMMAND ${CMAKE_COMMAND}
   -DCLI=$<TARGET_FILE:avant>
   -DARGS=evolve,--workload,inference,--matrix-size,32,--json
@@ -470,9 +496,9 @@ add_test(NAME avant_evolve_json COMMAND ${CMAKE_COMMAND}
 )
 add_test(NAME avant_evolve_unsupported COMMAND ${CMAKE_COMMAND}
   -DCLI=$<TARGET_FILE:avant>
-  -DARGS=evolve,--workload,attention,--operation,attention,--matrix-size,32,--json
+  -DARGS=evolve,--workload,attention,--operation,unknown-op,--matrix-size,32,--json
   -DEXPECTED_EXIT=2
-  "-DEXPECTED_REGEX=no executable kernel"
+  "-DEXPECTED_REGEX=not registered"
   -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
 )
 add_test(NAME avant_evolve_usage COMMAND ${CMAKE_COMMAND}

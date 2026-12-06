@@ -96,6 +96,6 @@ Exit codes:
 ## 7. Known limits
 
 - The CPU runtime is process-local and single-node.
-- The only workload is deterministic `cpu-matmul`.
+- The legacy `cpu-matmul` workload is deterministic. Tensor operation graphs are executed by the construction runtime and reported as `avant.workload-execution/v1`.
 - No artifact loader, GPU, device memory, profiler, distributed scheduler or daemon.
 - Peak RSS is an OS process measurement; it is not a cgroup or GPU metric.

@@ -116,15 +116,18 @@ allocator name and owning device. Host RAM is never copied into `device_memory` 
 
 The operation registry lives in `scheduler` and is exposed through `avant.device/v1`:
 
-| Operation | Status | Backend | Dtypes |
+| Operation group | Status | Backend | Examples |
 | --- | --- | --- | --- |
-| `matmul` | implemented | `cpu-matmul` | `uint64` |
-| `elementwise` | proposed | none | none |
-| `reduction` | proposed | none | none |
-| `attention` | proposed | none | none |
+| Matrix | implemented | `cpu-matmul`, `cpu-kernel` | `matmul` |
+| Element-wise | implemented | `cpu-kernel` | `add`, `subtract`, `multiply`, `divide` |
+| Activation | implemented | `cpu-kernel` | `relu`, `sigmoid`, `tanh`, `gelu` |
+| Reduction | implemented | `cpu-kernel` | `reduce_sum`, `reduce_mean`, `reduce_max`, `softmax` |
+| Transform | implemented | `cpu-kernel` | `scale`, `transpose`, `reshape` |
+| Attention and normalization | implemented | `cpu-kernel` | `attention`, `layer_norm` |
 
-`avant plan --operation ID` and `avant hardware build --operation ID` reject proposed or unknown
-operations. A workload must also declare the operation. `cpu-matmul` declares `matmul`.
+`avant hardware operations --json` is the authoritative list. `avant plan --operation ID` and
+`avant hardware build --operation ID` reject unknown operations. A workload must also declare
+the operation. `cpu-matmul` declares `matmul`; `cpu-tensor` declares the tensor operation set.
 
 ## 5. Hardware profiles
 
@@ -172,8 +175,8 @@ before executing.
 - GPU/VRAM requests have a real backend;
 - CPU and host-memory requests fit the effective snapshot.
 
-A proposed operation such as `attention` produces `feasible: false` with an explicit reason. A GPU
-request is never silently mapped to CPU.
+An unknown operation produces `feasible: false` with an explicit reason. A GPU request is never
+silently mapped to CPU.
 
 ## 8. Runtime identity
 
@@ -200,7 +203,9 @@ Implemented now:
 
 - measured CPU-backed artificial device;
 - explicit unavailable GPU device and memory domains;
-- operation registry with one executable operation;
+- operation registry backed by the implemented CPU tensor kernels;
+- `avant::compute` workload graphs with element-wise, reduction, transform,
+  normalization and attention kernels;
 - four profiles and CPU-valid builder;
 - operation-aware planner;
 - CLI inspection and JSON contracts;
@@ -208,24 +213,23 @@ Implemented now:
   and execution validation;
 - CPU-backed software GPU with explicit `software_emulation: true`;
 - experimental Architectural Evolution Engine with rule-based candidates, real measured
-  execution, bottleneck reporting and selection (`avant.evolution/v1`);
+  execution, bottleneck reporting and recommendation (`avant.evolution/v1`);
 - tests for device validation, profiles, builder rejection, construction, real execution,
   memory limits, timeout cleanup, serialization, evolution and CLI behavior.
 
 Not implemented:
 
 - CUDA, HIP, Vulkan or SYCL discovery or execution;
-- device VRAM, pinned, unified or peer allocators;
-- element-wise, reduction or attention kernels;
-- model weight loading, training or fine-tuning;
+- device VRAM, pinned or peer allocators; unified memory is host-backed only;
+- model weight loading, training loops or autograd;
 - live device telemetry;
 - machine-wide or distributed reservations;
 - distributed resource discovery, transport, partitioning or failure handling;
 - Python bindings (pybind11 is optional future work; CLI/JSON remain the stable interface).
 
-The next implementation phases should add a model-level workload graph, real attention and
-reduction kernels, a topology-aware multi-node capacity fabric, and a physical GPU backend
-behind the `ExecutionBackend` interface with hardware-gated correctness tests and a separate
+The next implementation phases should add model weight loading and training loops, a
+topology-aware multi-node capacity fabric, and a physical GPU backend behind the
+`ExecutionBackend` interface with hardware-gated correctness tests and a separate
 device-memory allocator. Do not add a GPU to the available list until it discovers and executes
 a test operation. See [construction-engine.md](construction-engine.md),
 [evolution-engine.md](evolution-engine.md) and

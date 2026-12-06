@@ -126,18 +126,25 @@ Result<ProcessingUnitKind> parse_unit_kind(std::string_view value) {
   if (value == "vector") {
     return ProcessingUnitKind::vector;
   }
+  if (value == "parallel") {
+    return ProcessingUnitKind::parallel;
+  }
   if (value == "reduction") {
     return ProcessingUnitKind::reduction;
   }
   if (value == "transform") {
     return ProcessingUnitKind::transform;
   }
+  if (value == "specialized") {
+    return ProcessingUnitKind::specialized;
+  }
   return Status(StatusCode::invalid_argument,
                 "unknown processing unit kind '" + std::string(value) + "'");
 }
 
 bool known_memory_domain(std::string_view domain) {
-  return domain == "host_ram" || domain == "pinned_host" ||
+  return domain == "host_ram" || domain == "tensor_memory" ||
+         domain == "shared_memory" || domain == "pinned_host" ||
          domain == "device_memory" || domain == "unified_memory" ||
          domain == "peer_memory" || domain == "remote_memory";
 }
@@ -164,10 +171,14 @@ const char* processing_unit_kind_name(ProcessingUnitKind kind) noexcept {
       return "tensor";
     case ProcessingUnitKind::vector:
       return "vector";
+    case ProcessingUnitKind::parallel:
+      return "parallel";
     case ProcessingUnitKind::reduction:
       return "reduction";
     case ProcessingUnitKind::transform:
       return "transform";
+    case ProcessingUnitKind::specialized:
+      return "specialized";
   }
   return "unknown";
 }
@@ -202,9 +213,11 @@ Result<ArchitectureSpec> parse_architecture(std::string_view text) {
     return kind.status();
   }
   if (kind.value() != "cpu" && kind.value() != "gpu" &&
-      kind.value() != "software_gpu") {
+      kind.value() != "software_gpu" && kind.value() != "heterogeneous" &&
+      kind.value() != "artificial") {
     return Status(StatusCode::invalid_argument,
-                  "architecture kind must be cpu, gpu or software_gpu");
+                  "architecture kind must be cpu, gpu, software_gpu, "
+                  "heterogeneous or artificial");
   }
   spec.kind = kind.value();
   auto provenance = optional_string(
@@ -299,6 +312,43 @@ Result<ArchitectureSpec> parse_architecture(std::string_view text) {
       return execution.status();
     }
     unit.execution = execution.value();
+    auto input_types = optional_string_array(item, "input_types", {"tensor"});
+    if (!input_types.ok()) {
+      return input_types.status();
+    }
+    unit.input_types = std::move(input_types.value());
+    auto output_types = optional_string_array(item, "output_types", {"tensor"});
+    if (!output_types.ok()) {
+      return output_types.status();
+    }
+    unit.output_types = std::move(output_types.value());
+    auto parallelism = optional_string(item, "parallelism", "data");
+    if (!parallelism.ok()) {
+      return parallelism.status();
+    }
+    unit.parallelism = parallelism.value();
+    auto memory_bytes = optional_uint(item, "memory_bytes", 0);
+    if (!memory_bytes.ok()) {
+      return memory_bytes.status();
+    }
+    if (item.find("memory_requirement_bytes") != nullptr) {
+      auto requirement = optional_uint(item, "memory_requirement_bytes", 0);
+      if (!requirement.ok()) {
+        return requirement.status();
+      }
+      memory_bytes = requirement;
+    }
+    unit.memory_bytes = memory_bytes.value();
+    auto provenance = optional_string(item, "provenance", "declared");
+    if (!provenance.ok()) {
+      return provenance.status();
+    }
+    unit.provenance = provenance.value();
+    auto measurement = optional_string(item, "measurement", "unmeasured");
+    if (!measurement.ok()) {
+      return measurement.status();
+    }
+    unit.measurement = measurement.value();
     spec.processing_units.push_back(std::move(unit));
   }
 
@@ -363,6 +413,26 @@ Result<ArchitectureSpec> parse_architecture(std::string_view text) {
       return owner.status();
     }
     space.owner = owner.value();
+    auto backing = optional_string(item, "backing", "host");
+    if (!backing.ok()) {
+      return backing.status();
+    }
+    space.backing = backing.value();
+    auto controller = optional_string(item, "controller", "");
+    if (!controller.ok()) {
+      return controller.status();
+    }
+    space.controller = controller.value();
+    auto provenance = optional_string(item, "provenance", "declared");
+    if (!provenance.ok()) {
+      return provenance.status();
+    }
+    space.provenance = provenance.value();
+    auto measured = optional_bool(item, "measured", false);
+    if (!measured.ok()) {
+      return measured.status();
+    }
+    space.measured = measured.value();
     spec.memory_spaces.push_back(std::move(space));
   }
 

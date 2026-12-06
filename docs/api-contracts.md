@@ -256,7 +256,10 @@ additional physical capacity.
       "logical": { "units": 4, "unit": "worker-thread", "effective_units": 4, "declared_units": 0 },
       "memory": { "total_bytes": 16767213568, "available_bytes": 14207901696, "domains": ["host_ram"] },
       "mappings": [{ "resource": "cpu", "domain": "cpu", "provenance": "physical", "source": "sched_getaffinity", "units": 4, "bytes": 0 }],
-      "operations": [{ "id": "matmul", "status": "implemented", "backend": "cpu-matmul", "dtypes": ["uint64"] }]
+      "operations": [
+        { "id": "matmul", "status": "implemented", "backend": "cpu-matmul", "dtypes": ["f32", "f64", "i64", "u64"] },
+        { "id": "attention", "status": "implemented", "backend": "cpu-kernel", "dtypes": ["f32", "f64", "i64", "u64"] }
+      ]
     },
     {
       "id": "gpu:0",
@@ -277,11 +280,12 @@ additional physical capacity.
   ],
   "backends": [
     { "id": "cpu", "status": "available", "available": true, "operations": ["matmul"], "memory_domains": ["host_ram"] },
+    { "id": "cpu-kernel", "status": "available", "available": true, "operations": ["matmul", "attention"], "memory_domains": ["host_ram", "tensor_memory"] },
     { "id": "gpu", "status": "unavailable", "available": false, "operations": [], "memory_domains": [] }
   ],
   "operations": [
-    { "id": "matmul", "status": "implemented", "backend": "cpu-matmul", "dtypes": ["uint64"] },
-    { "id": "attention", "status": "proposed", "backend": null, "dtypes": [] }
+    { "id": "matmul", "status": "implemented", "backend": "cpu-matmul", "dtypes": ["f32", "f64", "i64", "u64"] },
+    { "id": "attention", "status": "implemented", "backend": "cpu-kernel", "dtypes": ["f32", "f64", "i64", "u64"] }
   ]
 }
 ```
@@ -472,8 +476,9 @@ through a compiled device.
 ## 4.7 `avant.evolution/v1` (experimental)
 
 The Architectural Evolution Engine emits a measured candidate report. It is experimental:
-candidate generation and selection are rule-based, and only `matmul` with `uint64` currently
-executes. A report with an empty `selected_candidate` means no architecture was selected.
+candidate generation and recommendation are rule-based. A report with an empty
+`recommended_candidate` means no architecture was recommended. The engine never applies a
+recommendation: `requires_user_approval` is `true` and `applied` is `false`.
 
 ```json
 {
@@ -504,9 +509,11 @@ executes. A report with an empty `selected_candidate` means no architecture was 
     "observations": ["Measured 4 effective CPU core(s); ..."]
   },
   "reference_candidate": "reference-serial",
-  "selected_candidate": "parallel-cpu",
-  "selection_reason": "Selected 'parallel-cpu' because it produced the lowest measured wall time ...",
-  "selected_speedup": 1.23,
+  "recommended_candidate": "parallel-cpu",
+  "recommendation_reason": "Recommended 'parallel-cpu' because it produced the lowest measured wall time ...",
+  "recommendation_speedup": 1.23,
+  "requires_user_approval": true,
+  "applied": false,
   "candidates": [
     {
       "id": "parallel-cpu",
@@ -524,6 +531,8 @@ executes. A report with an empty `selected_candidate` means no architecture was 
       "cpu_time_us": 900,
       "checksum": 123456789,
       "working_set_bytes": 393216,
+      "memory_peak_bytes": 393216,
+      "node_count": 1,
       "speedup_vs_reference": 1.23,
       "reasons": [],
       "warnings": []
@@ -542,10 +551,38 @@ executes. A report with an empty `selected_candidate` means no architecture was 
 ```
 
 `candidates` is ordered by the deterministic candidate generation policy, not by speed.
-`selected_candidate` is the successful candidate with the lowest measured `wall_time_us`;
+`recommended_candidate` is the successful candidate with the lowest measured `wall_time_us`;
 ties prefer fewer worker threads. `speedup_vs_reference` is measured against
-`reference-serial`. If the reference fails, speedup is `0` and selection still reports the
-fastest successful candidate, if any.
+`reference-serial`. If the reference fails, speedup is `0` and the report still recommends the
+fastest successful candidate, if any. The recommendation is advisory only.
+
+## 4.8 `avant.workload/v1` and `avant.workload-execution/v1`
+
+A workload graph is a versioned document:
+
+```json
+{
+  "schema": "avant.workload/v1",
+  "id": "attention-smoke",
+  "inputs": [
+    {"id": "q", "shape": [2, 2], "dtype": "f64", "values": [1, 0, 0, 1]},
+    {"id": "k", "shape": [2, 2], "dtype": "f64", "values": [1, 0, 0, 1]},
+    {"id": "v", "shape": [2, 2], "dtype": "f64", "values": [10, 20, 30, 40]}
+  ],
+  "nodes": [
+    {"id": "attn", "operation": "attention", "inputs": ["q", "k", "v"],
+     "params": {"causal": false}}
+  ],
+  "outputs": ["attn"]
+}
+```
+
+Execution emits `avant.workload-execution/v1` with `succeeded`, `state`,
+`termination_reason`, device/backend identity, queue, memory space, thread and
+timeout fields, wall/CPU time, current/peak memory, per-node unit/backend/dtype/
+shape/wall-time/checksum records, output tensors and reasons/warnings.
+
+See [compute-engine.md](compute-engine.md) for the full contract and examples.
 
 ## 5. `avant.plan/v1`
 
@@ -582,7 +619,7 @@ fastest successful candidate, if any.
 A GPU request produces `feasible: false`, `selected_device: null`, and a reason that names the
 missing backend. It never substitutes host RAM for VRAM. An unsupported workload, operation or
 framework also produces `feasible: false` with an explicit reason. `operation` defaults to
-`matmul`; proposed operations such as `attention` are rejected. The `workload`, `operation`,
+`matmul`; unknown operations are rejected. The `workload`, `operation`,
 `framework` and `selected_backend` fields are additive within `avant.plan/v1`.
 
 ### 5.2 Proposed distributed reservation fields (not implemented)
