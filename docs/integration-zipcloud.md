@@ -7,7 +7,8 @@ ZipCloud a dependency of AvanT.
 - **Inspected ZipCloud baseline:** 0.5.0 plus the 2026-12-05 AI-environment stage.
 - **Inspected AvanT baseline:** 0.3.0 artificial compute fabric plus the unreleased
   construction engine (`avant.architecture/v1`, `avant.compiled/v1`, `avant hardware
-  construct` / `execute`).
+  construct` / `execute`) and the experimental Architectural Evolution Engine
+  (`avant.evolution/v1`, `avant evolve`).
 
 ## 1. Strategic relationship
 
@@ -71,6 +72,8 @@ Consequences:
 | AI operation registry | **Implemented; matmul executable, other kernels proposed** |
 | Hardware profiles and builder (`avant.profile/v1`, `avant.build/v1`) | **Implemented for CPU-valid profiles** |
 | Artificial hardware construction (`avant.architecture/v1`, `avant.compiled/v1`) | **Implemented for CPU-backed devices and software GPUs** |
+| Architectural evolution (`avant.evolution/v1`, `avant evolve`) | **Experimental; rule-based candidates and real local measurements** |
+| Multi-node artificial capacity and topology | **Planned; not implemented** |
 | Physical GPU discovery or execution | **Not implemented** |
 | Pinned, device, unified and peer memory | **Not implemented** |
 | Distributed execution | **Not implemented** |

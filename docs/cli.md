@@ -41,6 +41,7 @@ Add `build/dev` to `PATH`, or install with `cmake --install build/dev --prefix /
 | `avant hardware construct --spec FILE\|-` | Compile an `avant.architecture/v1` composition (`avant.compiled/v1`). |
 | `avant hardware compile --spec FILE\|-` | Alias for `construct`. |
 | `avant hardware execute --spec FILE\|-` | Compile, register and execute one workload, emitting `avant.execution/v1`. |
+| `avant evolve` | Generate, construct, measure and compare artificial architectures (`avant.evolution/v1`, experimental). |
 | `avant plan` | Evaluate a workload, operation, framework and CPU/RAM/GPU request, or a `avant.request/v1` document. |
 | `avant run` | Execute the deterministic `cpu-matmul` workload with optional timeout and report measurements. |
 | `avant --logo` | Print the monochrome ASCII AvanT mark and exit. |
@@ -48,7 +49,7 @@ Add `build/dev` to `PATH`, or install with `cmake --install build/dev --prefix /
 | `avant help [command]` | Show command help. |
 | `avant version` | Print the framework version; `--json` emits `avant.version/v1`. |
 
-Data commands (`doctor`, `fabric`, `hardware`, `plan`, `run` and `version`) accept `--json` or
+Data commands (`doctor`, `fabric`, `hardware`, `evolve`, `plan`, `run` and `version`) accept `--json` or
 `--format json`. `help` and `completion` are text-only and reject `--json` so
 machine-readable callers never receive a shell script or prose. Text output is
 the default. All CLI output is monochrome: headings, status values, tables and
@@ -81,6 +82,9 @@ avant hardware construct --spec tests/fixtures/architecture-cpu-v1.json --json
 avant hardware execute --spec tests/fixtures/architecture-cpu-v1.json --matrix-size 32 --json
 avant hardware execute --spec tests/fixtures/architecture-software-gpu-v1.json --matrix-size 32
 cat tests/fixtures/architecture-cpu-v1.json | avant hardware execute --spec - --json
+avant evolve --workload inference --matrix-size 128
+avant evolve --workload inference --matrix-size 128 --json | jq '.selected_candidate'
+avant evolve --workload attention --operation attention --matrix-size 64
 avant hardware build --profile training --json
 avant plan --cpu-cores 4 --ram-gb 16
 avant plan --cpu-cores 2 --ram-mb 512 --workload cpu-matmul --operation matmul --framework native-cli
@@ -134,6 +138,15 @@ composition executes through the CPU backend and reports `software_emulation: tr
 never presented as physical GPU acceleration. See
 [construction-engine.md](construction-engine.md).
 
+`evolve` analyzes the requested workload against measured local capacity, generates a small
+rule-based architecture space, constructs each candidate, executes every executable candidate
+and selects the fastest measured result. It emits `avant.evolution/v1` with `maturity:
+experimental`, real wall-time and checksum evidence, candidate rejection reasons, bottlenecks,
+recommendations and limitations. It exits `0` when a candidate is selected, `2` when none is
+executable, and `3` when execution was attempted but none succeeded. It never labels a
+CPU-backed software GPU as physical acceleration. See
+[evolution-engine.md](evolution-engine.md).
+
 `fabric --spec FILE|-` and `fabric create --spec FILE|-` apply an
 `avant.hardware/v1` definition. CPU and host-memory entries must name a measured
 parent and are bounded by its remaining availability. Accelerator and non-host
@@ -174,6 +187,7 @@ Successful JSON payloads retain their existing contracts:
 - `avant.build/v1` from `hardware build`
 - `avant.compiled/v1` from `hardware construct` / `hardware compile`
 - `avant.execution/v1` from `hardware execute`
+- `avant.evolution/v1` from `evolve`
 - `avant.plan/v1` from `plan`
 - `avant.execution/v1` from `run`
 - `avant.version/v1` from `version` (or the global `--version --json`)
@@ -182,9 +196,9 @@ Successful JSON payloads retain their existing contracts:
 
 | Code | Meaning |
 | --- | --- |
-| `0` | Success; a plan is feasible. |
-| `2` | Infeasible or resource-limited; no reservation was created. |
-| `3` | Execution failed, was cancelled, or timed out. |
+| `0` | Success; a plan is feasible or an evolution candidate was selected. |
+| `2` | Infeasible, resource-limited or no architecture candidate was executable; no reservation was created. |
+| `3` | Execution failed, was cancelled, timed out, or evolution attempted execution but no candidate succeeded. |
 | `64` | Invalid usage. |
 | `70` | Internal failure. |
 

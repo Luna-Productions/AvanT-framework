@@ -31,6 +31,7 @@
 #include "avant/core/json.hpp"
 #include "logo.hpp"
 #include "avant/device/device.hpp"
+#include "avant/evolution/evolution.hpp"
 #include "avant/fabric/fabric.hpp"
 #include "avant/hardware/capabilities.hpp"
 #include "avant/runtime/execution.hpp"
@@ -148,6 +149,7 @@ void print_root_help() {
       << "  doctor       Report measured host CPU and host memory capabilities.\n"
       << "  fabric       Report or create logical AI pools backed by measured capacity.\n"
       << "  hardware     Inspect, construct and execute artificial devices.\n"
+      << "  evolve       Generate, construct, benchmark and compare architectures.\n"
       << "  plan         Evaluate a resource request against the measured host.\n"
       << "  run          Execute a real CPU workload and report measured results.\n"
       << "  completion   Print shell completion for bash, zsh or fish.\n"
@@ -170,6 +172,7 @@ void print_root_help() {
       << "  avant hardware build --profile inference --json\n"
       << "  avant hardware construct --spec architecture.json --json\n"
       << "  avant hardware execute --spec architecture.json --matrix-size 32 --json\n"
+      << "  avant evolve --workload inference --matrix-size 128 --json\n"
       << "  avant plan --cpu-cores 4 --ram-gb 16\n"
       << "  avant plan --cpu-cores 2 --ram-mb 512 --workload cpu-matmul\n"
       << "  avant plan --cpu-cores 2 --ram-mb 512 --gpu-count 1 --vram-mb 1024\n"
@@ -233,6 +236,22 @@ bool print_command_help(std::string_view command) {
         << "physical GPU acceleration.\n\n"
         << "Profiles: general, inference, training, fine-tuning. Training and\n"
         << "fine-tuning are rejected until a real accelerator backend exists.\n";
+    return true;
+  }
+  if (command == "evolve") {
+    std::cout
+        << "Usage: avant evolve [--workload ID] [--operation ID] [--dtype NAME]\n"
+        << "                     [--matrix-size N] [--threads N] [--timeout-ms N]\n"
+        << "                     [--json]\n\n"
+        << "Generate a small architecture space, construct each candidate with\n"
+        << "the artificial hardware construction engine, execute real local\n"
+        << "workloads, and select the fastest measured candidate. This command is\n"
+        << "experimental: it is a rule-based architecture search, not an\n"
+        << "autotuner, and it never reports software GPU execution as physical\n"
+        << "GPU acceleration.\n\n"
+        << "Workload labels: general, inference, training, fine-tuning,\n"
+        << "attention, memory-intensive. Only matmul with uint64 is executable\n"
+        << "in this build.\n";
     return true;
   }
   if (command == "plan") {
@@ -419,8 +438,10 @@ std::string human_bytes(std::uint64_t bytes) {
   out << std::fixed << std::setprecision(1);
   if (bytes >= static_cast<std::uint64_t>(kGiB)) {
     out << static_cast<double>(bytes) / kGiB << " GiB";
-  } else {
+  } else if (bytes >= static_cast<std::uint64_t>(kMiB)) {
     out << static_cast<double>(bytes) / kMiB << " MiB";
+  } else {
+    out << static_cast<double>(bytes) / 1024.0 << " KiB";
   }
   return out.str();
 }
@@ -873,7 +894,7 @@ _avant() {
   cur="${COMP_WORDS[COMP_CWORD]}"
   prev="${COMP_WORDS[COMP_CWORD-1]}"
   if [[ ${COMP_CWORD} -eq 1 ]]; then
-    COMPREPLY=( $(compgen -W "doctor fabric hardware plan run completion help version" -- "${cur}") )
+    COMPREPLY=( $(compgen -W "doctor fabric hardware evolve plan run completion help version" -- "${cur}") )
     return 0
   fi
   case "${prev}" in
@@ -897,7 +918,7 @@ complete -F _avant avant
     std::cout << R"(#compdef avant
 _avant() {
   _arguments -C \
-    '1:command:(doctor fabric hardware plan run completion help version)' \
+    '1:command:(doctor fabric hardware evolve plan run completion help version)' \
     '*::arg:->args'
   case $state in
     args)
@@ -905,6 +926,7 @@ _avant() {
         completion) _values 'shell' bash zsh fish ;;
         plan) _arguments '--workload=[workload]' '--operation=[operation]' '--framework=[framework]' '--cpu-cores=[CPU cores]' '--ram-gb=[RAM GiB]' '--ram-mb=[RAM MiB]' '--gpu-count=[GPU count]' '--vram-gb=[VRAM GiB]' '--vram-mb=[VRAM MiB]' '--request=[request JSON]' '--json[emit JSON]' '--no-color[accepted; output is monochrome]' ;;
         fabric) _arguments 'create[create artificial hardware]' '--spec=[hardware definition]' '--json[emit JSON]' '--no-color[accepted; output is monochrome]' ;;
+        evolve) _arguments '--workload=[workload class]' '--operation=[operation]' '--dtype=[dtype]' '--matrix-size=[matrix size]' '--threads=[target threads]' '--timeout-ms=[timeout]' '--json[emit JSON]' '--no-color[accepted; output is monochrome]' ;;
         hardware) _arguments 'profiles[list hardware profiles]' 'construct[compile an architecture]' 'compile[compile an architecture]' 'execute[construct and execute]' 'build[validate a hardware profile]' '--spec=[hardware definition]' '--profile=[profile]' '--profile-file=[profile JSON]' '--cpu-cores=[CPU cores]' '--ram-gb=[RAM GiB]' '--ram-mb=[RAM MiB]' '--gpu-count=[GPU count]' '--vram-gb=[VRAM GiB]' '--vram-mb=[VRAM MiB]' '--operation=[operation]' '--dtype=[dtype]' '--queue=[queue id]' '--json[emit JSON]' '--no-color[accepted; output is monochrome]' ;;
         run) _arguments '--workload=[workload]' '--matrix-size=[matrix size]' '--threads=[threads]' '--ram-mb=[RAM MiB]' '--timeout-ms=[timeout]' '--json[emit JSON]' '--no-color[accepted; output is monochrome]' ;;
         *) _arguments '--json[emit JSON]' '--format=[text or json]' '--no-color[accepted; output is monochrome]' '--logo[print ASCII logo]' ;;
@@ -919,13 +941,19 @@ _avant "$@"
   if (shell == "fish") {
     std::cout << R"(# fish completion for avant
 complete -c avant -f
-complete -c avant -n '__fish_use_subcommand' -a 'doctor fabric hardware plan run completion help version'
+complete -c avant -n '__fish_use_subcommand' -a 'doctor fabric hardware evolve plan run completion help version'
 complete -c avant -l json -d 'Emit JSON'
 complete -c avant -l format -r -a 'text json' -d 'Output format'
 complete -c avant -l no-color -d 'Accepted; output is monochrome'
 complete -c avant -l logo -d 'Print ASCII logo'
 complete -c avant -l help -s h -d 'Show help'
 complete -c avant -l version -s V -d 'Show version'
+complete -c avant -n '__fish_seen_subcommand_from evolve' -l workload -r -a 'general inference training fine-tuning attention memory-intensive' -d 'Workload class'
+complete -c avant -n '__fish_seen_subcommand_from evolve' -l operation -r -d 'AI operation'
+complete -c avant -n '__fish_seen_subcommand_from evolve' -l dtype -r -d 'Data type'
+complete -c avant -n '__fish_seen_subcommand_from evolve' -l matrix-size -r -d 'Matrix size'
+complete -c avant -n '__fish_seen_subcommand_from evolve' -l threads -r -d 'Target threads'
+complete -c avant -n '__fish_seen_subcommand_from evolve' -l timeout-ms -r -d 'Timeout milliseconds'
 complete -c avant -n '__fish_seen_subcommand_from plan' -l workload -r -a 'cpu-matmul' -d 'Workload'
 complete -c avant -n '__fish_seen_subcommand_from plan' -l framework -r -a 'native-cli' -d 'Framework'
 complete -c avant -n '__fish_seen_subcommand_from plan' -l cpu-cores -r -d 'CPU cores'
@@ -1060,6 +1088,218 @@ int command_fabric(const Invocation& invocation) {
                 invocation.global, kExitUsage);
   }
   return emit(avant::create_fabric(definition.value()));
+}
+
+void print_evolution(const avant::EvolutionReport& report, const Style& style) {
+  std::cout << style.title("AvanT architectural evolution") << "\n";
+  print_kv({{"Maturity", report.maturity},
+            {"Workload", report.request.workload},
+            {"Operation", report.request.operation},
+            {"Dtype", report.request.dtype},
+            {"Matrix", std::to_string(report.request.matrix_size) + " x " +
+                           std::to_string(report.request.matrix_size)},
+            {"Effective cores", format_units(report.analysis.effective_cores)},
+            {"Effective memory", human_bytes(report.analysis.effective_memory_bytes)},
+            {"Working set", human_bytes(report.analysis.working_set_bytes)},
+            {"Reference", report.reference_candidate.empty()
+                              ? "-"
+                              : report.reference_candidate},
+            {"Selected", report.selected_candidate.empty()
+                             ? "none"
+                             : report.selected_candidate},
+            {"Measured speedup", report.selected_speedup > 0.0
+                                     ? format_units(report.selected_speedup) + "x"
+                                     : "-"}},
+           style);
+  std::cout << "\n" << style.bold("Workload analysis") << "\n";
+  for (const auto& observation : report.analysis.observations) {
+    std::cout << "  " << style.dim("-") << " " << observation << "\n";
+  }
+
+  std::cout << "\n" << style.bold("Candidate architectures") << "\n";
+  const auto speedup_text = [](double speedup) {
+    if (speedup <= 0.0) {
+      return std::string("-");
+    }
+    std::ostringstream out;
+    out << std::fixed << std::setprecision(2) << speedup << "x";
+    return out.str();
+  };
+  std::vector<std::vector<std::string>> rows;
+  for (const auto& candidate : report.candidates) {
+    rows.push_back({candidate.id, candidate.strategy, candidate.kind,
+                    candidate.executable ? "yes" : "no",
+                    candidate.succeeded ? "yes" : "no",
+                    candidate.wall_time_us == 0
+                        ? "-"
+                        : std::to_string(candidate.wall_time_us),
+                    speedup_text(candidate.speedup_vs_reference)});
+  }
+  print_table({"ID", "STRATEGY", "KIND", "EXEC", "RUN", "WALL_US", "SPEEDUP"},
+              rows, style);
+  if (!report.selection_reason.empty()) {
+    std::cout << "\n" << report.selection_reason << "\n";
+  }
+
+  if (!report.bottlenecks.empty()) {
+    std::cout << "\n" << style.bold("Bottlenecks") << "\n";
+    for (const auto& bottleneck : report.bottlenecks) {
+      std::cout << "  " << style.dim("-") << " " << style.bold(bottleneck.category)
+                << ": " << bottleneck.detail << "\n";
+      if (!bottleneck.evidence.empty()) {
+        std::cout << "      " << style.dim(bottleneck.evidence) << "\n";
+      }
+    }
+  }
+  if (!report.recommendations.empty()) {
+    std::cout << "\n" << style.bold("Recommendations") << "\n";
+    for (const auto& recommendation : report.recommendations) {
+      std::cout << "  " << style.dim("-") << " " << recommendation << "\n";
+    }
+  }
+  if (!report.limitations.empty()) {
+    std::cout << "\n" << style.bold("Limitations") << "\n";
+    for (const auto& limitation : report.limitations) {
+      std::cout << "  " << style.dim("-") << " " << limitation << "\n";
+    }
+  }
+}
+
+int command_evolve(const Invocation& invocation) {
+  avant::EvolutionRequest request;
+  bool have_workload = false;
+  bool have_operation = false;
+  bool have_dtype = false;
+  bool have_matrix = false;
+  bool have_threads = false;
+  bool have_timeout = false;
+
+  for (std::size_t index = 0; index < invocation.args.size(); ++index) {
+    const auto arg = invocation.args[index];
+    if (!arg.starts_with("--")) {
+      return fail("evolve", "usage",
+                  "unexpected evolve argument: " + std::string(arg),
+                  invocation.global, kExitUsage);
+    }
+    if (arg != "--workload" && arg != "--operation" && arg != "--dtype" &&
+        arg != "--matrix-size" && arg != "--threads" &&
+        arg != "--timeout-ms") {
+      return fail("evolve", "usage", "unknown evolve option: " + std::string(arg),
+                  invocation.global, kExitUsage);
+    }
+    if (index + 1 >= invocation.args.size()) {
+      return fail("evolve", "usage", "missing value for " + std::string(arg),
+                  invocation.global, kExitUsage);
+    }
+    const auto value_text = invocation.args[++index];
+    if (value_text.empty()) {
+      return fail("evolve", "usage",
+                  std::string(arg) + " requires a non-empty value",
+                  invocation.global, kExitUsage);
+    }
+    if (arg == "--workload") {
+      if (have_workload) {
+        return fail("evolve", "usage",
+                    "--workload may only be specified once", invocation.global,
+                    kExitUsage);
+      }
+      if (value_text != "general" && value_text != "inference" &&
+          value_text != "training" && value_text != "fine-tuning" &&
+          value_text != "attention" && value_text != "memory-intensive") {
+        return fail("evolve", "usage",
+                    "unknown workload class: " + std::string(value_text),
+                    invocation.global, kExitUsage);
+      }
+      request.workload = std::string(value_text);
+      have_workload = true;
+      continue;
+    }
+    if (arg == "--operation") {
+      if (have_operation) {
+        return fail("evolve", "usage",
+                    "--operation may only be specified once", invocation.global,
+                    kExitUsage);
+      }
+      request.operation = std::string(value_text);
+      have_operation = true;
+      continue;
+    }
+    if (arg == "--dtype") {
+      if (have_dtype) {
+        return fail("evolve", "usage",
+                    "--dtype may only be specified once", invocation.global,
+                    kExitUsage);
+      }
+      request.dtype = std::string(value_text);
+      have_dtype = true;
+      continue;
+    }
+    std::uint64_t value = 0;
+    if (!parse_uint(value_text, value)) {
+      return fail("evolve", "usage",
+                  "invalid value for " + std::string(arg) + ": " +
+                      std::string(value_text),
+                  invocation.global, kExitUsage);
+    }
+    if (arg == "--matrix-size") {
+      if (have_matrix) {
+        return fail("evolve", "usage",
+                    "--matrix-size may only be specified once",
+                    invocation.global, kExitUsage);
+      }
+      if (value < 2 || value > UINT_MAX) {
+        return fail("evolve", "usage",
+                    "--matrix-size must be between 2 and " +
+                        std::to_string(UINT_MAX),
+                    invocation.global, kExitUsage);
+      }
+      request.matrix_size = static_cast<unsigned>(value);
+      have_matrix = true;
+    } else if (arg == "--threads") {
+      if (have_threads) {
+        return fail("evolve", "usage",
+                    "--threads may only be specified once", invocation.global,
+                    kExitUsage);
+      }
+      if (value == 0 || value > UINT_MAX) {
+        return fail("evolve", "usage",
+                    "--threads must be between 1 and " +
+                        std::to_string(UINT_MAX),
+                    invocation.global, kExitUsage);
+      }
+      request.target_threads = static_cast<unsigned>(value);
+      have_threads = true;
+    } else {
+      if (have_timeout) {
+        return fail("evolve", "usage",
+                    "--timeout-ms may only be specified once",
+                    invocation.global, kExitUsage);
+      }
+      request.timeout_ms = value;
+      have_timeout = true;
+    }
+  }
+
+  auto report = avant::evolve_architecture(request);
+  if (!report.ok()) {
+    return fail("evolve", "internal",
+                "architecture evolution failed: " +
+                    report.status().to_string(),
+                invocation.global, kExitInternal);
+  }
+  if (invocation.global.json) {
+    std::cout << avant::to_json(report.value()) << "\n";
+  } else {
+    print_evolution(report.value(), make_style(invocation.global));
+  }
+  if (!report.value().selected_candidate.empty()) {
+    return kExitOk;
+  }
+  bool attempted_execution = false;
+  for (const auto& candidate : report.value().candidates) {
+    attempted_execution = attempted_execution || candidate.executed;
+  }
+  return attempted_execution ? kExitExecutionFailed : kExitInfeasible;
 }
 
 int command_hardware_construction(const Invocation& invocation,
@@ -2056,6 +2296,9 @@ int main(int argc, char** argv) {
   }
   if (invocation.command == "hardware") {
     return command_hardware(invocation);
+  }
+  if (invocation.command == "evolve") {
+    return command_evolve(invocation);
   }
 
   if (invocation.command == "run") {

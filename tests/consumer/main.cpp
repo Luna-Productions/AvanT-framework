@@ -3,6 +3,7 @@
 
 #include "avant/construction/construction.hpp"
 #include "avant/device/device.hpp"
+#include "avant/evolution/evolution.hpp"
 
 int main() {
   auto devices = avant::discover_devices();
@@ -51,8 +52,18 @@ int main() {
     std::cerr << "architecture execution failed\n";
     return 1;
   }
+  avant::EvolutionRequest evolution_request;
+  evolution_request.workload = "inference";
+  evolution_request.matrix_size = 16;
+  evolution_request.target_threads = 1;
+  auto evolution = avant::evolve_architecture(evolution_request);
+  if (!evolution.ok() || evolution.value().selected_candidate.empty()) {
+    std::cerr << "architecture evolution failed\n";
+    return 1;
+  }
   std::cout << report.devices.size() << " devices, " << executable
             << " executable; constructed and executed "
-            << compiled.value().id << "\n";
+            << compiled.value().id << "; evolved "
+            << evolution.value().selected_candidate << "\n";
   return executable == 0 ? 1 : 0;
 }

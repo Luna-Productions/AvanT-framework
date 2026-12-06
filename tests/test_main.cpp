@@ -15,6 +15,7 @@
 #include "avant/core/status.hpp"
 #include "avant/core/time.hpp"
 #include "avant/device/device.hpp"
+#include "avant/evolution/evolution.hpp"
 #include "avant/fabric/fabric.hpp"
 #include "avant/hardware/capabilities.hpp"
 #include "avant/hardware/cgroup.hpp"
@@ -1400,6 +1401,121 @@ void test_requests() {
   expect(!avant::parse_request("{").ok(), "malformed request is rejected");
 }
 
+void test_evolution_engine() {
+  avant::EvolutionRequest request;
+  request.workload = "inference";
+  request.matrix_size = 32;
+  request.target_threads = 2;
+  auto analysis = avant::analyze_workload(request);
+  expect(analysis.ok(), "workload analysis succeeds");
+  if (analysis.ok()) {
+    expect(analysis.value().operation_executable,
+           "matmul/uint64 is executable for evolution");
+    expect(analysis.value().working_set_bytes > 0,
+           "workload analysis estimates a working set");
+    expect(!analysis.value().observations.empty(),
+           "workload analysis explains its assumptions");
+    const auto candidates = avant::generate_candidates(analysis.value());
+    expect(candidates.size() >= 3, "evolution generates multiple candidates");
+    bool has_reference = false;
+    bool has_parallel = false;
+    bool has_tensor = false;
+    for (const auto& candidate : candidates) {
+      has_reference = has_reference || candidate.id == "reference-serial";
+      has_parallel = has_parallel || candidate.id == "parallel-cpu";
+      has_tensor = has_tensor || candidate.id == "tensor-software-gpu";
+      expect(!candidate.id.empty() && !candidate.strategy.empty(),
+             "candidate has id and strategy");
+      expect(candidate.spec.schema == avant::kArchitectureSchema,
+             "candidate uses the architecture schema");
+    }
+    expect(has_reference, "candidate space includes a serial reference");
+    expect(has_parallel, "candidate space includes a parallel CPU candidate");
+    expect(has_tensor, "candidate space includes a software tensor candidate");
+  }
+
+  auto memory_request = request;
+  memory_request.workload = "memory-intensive";
+  auto memory_analysis = avant::analyze_workload(memory_request);
+  expect(memory_analysis.ok(), "memory-intensive workload analysis succeeds");
+  if (memory_analysis.ok()) {
+    const auto memory_candidates =
+        avant::generate_candidates(memory_analysis.value());
+    bool has_hierarchical = false;
+    for (const auto& candidate : memory_candidates) {
+      has_hierarchical =
+          has_hierarchical || candidate.id == "hierarchical-host";
+    }
+    expect(has_hierarchical,
+           "memory-intensive candidate space includes a hierarchy probe");
+  }
+
+  auto report = avant::evolve_architecture(request);
+  expect(report.ok(), "architecture evolution succeeds");
+  if (report.ok()) {
+    expect(report.value().schema == avant::kEvolutionSchema,
+           "evolution report uses avant.evolution/v1");
+    expect(report.value().maturity == "experimental",
+           "evolution report is labeled experimental");
+    expect(!report.value().candidates.empty(),
+           "evolution reports candidate measurements");
+    expect(!report.value().selected_candidate.empty(),
+           "evolution selects a measured candidate");
+    expect(report.value().selected_speedup >= 1.0,
+           "selected candidate is not slower than the serial reference");
+    bool any_success = false;
+    for (const auto& candidate : report.value().candidates) {
+      any_success = any_success || candidate.succeeded;
+      if (candidate.succeeded) {
+        expect(candidate.wall_time_us > 0,
+               "successful candidate reports measured wall time");
+        expect(candidate.working_set_bytes > 0,
+               "successful candidate reports a working set");
+      }
+    }
+    expect(any_success, "at least one candidate executes successfully");
+    expect(!report.value().bottlenecks.empty(),
+           "evolution reports bottlenecks");
+    expect(!report.value().limitations.empty(),
+           "evolution states its limitations");
+    const std::string json = avant::to_json(report.value());
+    expect(json.find("\"schema\": \"avant.evolution/v1\"") !=
+               std::string::npos,
+           "evolution JSON includes the schema");
+    expect(json.find("\"maturity\": \"experimental\"") !=
+               std::string::npos,
+           "evolution JSON labels maturity");
+  }
+
+  avant::EvolutionRequest unsupported;
+  unsupported.workload = "attention";
+  unsupported.operation = "attention";
+  unsupported.matrix_size = 32;
+  unsupported.target_threads = 1;
+  auto rejected = avant::evolve_architecture(unsupported);
+  expect(rejected.ok(), "unsupported operation still produces a report");
+  if (rejected.ok()) {
+    expect(rejected.value().selected_candidate.empty(),
+           "unsupported operation selects no architecture");
+    bool any_success = false;
+    for (const auto& candidate : rejected.value().candidates) {
+      any_success = any_success || candidate.succeeded;
+    }
+    expect(!any_success, "unsupported operation executes no candidate");
+    expect(!rejected.value().bottlenecks.empty(),
+           "unsupported operation reports a bottleneck");
+    if (!rejected.value().bottlenecks.empty()) {
+      expect(rejected.value().bottlenecks.front().category == "operation",
+             "unsupported operation reports the operation bottleneck");
+    }
+  }
+
+  avant::EvolutionRequest invalid;
+  invalid.matrix_size = 1;
+  expect(!avant::analyze_workload(invalid).ok(),
+         "evolution rejects an invalid matrix size");
+}
+
 }  // namespace
 
 int main() {
@@ -1411,6 +1527,7 @@ int main() {
   test_artificial_hardware();
   test_artificial_devices();
   test_construction_engine();
+  test_evolution_engine();
   test_profiles_and_builder();
   test_memory_engine();
   test_reservations();

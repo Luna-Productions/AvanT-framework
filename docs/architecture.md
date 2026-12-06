@@ -3,9 +3,10 @@
 **Status:** the `core`, `hardware` (Linux effective CPU/memory), `memory` (host domain),
 `scheduler` (operation/workload registry, request documents and advisory feasibility),
 `fabric`, `device` (artificial device model, profiles and builder), `construction`
-(`avant.architecture/v1` composition, registry and execution validation) and `runtime` (CPU
-lifecycle, cancellation, timeout and process-local reservations) slices exist. A real GPU
-backend, profiler, daemon and distributed execution remain proposed or research work.
+(`avant.architecture/v1` composition, registry and execution validation), `evolution`
+(experimental candidate construction and measured comparison) and `runtime` (CPU lifecycle,
+cancellation, timeout and process-local reservations) slices exist. A real GPU backend,
+profiler, daemon and distributed execution remain proposed or research work.
 
 ## 1. Design goals
 
@@ -21,6 +22,7 @@ backend, profiler, daemon and distributed execution remain proposed or research 
 flowchart TD
     API["API / CLI / agent"] --> Builder
     API --> Construction
+    API --> Evolution
     API --> Runtime
     API --> Profiler
 
@@ -31,6 +33,9 @@ flowchart TD
     Construction --> Runtime
     Construction --> Memory
     Construction --> Backends
+    Evolution --> Construction
+    Evolution --> Runtime
+    Evolution --> Profiler
     Fabric --> Hardware
     Device --> Fabric
     Device --> Scheduler
@@ -43,6 +48,7 @@ flowchart TD
     Backends --> Memory
     Profiler --> Runtime
     Profiler --> Hardware
+    Evolution --> Core
 
     Hardware --> Core
     Memory --> Core
@@ -66,6 +72,7 @@ vendor SDKs, but no vendor SDK is exposed through a public AvanT header.
 | `scheduler` | Requirement validation, operations, feasibility, placement, reservations | `core`, `hardware` | Operation/workload registry, request validation and advisory planner; process-local reservations live in runtime |
 | `device` | Artificial device model, capabilities, profiles, builder | `core`, `hardware`, `fabric`, `scheduler` | CPU device report, profile registry and CPU-valid builder implemented; GPU device is unavailable |
 | `construction` | `avant.architecture/v1` parsing, processing units, memory/interconnect composition, registry and execution validation | `core`, `device`, `memory`, `runtime`, `backends` | CPU-backed devices and software GPUs implemented; physical GPU construction unavailable |
+| `evolution` | Workload analysis, candidate architecture generation, measured comparison, bottleneck report and selection | `core`, `construction`, `runtime`, `scheduler` | Experimental rule-based engine; real CPU measurements only |
 | `runtime` | Sessions, execution lifecycle, cancellation, events | `core`, `hardware`, `memory`, `scheduler`, `backends` | CPU lifecycle, cancellation, timeout and process-local reservations implemented |
 | `backends` | CPU, CUDA, Vulkan, HIP, SYCL execution adapters | `core`, `hardware`, `memory` | CPU matrix backend implemented; CUDA/HIP/Vulkan/SYCL are unavailable interfaces |
 | `profiler` | Metrics, traces, bottleneck analysis, recommendations | `core`, `runtime`, `hardware` | Process-local timing/RSS only; profiler proposed |
@@ -84,11 +91,13 @@ CPU and GPU are backend families, not separate copies of the scheduler, memory e
 runtime. They live under `backends/cpu`, `backends/cuda`, `backends/vulkan`, `backends/hip`
 and `backends/sycl`. This keeps one resource model and one execution lifecycle.
 
-### Why profiler and builder are postponed
+### Why the profiler and distributed builder are postponed
 
-A profiler without a runtime produces invented metrics. A builder without a stable plan schema
-produces a configuration language that changes as soon as execution semantics are known. Both
-remain in the architecture, but their first implementation follows a working execution path.
+A profiler without a runtime produces invented metrics. The CPU builder and construction engine
+now have a working execution path, but a distributed builder without a topology and capacity
+contract would encode assumptions that change as soon as remote execution is real. The profiler
+and the distributed layer remain in the architecture; their first implementation follows
+measured execution and an explicit topology contract.
 
 ## 3. Resource model
 

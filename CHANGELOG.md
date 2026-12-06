@@ -39,6 +39,16 @@ project uses semantic versioning.
 - Behavioral construction tests for valid composition, rejection, real execution, memory
   limits, registration, timeout cleanup and installed consumers.
 - `docs/construction-engine.md`.
+- Experimental Architectural Evolution Engine: `avant evolve` analyzes measured local capacity,
+  generates a rule-based candidate space, constructs and executes each candidate, and selects
+  the fastest measured result.
+- `avant.evolution/v1` report with candidate composition, real wall-time/checksum evidence,
+  rejection reasons, bottleneck categories, recommendations and explicit limitations.
+- Evolution candidates: serial reference, parallel CPU, software tensor GPU, wide software GPU
+  and an optional hierarchical host-memory probe for memory-intensive workloads.
+- Unit and CLI tests for evolution success, unsupported operation and usage errors, plus CI JSON
+  validation.
+- `docs/artificial-computing-architecture.md` and `docs/evolution-engine.md`.
 - `avant plan --operation ID` and additive `request.operation` in `avant.plan/v1`.
 - `avant.execution/v1` reports `device_id`, `backend` and `provenance`.
 - `docs/artificial-hardware.md`.

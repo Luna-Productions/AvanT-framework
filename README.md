@@ -6,8 +6,8 @@
 
 **AvanT Compute Framework**
 
-An independent C++ framework for discovering, configuring, allocating and coordinating
-compute resources for AI workloads.
+An independent C++ framework for discovering, constructing, measuring and evolving
+artificial computing architectures for AI workloads.
 
 Maintained by **Neko AI**.
 
@@ -24,11 +24,12 @@ Maintained by **Neko AI**.
 ## Status
 
 This repository is at the **0.3.0 artificial compute fabric** milestone plus an unreleased
-AI-native artificial hardware foundation and construction engine: a versioned device model,
-operation registry, hardware profiles, builder validation, `avant.architecture/v1` composition,
-software-defined CPU and software-GPU devices, and an inspection/execution CLI. It contains a
-tested capability-discovery, feasibility, logical-fabric and CPU execution core, not a complete
-compute runtime.
+AI-native artificial hardware foundation, construction engine and experimental Architectural
+Evolution Engine: a versioned device model, operation registry, hardware profiles, builder
+validation, `avant.architecture/v1` composition, software-defined CPU and software-GPU devices,
+measured candidate comparison, and an inspection/execution CLI. It contains a tested
+capability-discovery, feasibility, logical-fabric and CPU execution core, not a complete
+compute runtime or distributed system.
 
 | Area | Status | Current evidence |
 | --- | --- | --- |
@@ -48,11 +49,12 @@ compute runtime.
 | Hardware profiles and builder | **Implemented for CPU-valid profiles** | `avant.profile/v1`, `avant.build/v1`; training and fine-tuning rejected without a GPU |
 | Artificial hardware construction engine | **Implemented for CPU-backed devices** | `avant.architecture/v1`, `avant.compiled/v1`, `avant hardware construct` / `execute` |
 | Artificial software GPU | **Implemented as CPU-backed software execution** | `software_emulation: true`; no VRAM or GPU acceleration claimed |
+| Architectural Evolution Engine | **Experimental** | `avant evolve`, `avant.evolution/v1`; rule-based candidates, real measured execution and selection |
 | Physical GPU discovery and execution | **Proposed** | `gpu:0` is unavailable; no real backend or hardware tests |
 | Pinned, device, unified and peer memory | **Unavailable by design** | Reported as unavailable with zero capacity |
 | Profiler and compute builder | **Partially implemented** | Construction engine compiles software devices; profiler remains proposed |
 | C ABI and local daemon | **Proposed** | Contract sketch in `docs/api-contracts.md` |
-| Distributed execution | **Research required** | No implementation |
+| Distributed artificial capacity and execution | **Research required** | No multi-node capacity, topology, remote memory or distributed execution implementation |
 | Creating physical compute capacity | **Not feasible under the project assumptions** | Explicitly out of scope |
 
 The capability report names the GPU backend as unavailable. A GPU request is rejected
@@ -117,6 +119,21 @@ Construct and execute a software-defined artificial device:
 
 The software GPU executes through the CPU backend and is reported as software emulation,
 never as physical GPU acceleration. See [docs/construction-engine.md](docs/construction-engine.md).
+
+Compare constructed architectures with real local measurements:
+
+```bash
+./build/dev/avant evolve --workload inference --matrix-size 128
+./build/dev/avant evolve --workload inference --matrix-size 128 --json
+./build/dev/avant evolve --workload attention --operation attention --matrix-size 64
+```
+
+The evolution engine is experimental. It generates a small rule-based candidate space,
+constructs and executes every executable candidate, and selects the fastest measured result.
+It does not claim that the winner is universally optimal, and it does not turn CPU-backed
+software execution into GPU performance. See
+[docs/evolution-engine.md](docs/evolution-engine.md) and
+[docs/artificial-computing-architecture.md](docs/artificial-computing-architecture.md).
 
 Evaluate a CPU/RAM request against the current host:
 

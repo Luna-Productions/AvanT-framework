@@ -244,7 +244,17 @@ Exit codes:
 - `64`: usage or document error;
 - `70`: internal failure.
 
-## 11. Tests and evidence
+## 11. Use by the Architectural Evolution Engine
+
+The experimental `avant evolve` command uses this engine directly: it generates an
+`ArchitectureSpec`, calls `compile_architecture`, registers executable candidates in a
+`DeviceRegistry`, executes them with `execute_device`, and compares the measured results. The
+construction engine remains the only device-composition path; evolution does not bypass
+validation or create a second execution stack.
+
+See [evolution-engine.md](evolution-engine.md).
+
+## 12. Tests and evidence
 
 Behavioral tests cover:
 
@@ -262,7 +272,7 @@ Behavioral tests cover:
 See `tests/test_main.cpp`, `tests/fixtures/architecture-*.json` and the
 `avant_architecture_*` CTest entries.
 
-## 12. Phase status
+## 13. Phase status
 
 | Phase | Status |
 | --- | --- |
@@ -273,7 +283,7 @@ See `tests/test_main.cpp`, `tests/fixtures/architecture-*.json` and the
 | 5. Hardware compilation/composition pipeline | Implemented as software composition |
 | 6. Physical GPU backend and distributed construction | Not implemented |
 
-## 13. Limitations
+## 14. Limitations
 
 - Only `matmul` with `uint64` has a real execution path.
 - Vector, reduction and transform units are structural placeholders.

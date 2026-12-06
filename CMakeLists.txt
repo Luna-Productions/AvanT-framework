@@ -101,6 +101,14 @@ set_target_properties(avant_construction PROPERTIES EXPORT_NAME construction)
 target_link_libraries(avant_construction PUBLIC avant_device avant_runtime)
 avant_set_warnings(avant_construction)
 
+add_library(avant_evolution
+  src/evolution/engine.cpp
+)
+add_library(AvanT::evolution ALIAS avant_evolution)
+set_target_properties(avant_evolution PROPERTIES EXPORT_NAME evolution)
+target_link_libraries(avant_evolution PUBLIC avant_construction)
+avant_set_warnings(avant_evolution)
+
 add_library(avant_cli_logo STATIC tools/avant/logo.cpp)
 target_include_directories(avant_cli_logo
   PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/tools/avant
@@ -111,7 +119,7 @@ avant_set_warnings(avant_cli_logo)
 add_executable(avant tools/avant/main.cpp)
 set_target_properties(avant PROPERTIES EXPORT_NAME cli)
 target_link_libraries(avant PRIVATE avant_scheduler avant_runtime avant_fabric
-  avant_device avant_construction avant_cli_logo)
+  avant_device avant_construction avant_evolution avant_cli_logo)
 avant_set_warnings(avant)
 
 if(AVANT_BUILD_TESTS)
@@ -120,7 +128,7 @@ if(AVANT_BUILD_TESTS)
 endif()
 
 install(TARGETS avant_core avant_hardware avant_scheduler avant_runtime avant_fabric
-  avant_device avant_construction avant
+  avant_device avant_construction avant_evolution avant
   EXPORT AvanTTargets
   RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
   LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}

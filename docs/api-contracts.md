@@ -469,6 +469,84 @@ configuration was validated; `state: configured` means it has not executed yet.
 `processing_unit`, `memory_space` and `software_emulation` when the request is launched
 through a compiled device.
 
+## 4.7 `avant.evolution/v1` (experimental)
+
+The Architectural Evolution Engine emits a measured candidate report. It is experimental:
+candidate generation and selection are rule-based, and only `matmul` with `uint64` currently
+executes. A report with an empty `selected_candidate` means no architecture was selected.
+
+```json
+{
+  "schema": "avant.evolution/v1",
+  "generated_at": "2026-12-05T00:00:00Z",
+  "maturity": "experimental",
+  "request": {
+    "workload": "inference",
+    "operation": "matmul",
+    "dtype": "uint64",
+    "matrix_size": 128,
+    "target_threads": 0,
+    "timeout_ms": 0
+  },
+  "analysis": {
+    "workload_class": "inference",
+    "operation": "matmul",
+    "dtype": "uint64",
+    "matrix_size": 128,
+    "target_threads": 4,
+    "effective_cores": 4.0,
+    "effective_memory_bytes": 14022103040,
+    "working_set_bytes": 393216,
+    "operation_registered": true,
+    "operation_executable": true,
+    "backend_available": true,
+    "parallel_opportunity": true,
+    "observations": ["Measured 4 effective CPU core(s); ..."]
+  },
+  "reference_candidate": "reference-serial",
+  "selected_candidate": "parallel-cpu",
+  "selection_reason": "Selected 'parallel-cpu' because it produced the lowest measured wall time ...",
+  "selected_speedup": 1.23,
+  "candidates": [
+    {
+      "id": "parallel-cpu",
+      "strategy": "parallel-reference",
+      "rationale": "Single matrix unit with multiple worker threads ...",
+      "kind": "cpu",
+      "backend": "cpu-matmul",
+      "state": "completed",
+      "compiled": true,
+      "executable": true,
+      "executed": true,
+      "succeeded": true,
+      "worker_threads": 4,
+      "wall_time_us": 1000,
+      "cpu_time_us": 900,
+      "checksum": 123456789,
+      "working_set_bytes": 393216,
+      "speedup_vs_reference": 1.23,
+      "reasons": [],
+      "warnings": []
+    }
+  ],
+  "bottlenecks": [
+    {
+      "category": "backend-homogeneity",
+      "detail": "Every successful candidate uses the same cpu-matmul backend ...",
+      "evidence": "All successful candidates report backend 'cpu-matmul'."
+    }
+  ],
+  "recommendations": ["..."],
+  "limitations": ["..."]
+}
+```
+
+`candidates` is ordered by the deterministic candidate generation policy, not by speed.
+`selected_candidate` is the successful candidate with the lowest measured `wall_time_us`;
+ties prefer fewer worker threads. `speedup_vs_reference` is measured against
+`reference-serial`. If the reference fails, speedup is `0` and selection still reports the
+fastest successful candidate, if any.
+
 ## 5. `avant.plan/v1`
 
 ### 5.1 Current CLI JSON example
@@ -709,6 +787,7 @@ Rules:
 | `avant.build/v1` | Implemented (CPU-valid profiles) | Additive fields allowed; major bump for breaking |
 | `avant.architecture/v1` | Implemented (CPU/software-GPU composition) | Additive fields allowed; major bump for breaking |
 | `avant.compiled/v1` | Implemented (software composition) | Additive fields allowed; major bump for breaking |
+| `avant.evolution/v1` | Experimental | Additive fields allowed; candidate policy may change |
 | `avant.plan/v1` | Implemented | Additive fields allowed; major bump for breaking |
 | `avant.execution/v1` | Implemented (CPU) | Additive fields allowed; major bump for breaking |
 | C ABI | Proposed | `abi_version` + `struct_size` negotiation |

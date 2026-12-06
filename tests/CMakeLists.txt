@@ -1,6 +1,6 @@
 add_executable(avant_tests test_main.cpp)
 target_link_libraries(avant_tests PRIVATE avant_scheduler avant_runtime avant_fabric
-  avant_device avant_construction avant_cli_logo)
+  avant_device avant_construction avant_evolution avant_cli_logo)
 
 add_test(NAME avant_tests COMMAND avant_tests)
 add_test(NAME avant_doctor_json COMMAND avant doctor --json)
@@ -458,5 +458,33 @@ add_test(NAME avant_architecture_stdin_execute COMMAND ${CMAKE_COMMAND}
   -DARGS=hardware,execute,--spec,-,--matrix-size,32,--json
   -DSTDIN_FILE=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/architecture-cpu-v1.json
   -DEXPECTED_REGEX=avant.execution/v1
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
+
+add_test(NAME avant_evolve_json COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=evolve,--workload,inference,--matrix-size,32,--json
+  -DEXPECTED_REGEX=avant.evolution/v1
+  -DEXPECTED_NO_ANSI=1
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
+add_test(NAME avant_evolve_unsupported COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=evolve,--workload,attention,--operation,attention,--matrix-size,32,--json
+  -DEXPECTED_EXIT=2
+  "-DEXPECTED_REGEX=no executable kernel"
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
+add_test(NAME avant_evolve_usage COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=evolve,--matrix-size,1
+  -DEXPECTED_EXIT=64
+  "-DEXPECTED_REGEX=must be between 2"
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
+)
+add_test(NAME avant_evolve_help COMMAND ${CMAKE_COMMAND}
+  -DCLI=$<TARGET_FILE:avant>
+  -DARGS=help,evolve
+  -DEXPECTED_REGEX=experimental
   -P ${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake
 )

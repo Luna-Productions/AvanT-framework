@@ -207,8 +207,10 @@ Implemented now:
 - construction engine with `avant.architecture/v1`, `avant.compiled/v1`, device registration
   and execution validation;
 - CPU-backed software GPU with explicit `software_emulation: true`;
+- experimental Architectural Evolution Engine with rule-based candidates, real measured
+  execution, bottleneck reporting and selection (`avant.evolution/v1`);
 - tests for device validation, profiles, builder rejection, construction, real execution,
-  memory limits, timeout cleanup, serialization and CLI behavior.
+  memory limits, timeout cleanup, serialization, evolution and CLI behavior.
 
 Not implemented:
 
@@ -221,7 +223,10 @@ Not implemented:
 - distributed resource discovery, transport, partitioning or failure handling;
 - Python bindings (pybind11 is optional future work; CLI/JSON remain the stable interface).
 
-The next implementation phase should add a real GPU backend behind the `ExecutionBackend`
-interface, with hardware-gated correctness tests and a separate device-memory allocator. Do not
-add a GPU to the available list until it discovers and executes a test operation. See
-[construction-engine.md](construction-engine.md) for the composition and execution contracts.
+The next implementation phases should add a model-level workload graph, real attention and
+reduction kernels, a topology-aware multi-node capacity fabric, and a physical GPU backend
+behind the `ExecutionBackend` interface with hardware-gated correctness tests and a separate
+device-memory allocator. Do not add a GPU to the available list until it discovers and executes
+a test operation. See [construction-engine.md](construction-engine.md),
+[evolution-engine.md](evolution-engine.md) and
+[artificial-computing-architecture.md](artificial-computing-architecture.md).

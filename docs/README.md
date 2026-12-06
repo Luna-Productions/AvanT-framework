@@ -12,6 +12,8 @@
 | [Artificial compute fabric](fabric.md) | Logical AI pools, memory domains, provenance rules |
 | [Artificial hardware model](artificial-hardware.md) | Devices, operations, profiles, builder, memory domains and limitations |
 | [Construction engine](construction-engine.md) | `avant.architecture/v1`, processing units, memory, interconnects, compilation, software GPU and execution |
+| [Artificial computing architecture](artificial-computing-architecture.md) | Target AI-native architecture, artificial capacity fabric, evolution loop and implementation phases |
+| [Evolution engine](evolution-engine.md) | Experimental `avant.evolution/v1`, candidate generation, measured comparison, bottlenecks and selection |
 | [Ecosystem audit](ecosystem-audit-2026-12-05.md) | Verified baseline, findings, disposition, acceptance gates |
 | [Terminology](terminology.md) | Normative definitions and capacity rules |
 | [Technology evaluation](technology-evaluation.md) | Primary-source evaluation of C++, CUDA, Vulkan, HIP, SYCL, LLVM, TVM, IREE |

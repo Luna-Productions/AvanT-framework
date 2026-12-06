@@ -23,10 +23,10 @@ not a system that manufactures CPUs or GPUs. It is a system that:
 The proposed architecture is modular. The repository now implements **host and effective
 capability discovery, feasibility planning, a measured CPU matrix-multiplication runtime with
 cancellation and timeout, process-local reservations, a host-memory engine, a versioned
-request document and a CPU-backed artificial hardware construction engine**. Physical GPU
-discovery, device memory, pinned/unified/peer memory, a machine-wide reservation service,
-profiling, physical GPU construction, the C ABI, a daemon and distributed execution remain
-proposed or research work.
+request document, a CPU-backed artificial hardware construction engine and an experimental
+Architectural Evolution Engine**. Physical GPU discovery, device memory, pinned/unified/peer
+memory, a machine-wide reservation service, profiling, physical GPU construction, distributed
+capacity, the C ABI and a daemon remain proposed or research work.
 
 The most important engineering decision is to keep the abstraction boundary honest:
 
@@ -46,6 +46,7 @@ The most important engineering decision is to keep the abstraction boundary hone
 - Execution lifecycle, cancellation and recovery through backends.
 - Backend adapters for CPU and accelerators.
 - Measurement, telemetry and bottleneck analysis.
+- Experimental candidate architecture generation and measured comparison.
 - Declarative compute configuration.
 - Distributed placement only where a backend and transport make it real.
 

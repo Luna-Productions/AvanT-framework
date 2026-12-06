@@ -19,7 +19,7 @@ between measured capability and claims.
 | Check | Result |
 | --- | --- |
 | `cmake --preset dev` / build | Pass |
-| `ctest --preset dev` | 4/4 pass |
+| `ctest --preset dev` | 72/72 pass (current increment) |
 | `avant doctor --json` | Valid JSON, `avant.capabilities/v1` |
 | `avant plan` | Feasible CPU plan and fail-closed GPU plan |
 | Package install + consumer `find_package` | Pass |
@@ -38,6 +38,7 @@ between measured capability and claims.
 | P1 | No logical AI fabric contract; clients could confuse logical units with physical capacity. | No fabric module existed. | **Implemented** `avant.fabric/v1` with physical provenance, zero-capacity unavailable pools, framework adapter status and explicit limitations. |
 | P2 | `avant plan` accepted RAM/VRAM only in whole gigabytes, so a 512 MB request became 1 GB. | `main.cpp` parsed `--ram-gb`/`--vram-gb`. | **Fixed** with additive `--ram-mb`/`--vram-mb`; ZipCloud sends exact megabytes. |
 | P1 | No profiler, memory engine, builder or distributed scheduler. | Architecture marks them proposed. | Host memory engine, CPU-valid profile builder and CPU-backed construction engine implemented; profiler, physical GPU builder and distributed scheduler remain open. |
+| P2 | Architecture design was manual: the construction engine validated one supplied composition but did not compare alternatives. | `avant hardware construct` only validated the document it was given. | **Implemented (experimental):** `avant evolve` generates a rule-based candidate space, constructs and executes each candidate, compares measured wall time, reports bottlenecks and selects a result. Model-graph search and physical accelerators remain open. |
 | P2 | JSON escaping was duplicated in three modules. | `capabilities.cpp`, `planner.cpp`, `execution.cpp`. | **Fixed:** shared `avant::json` parser/serializer. |
 | P2 | Pre-1.0 package compatibility used `SameMajorVersion`, which treats all 0.x versions as compatible. | `CMakeLists.txt`. | Changed to `SameMinorVersion` for the 0.2.0 package. |
 | P2 | CI runs only Linux/GCC. | `.github/workflows/ci.yml`. | **Expanded:** GCC, Clang, ASan/UBSan, macOS, Windows and installed-package consumer. |
@@ -51,6 +52,10 @@ between measured capability and claims.
 - Added fabric tests and a `avant_fabric_json` CTest.
 - Added `docs/fabric.md`, contract documentation and terminology.
 - Added exact `--ram-mb`/`--vram-mb` plan options.
+- Added the experimental Architectural Evolution Engine (`avant evolve`,
+  `avant.evolution/v1`) over the construction engine, with measured candidate comparison,
+  bottleneck reporting and selection.
+- Added `docs/artificial-computing-architecture.md` and `docs/evolution-engine.md`.
 
 ## 5. What changed in 0.2.0
 
@@ -72,6 +77,7 @@ ctest --preset dev --output-on-failure
 ./build/dev/avant fabric --json | python3 -m json.tool
 ./build/dev/avant run --matrix-size 64 --threads 2 --json | python3 -m json.tool
 ./build/dev/avant run --matrix-size 512 --threads 1 --ram-mb 1
+./build/dev/avant evolve --workload inference --matrix-size 32 --json | python3 -m json.tool
 ```
 
 The last command exits `2` with `resource_exhausted`, because 1 MiB is below the estimated

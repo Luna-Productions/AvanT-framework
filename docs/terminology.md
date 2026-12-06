@@ -215,6 +215,38 @@ Host memory locked for direct device access. It consumes host RAM and is a finit
 Device memory accessible from another device through a supported interconnect. Peer access does
 not merge the two devices' capacities into one pool unless the backend explicitly models it.
 
+### Artificial computing architecture
+
+A composed computational design for an AI workload: processing units, memory hierarchy,
+interconnects, queues, scheduling policy, execution backend and provenance. It is not a claim
+of new physical capacity and it is executable only when every required component maps to a
+real backend or is explicitly rejected.
+
+### Workload intent
+
+A description of what an AI workload needs, such as operation, dtype, tensor shape, training
+stage, latency target or data-locality hint. Intent is not a measurement. In the current
+evolution prototype it is limited to a workload label and a matrix workload.
+
+### Candidate architecture
+
+An architecture generated for comparison. A candidate is constructed and executed only when
+its composition validates. A candidate that fails validation remains in the report with its
+rejection evidence; it is not silently removed.
+
+### Architectural Evolution Engine
+
+A measured design loop that analyzes a workload, generates candidate architectures, constructs
+them, executes real workloads, compares results and selects a candidate. The current engine is
+experimental and rule-based; it is not an autotuner or a model compiler.
+
+### Artificial capacity claim
+
+A statement about available compute, memory, interconnect or queue capacity. Every claim must
+identify its domain, provenance (`measured`, `declared`, `simulated` or `unavailable`), scope,
+amount, topology and lifetime. Aggregation must be topology-aware and must not double count
+capacity that is already represented by another claim.
+
 ## 4. Capacity rules
 
 1. A physical capacity report **MUST** identify the probe or source that produced it.
@@ -227,6 +259,11 @@ not merge the two devices' capacities into one pool unless the backend explicitl
    have passed on that backend.
 8. Effective capacity **MUST** be reported separately from physical host capacity.
 9. A process-local reservation **MUST NOT** be advertised as machine-wide.
+10. Aggregated artificial capacity **MUST NOT** exceed the sum of independently measured or
+    explicitly declared capacity, and **MUST NOT** double count a parent resource.
+11. A measured architectural comparison **MUST** retain the execution evidence, candidate
+    rejection reasons and software-emulation labels.
+12. A candidate selected by measured wall time **MUST NOT** be described as universally optimal.
 
 ## 5. Worked examples
 

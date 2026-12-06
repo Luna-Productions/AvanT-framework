@@ -1,9 +1,10 @@
 # AvanT roadmap
 
 **Status:** the 0.3.0 foundation is implemented. Effective discovery, execution lifecycle,
-process-local reservations and the host-memory engine are implemented in the unreleased
-increment. Phase 2 has a working planning handshake. GPU and later phases are proposed and
-require the decisions in
+process-local reservations, the host-memory engine, the construction engine and the
+experimental Architectural Evolution Engine are implemented in the unreleased increment.
+Phase 2 has a working planning handshake. GPU, distributed capacity and later phases are
+proposed and require the decisions in
 [integration-zipcloud.md](integration-zipcloud.md#13-decisions-requiring-approval).
 
 ## 1. Sequencing principles
@@ -171,6 +172,62 @@ configuring them.
 - A software GPU is never reported as physical GPU acceleration.
 - A configured device is not operational until an execution succeeds.
 - A failed or timed-out execution releases its resources and permits re-execution.
+
+## 4.3 Phase 2.7 — Architectural Evolution Engine (experimental)
+
+**Goal:** turn architecture construction into a measured design loop instead of a fixed
+configuration.
+
+**Implemented**
+
+- [x] Workload analysis over measured effective CPU and memory capacity.
+- [x] Rule-based candidate generation: serial reference, parallel CPU, software tensor GPU,
+  wide software GPU and an optional hierarchical-memory probe.
+- [x] Construction and real execution of every executable candidate.
+- [x] Measured wall time, checksum, working set and speedup comparison.
+- [x] Bottleneck categories for unsupported operations, parallelism, memory, emulation,
+  backend homogeneity, workload granularity and missing accelerators.
+- [x] `avant.evolution/v1` and `avant evolve`, including JSON, help and completions.
+- [x] Unit and CLI tests plus CI JSON validation.
+
+**Still open**
+
+- [ ] Model-graph and operation-DAG analysis.
+- [ ] Attention, reduction, element-wise, training and fine-tuning kernels.
+- [ ] Physical accelerator backends.
+- [ ] Search, mutation, pruning and learned cost models.
+- [ ] Durable experiment history and cross-run regression tracking.
+- [ ] Measured transfer and queue-overhead evidence.
+
+**Acceptance criteria**
+
+- At least one candidate executes and selection is based on measured wall time.
+- Unsupported workloads produce a rejection report with an operation bottleneck.
+- Software GPU candidates are labeled software emulation.
+- No benchmark value is synthesized.
+- The engine is labeled experimental in every machine-readable report.
+
+## 4.4 Phase 2.8 — Artificial capacity fabric (planned)
+
+**Goal:** compose multiple hosts, CPUs, GPUs and cloud nodes into one artificial system without
+double counting physical capacity.
+
+**Planned**
+
+- [ ] `avant.capacity/v1` local and remote capacity claims with measured/declared provenance.
+- [ ] `avant.topology/v1` links, locality, latency, bandwidth and failure domains.
+- [ ] `avant.system/v1` composed artificial systems and placement policy.
+- [ ] Distributed memory and remote execution boundaries.
+- [ ] Topology-aware scheduling and communication cost measurement.
+- [ ] ZipCloud as an infrastructure provider through versioned contracts.
+
+**Acceptance criteria**
+
+- Aggregated capacity never exceeds the sum of independently measured or explicitly declared
+  capacity.
+- Simulated and remote capacity remain distinguishable from local measured capacity.
+- A multi-node plan states its topology, placement and failure assumptions.
+- No distributed result is reported as local measured performance.
 
 ## 5. Phase 3 — First GPU backend (CUDA proposed)
 
