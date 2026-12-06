@@ -39,7 +39,7 @@ post-`1.0` backends, not reasons to hide the CPU path behind a placeholder.
 | Thread safety and lifetime | Partially audited | Registry snapshot, RAII ownership, atomic runtime state | Race tests and stress tests |
 | Resource limits | Pass | Matrix, alignment, timeout and allocation limits | Fuzz malformed documents at scale |
 | Distribution | Pass on tested platforms | Installer, npm launcher, release manifest, CI | Signatures, SBOM, ARM64 artifacts |
-| Performance evidence | Partial | Deterministic benchmarks and report fields | Repeatable benchmark harness and variance study |
+| Performance evidence | Partial | `benchmarks/run.sh`, raw per-sample JSON, median summary and report fields | Variance study and published baseline per platform |
 | Security posture | Incomplete | Fail-closed parsing, no secrets in reports | Threat model, untrusted-input limits, fuzzing |
 | Documentation truthfulness | Pass for 0.3.0 | Status tables, limitations, readiness gate | Re-audit every release |
 
@@ -59,9 +59,10 @@ post-`1.0` backends, not reasons to hide the CPU path behind a placeholder.
 4. **Freeze `v1` contract meaning.** Add golden fixtures for every report and a
    compatibility test that rejects a removed required field while accepting an
    unknown additive field.
-5. **Measure performance with a harness.** Record compiler, build type, CPU,
-   memory, thread count, warm-up, sample count and median wall time. Do not
-   publish a single-run number as a guarantee.
+5. **Establish performance evidence.** Run `benchmarks/run.sh` on each supported
+   platform, study variance, and publish baselines with compiler, build type,
+   CPU, memory, thread count, warm-up and sample count. Do not publish a
+   single-run number as a guarantee.
 6. **Complete distribution trust.** Produce Linux/macOS/Windows archives,
    checksums, SBOM and signatures. Verify install, update, downgrade and removal
    on each supported platform.
@@ -96,6 +97,7 @@ met keeps the project below `1.0.0`.
 - Added `node_count` to execution and evolution evidence.
 - Added all-operation/all-dtype execution tests and bounded benchmark generation.
 - Hardened worker-thread failure cleanup and cancellation reporting.
+- Added `benchmarks/run.sh`, raw sample capture and median summaries.
 - Added this readiness assessment and the compatibility policy.
 
 ## 6. Verification commands
