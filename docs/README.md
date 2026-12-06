@@ -2,7 +2,8 @@
 
 | Document | Purpose |
 | --- | --- |
-| [Install](install.md) | Release and source bootstrap without cloning |
+| [Install](install.md) | npm/npx, release and source bootstrap without cloning |
+| [Distribution](distribution.md) | Distribution audit, npm package family, lifecycle, security and platform status |
 | [Foundation report](foundation-report.md) | Scope, feasibility, architecture summary, milestone, risks |
 | [CLI](cli.md) | Commands, monochrome logo, JSON errors, exit codes and shell completion |
 | [Architecture](architecture.md) | Modules, resource model, lifecycle, backend contract |

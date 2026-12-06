@@ -3,6 +3,9 @@ build/
 cmake-build-*/
 compile_commands.json
 
+# Release and package staging
+dist/
+
 # Editor and tool state
 .cache/
 .clangd/

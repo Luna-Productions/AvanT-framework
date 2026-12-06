@@ -6,7 +6,30 @@ it downloads the source tarball and builds a Release install with CMake. After a
 interactive install it prints the monochrome AvanT ASCII mark. The installer never emits ANSI
 color, including in errors and warnings.
 
-## Quick install
+## npm and npx
+
+Developers who already use Node.js can run the native CLI through npm. The npm
+package is only a launcher; it contains no reimplementation of AvanT and performs
+no download at install time.
+
+```bash
+npx avant-framework doctor
+npx avant-framework@0.3.0 version
+
+npm install -g avant-framework
+avant hardware profiles
+npm update -g avant-framework
+npm uninstall -g avant-framework
+```
+
+The current npm release installs the matching platform package for Linux x86_64,
+macOS x86_64, macOS ARM64 or Windows x86_64. A Linux ARM64 package name is defined
+but not published yet. Unsupported platforms fail with a clear message and a
+pointer to the source installer. See
+[distribution.md](distribution.md) for the package family, support matrix and
+security model.
+
+## Quick install without Node
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/g3stavo73/AvanT-framework/main/install.sh | sh
@@ -28,7 +51,10 @@ curl -fsSL https://raw.githubusercontent.com/g3stavo73/AvanT-framework/main/inst
 ```
 
 The installer looks for `avant-0.3.0-<os>-<arch>.tar.gz` on the matching GitHub
-release. Supported release targets are Linux x86_64, macOS x86_64 and macOS arm64.
+release. Published installer targets are Linux x86_64, macOS x86_64 and macOS
+arm64. Linux ARM64 detection exists, but no Linux ARM64 release archive is
+published yet. Windows x86_64 uses the `avant-<version>-windows-x64.zip` archive
+or npm. Android, Termux, Windows ARM64 and musl/Alpine are not supported.
 
 ## Build from source without cloning
 
@@ -49,7 +75,9 @@ and a working `tar`.
 --from-source      Build from the source tarball instead of a release.
 --release-only     Fail if a prebuilt release archive is unavailable.
 --allow-unverified Explicitly allow a release without a usable checksum.
---dry-run          Print the selected URLs and install path only.
+--verify           Check installed files against the install manifest.
+--uninstall        Remove only files recorded by the install manifest.
+--dry-run          Print selected URLs, paths or removals only.
 --no-color         Accepted for compatibility; output is monochrome.
 ```
 
@@ -66,6 +94,7 @@ Environment overrides:
 | `AVANT_SOURCE_URL` | Direct source archive URL |
 | `AVANT_JOBS` | Parallel build jobs for a source install |
 | `AVANT_ALLOW_UNVERIFIED` | Set to `1` to opt into an unverified release |
+| `AVANT_OS`, `AVANT_ARCH` | Override platform detection for testing or cross-target dry runs |
 | `NO_COLOR` | Accepted for compatibility; output is monochrome |
 
 ## What gets installed
@@ -75,7 +104,11 @@ Environment overrides:
 <prefix>/include/avant/
 <prefix>/lib/libavant_*.a
 <prefix>/lib/cmake/AvanT/
+<prefix>/share/avant/install-manifest
 ```
+
+The manifest records the installed version, source URL and SHA-256 of every file.
+It is used by `--verify` and `--uninstall`; it is not part of the C++ package.
 
 The CMake package exports `AvanT::core`, `AvanT::hardware`, `AvanT::scheduler`,
 `AvanT::runtime` and `AvanT::fabric`. The runtime target also carries the host-memory engine
@@ -96,6 +129,12 @@ avant fabric
 avant plan --cpu-cores 2 --ram-mb 256
 ```
 
+Or verify the recorded files and hashes without running the CLI:
+
+```bash
+./install.sh --verify --prefix "$HOME/.local"
+```
+
 A GPU request is intentionally infeasible in this milestone:
 
 ```bash
@@ -114,7 +153,12 @@ avant-macos-x86_64.tar.gz
 avant-<version>-macos-x86_64.tar.gz
 avant-macos-arm64.tar.gz
 avant-<version>-macos-arm64.tar.gz
+avant-windows-x64.zip
+avant-<version>-windows-x64.zip
+avant-framework-<version>.tgz
+avant-framework-<platform>-<version>.tgz
 SHA256SUMS
+release-manifest.json
 ```
 
 Each archive also has a `.sha256` file. The installer **fails closed** when the checksum file
@@ -122,13 +166,33 @@ is missing, empty, or cannot be checked because no SHA-256 tool is available. An
 release is accepted only with the explicit `--allow-unverified` flag or
 `AVANT_ALLOW_UNVERIFIED=1`. Do not use that override in production.
 
-The release workflow builds Linux and macOS archives. A macOS archive is a build artifact, not
-proof that every macOS discovery path has been runtime-verified. Linux ARM64 is not currently
-published, and no Android support is claimed.
+`release-manifest.json` uses `avant.release/v1` and records the version, tag, commit, artifact
+kind, inferred platform, size and SHA-256. It is generated from the actual release files.
 
-## Uninstall
+The release workflow builds and tests Linux x86_64, macOS x86_64, macOS ARM64 and Windows
+x86_64 artifacts. A macOS or Windows archive is a build artifact, not proof that every
+platform discovery path has been runtime-verified in this environment. Linux ARM64 is not
+currently published, and no Android or Termux support is claimed.
 
-The installer does not write outside the selected prefix. Remove the files with:
+## Update, downgrade and uninstall
+
+Re-running the installer updates to the latest release; pass `--version` to pin
+or downgrade. The npm path uses `npm update -g avant-framework` and
+`npm install -g avant-framework@<version>`.
+
+```bash
+./install.sh --uninstall --prefix "$HOME/.local"
+```
+
+The installer removes only files recorded in its manifest and refuses a prefix
+without one. It does not remove unrelated files. If the prefix is shared with
+other software, inspect the dry run first:
+
+```bash
+./install.sh --dry-run --uninstall --prefix "$HOME/.local"
+```
+
+If no manifest exists, remove only the AvanT-owned paths manually:
 
 ```bash
 rm -rf "${AVANT_PREFIX:-$HOME/.local}/bin/avant"
@@ -136,6 +200,3 @@ rm -rf "${AVANT_PREFIX:-$HOME/.local}/include/avant"
 rm -rf "${AVANT_PREFIX:-$HOME/.local}/lib/libavant_"*
 rm -rf "${AVANT_PREFIX:-$HOME/.local}/lib/cmake/AvanT"
 ```
-
-Remove only the paths that belong to AvanT if the prefix is shared with other
-software.

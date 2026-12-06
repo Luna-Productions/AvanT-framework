@@ -6,7 +6,15 @@ execution.
 
 ## Install
 
-Install without cloning the repository:
+Install without cloning the repository with npm:
+
+```bash
+npx avant-framework doctor
+npm install -g avant-framework
+```
+
+The npm package is a launcher for the native executable and installs one
+platform-specific optional dependency. Or use the shell installer:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/g3stavo73/AvanT-framework/main/install.sh | sh
@@ -14,7 +22,8 @@ curl -fsSL https://raw.githubusercontent.com/g3stavo73/AvanT-framework/main/inst
 
 The installer prefers a prebuilt release and falls back to a source tarball with a
 Release CMake build. See [install.md](install.md) for version pinning, prefixes,
-release assets and checksums.
+verification, uninstall, release assets and checksums. See
+[distribution.md](distribution.md) for the npm package family and platform matrix.
 
 Build from a checkout with CMake:
 

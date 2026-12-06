@@ -1,9 +1,11 @@
 #!/bin/sh
-# Install AvanT without cloning the repository.
+# Install, verify or uninstall AvanT without cloning the repository.
 #
 #   curl -fsSL https://raw.githubusercontent.com/g3stavo73/AvanT-framework/main/install.sh | sh
 #   curl -fsSL .../install.sh | sh -s -- --version 0.3.0
 #   ./install.sh --from-source --prefix "$HOME/.local"
+#   ./install.sh --verify --prefix "$HOME/.local"
+#   ./install.sh --uninstall --prefix "$HOME/.local"
 #
 # The installer prefers a published release archive and falls back to the
 # source tarball, building it with CMake. No git checkout is required.
@@ -24,6 +26,8 @@ SOURCE_BASE="${AVANT_SOURCE_BASE_URL:-https://codeload.github.com/$REPO/tar.gz}"
 FROM_SOURCE=0
 RELEASE_ONLY=0
 DRY_RUN=0
+UNINSTALL=0
+VERIFY=0
 ALLOW_UNVERIFIED="${AVANT_ALLOW_UNVERIFIED:-0}"
 
 usage() {
@@ -40,7 +44,9 @@ Options:
   --release-only     Fail if a prebuilt release archive is unavailable.
   --allow-unverified Explicitly allow a release without a usable checksum.
                      This is insecure and must be opted into.
-  --dry-run          Print the selected URLs and install path only.
+  --verify           Check the installed files against the install manifest.
+  --uninstall        Remove only files recorded by the install manifest.
+  --dry-run          Print the selected URLs, paths or removals only.
   --no-color         Accepted for compatibility; output is monochrome.
   -h, --help         Show this help.
 
@@ -48,12 +54,15 @@ Environment:
   AVANT_PREFIX, AVANT_VERSION, AVANT_REPO
   AVANT_RELEASE_BASE_URL, AVANT_SOURCE_BASE_URL
   AVANT_TARBALL_URL, AVANT_SOURCE_URL
+  AVANT_OS, AVANT_ARCH (override detection for testing or cross-target dry runs)
   NO_COLOR (accepted; output is monochrome), AVANT_JOBS
 
 Examples:
   curl -fsSL https://raw.githubusercontent.com/$REPO/main/install.sh | sh
   curl -fsSL .../install.sh | sh -s -- --version 0.3.0 --prefix "\$HOME/.local"
   ./install.sh --from-source --prefix "\$HOME/.local"
+  ./install.sh --verify --prefix "\$HOME/.local"
+  ./install.sh --uninstall --prefix "\$HOME/.local"
 EOF
 }
 
@@ -106,6 +115,14 @@ while [ "$#" -gt 0 ]; do
       ALLOW_UNVERIFIED=1
       shift
       ;;
+    --verify)
+      VERIFY=1
+      shift
+      ;;
+    --uninstall)
+      UNINSTALL=1
+      shift
+      ;;
     --dry-run)
       DRY_RUN=1
       shift
@@ -124,34 +141,38 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 
+[ -n "$PREFIX" ] || die "install prefix must not be empty"
+[ "$UNINSTALL" = 1 ] && [ "$VERIFY" = 1 ] && die "--uninstall and --verify cannot be combined"
 VERSION="${VERSION#v}"
 
-case "$(uname -s)" in
-  Linux) OS="linux" ;;
-  Darwin) OS="macos" ;;
-  *) die "unsupported operating system: $(uname -s)" ;;
+OS="${AVANT_OS:-}"
+if [ -z "$OS" ]; then
+  case "$(uname -s)" in
+    Linux) OS="linux" ;;
+    Darwin) OS="macos" ;;
+    *) die "unsupported operating system: $(uname -s)" ;;
+  esac
+fi
+case "$OS" in
+  linux|macos) ;;
+  *) die "unsupported operating system: $OS (supported: linux, macos)" ;;
 esac
 
-case "$(uname -m)" in
-  x86_64|amd64) ARCH="x86_64" ;;
-  arm64|aarch64) ARCH="arm64" ;;
-  *) die "unsupported architecture: $(uname -m)" ;;
+ARCH="${AVANT_ARCH:-}"
+if [ -z "$ARCH" ]; then
+  case "$(uname -m)" in
+    x86_64|amd64) ARCH="x86_64" ;;
+    arm64|aarch64) ARCH="arm64" ;;
+    *) die "unsupported architecture: $(uname -m)" ;;
+  esac
+fi
+case "$ARCH" in
+  x86_64|arm64) ;;
+  *) die "unsupported architecture: $ARCH (supported: x86_64, arm64)" ;;
 esac
 
-command -v curl >/dev/null 2>&1 || die "curl is required"
-command -v tar >/dev/null 2>&1 || die "tar is required"
-
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/avant-install.XXXXXX")"
-trap 'rm -rf "$WORK"' EXIT INT TERM
-
-download() {
-  url="$1"
-  destination="$2"
-  if [ "$DRY_RUN" = 1 ]; then
-    info "would download $url"
-    return 0
-  fi
-  curl -fsSL --retry 3 --connect-timeout 10 --max-time 300 -o "$destination" "$url"
+manifest_path() {
+  printf '%s/share/avant/install-manifest\n' "$PREFIX"
 }
 
 sha256_of() {
@@ -162,6 +183,41 @@ sha256_of() {
   else
     return 1
   fi
+}
+
+write_manifest() {
+  root="$1"
+  source="$2"
+  manifest_dir="$PREFIX/share/avant"
+  manifest="$manifest_dir/install-manifest"
+  manifest_version="$VERSION"
+  if [ -x "$root/bin/avant" ]; then
+    detected="$("$root/bin/avant" version 2>/dev/null | awk 'NR==1 {print $2}' || true)"
+    case "$detected" in
+      [0-9]*) manifest_version="$detected" ;;
+    esac
+  fi
+  mkdir -p "$manifest_dir"
+  tmp="$manifest.tmp.$$"
+  {
+    printf 'schema=avant.install-manifest/v1\n'
+    printf 'version=%s\n' "$manifest_version"
+    printf 'source=%s\n' "$source"
+    printf 'prefix=%s\n' "$PREFIX"
+    printf 'installed_at=%s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+    printf 'files:\n'
+    (cd "$root" && find . -type f -print | LC_ALL=C sort | while IFS= read -r relative; do
+      relative="${relative#./}"
+      case "$relative" in
+        share/avant/install-manifest) continue ;;
+        ''|/*|*..*) die "unsafe path in installation tree: $relative" ;;
+      esac
+      hash="$(sha256_of "$root/$relative" 2>/dev/null || true)"
+      [ -n "$hash" ] || hash="-"
+      printf '%s %s\n' "$hash" "$relative"
+    done)
+  } > "$tmp"
+  mv "$tmp" "$manifest"
 }
 
 verify_checksum() {
@@ -201,16 +257,121 @@ verify_checksum() {
   ok "checksum verified"
 }
 
+remove_old_manifest_files() {
+  new_root="$1"
+  old_manifest="$(manifest_path)"
+  [ -f "$old_manifest" ] || return 0
+  in_files=0
+  while IFS= read -r line; do
+    case "$line" in
+      files:) in_files=1; continue ;;
+    esac
+    [ "$in_files" = 1 ] || continue
+    [ -n "$line" ] || continue
+    relative="${line#* }"
+    case "$relative" in
+      ''|/*|*..*) die "unsafe path in existing install manifest: $relative" ;;
+    esac
+    [ -f "$new_root/$relative" ] && continue
+    target="$PREFIX/$relative"
+    if [ -f "$target" ] || [ -L "$target" ]; then
+      rm -f "$target"
+    fi
+  done < "$old_manifest"
+}
+
 install_tree() {
   root="$1"
+  source="$2"
   [ -x "$root/bin/avant" ] || die "archive does not contain bin/avant"
   if [ "$DRY_RUN" = 1 ]; then
     info "would install $root -> $PREFIX"
     return 0
   fi
   mkdir -p "$PREFIX"
+  remove_old_manifest_files "$root"
   cp -R "$root/." "$PREFIX/"
+  write_manifest "$root" "$source"
   ok "installed to $PREFIX"
+}
+
+verify_install() {
+  manifest="$(manifest_path)"
+  [ -f "$manifest" ] || die "no AvanT install manifest at $manifest; refusing to verify an unowned prefix"
+  [ -x "$PREFIX/bin/avant" ] || die "missing executable: $PREFIX/bin/avant"
+  if [ "$DRY_RUN" = 1 ]; then
+    info "would verify $PREFIX against $manifest"
+    return 0
+  fi
+  expected_version="$(awk -F= '$1 == "version" {print $2; exit}' "$manifest")"
+  actual_version="$("$PREFIX/bin/avant" version 2>/dev/null | awk 'NR==1 {print $2}' || true)"
+  [ -n "$actual_version" ] || die "could not execute $PREFIX/bin/avant version"
+  if [ -n "$expected_version" ] && [ "$expected_version" != "$actual_version" ]; then
+    die "installed version $actual_version does not match manifest version $expected_version"
+  fi
+  in_files=0
+  checked=0
+  while IFS= read -r line; do
+    case "$line" in
+      files:) in_files=1; continue ;;
+    esac
+    [ "$in_files" = 1 ] || continue
+    [ -n "$line" ] || continue
+    hash="${line%% *}"
+    relative="${line#* }"
+    case "$relative" in
+      ''|/*|*..*) die "unsafe path in install manifest: $relative" ;;
+    esac
+    target="$PREFIX/$relative"
+    [ -f "$target" ] || die "missing installed file: $relative"
+    if [ "$hash" != "-" ]; then
+      actual="$(sha256_of "$target" || true)"
+      [ -n "$actual" ] || die "no sha256 tool found; cannot verify $relative"
+      [ "$actual" = "$hash" ] || die "checksum mismatch for installed file: $relative"
+    fi
+    checked=$((checked + 1))
+  done < "$manifest"
+  ok "verified $checked files for AvanT $actual_version"
+}
+
+uninstall_install() {
+  case "$PREFIX" in
+    /|"") die "refusing to uninstall from an empty or root prefix" ;;
+    /*) ;;
+    *) die "--prefix must be absolute for --uninstall" ;;
+  esac
+  manifest="$(manifest_path)"
+  [ -f "$manifest" ] || die "no AvanT install manifest at $manifest; refusing to remove files the installer does not own"
+  in_files=0
+  removed=0
+  while IFS= read -r line; do
+    case "$line" in
+      files:) in_files=1; continue ;;
+    esac
+    [ "$in_files" = 1 ] || continue
+    [ -n "$line" ] || continue
+    relative="${line#* }"
+    case "$relative" in
+      ''|/*|*..*) die "unsafe path in install manifest: $relative" ;;
+    esac
+    target="$PREFIX/$relative"
+    if [ "$DRY_RUN" = 1 ]; then
+      info "would remove $target"
+      continue
+    fi
+    if [ -f "$target" ] || [ -L "$target" ]; then
+      rm -f "$target"
+      removed=$((removed + 1))
+    fi
+  done < "$manifest"
+  if [ "$DRY_RUN" = 0 ]; then
+    rm -f "$manifest"
+    for directory in "$PREFIX/share/avant" "$PREFIX/bin" "$PREFIX/include/avant" \
+      "$PREFIX/lib/cmake/AvanT" "$PREFIX/lib"; do
+      [ -d "$directory" ] && rmdir "$directory" 2>/dev/null || true
+    done
+    ok "removed $removed installed files from $PREFIX"
+  fi
 }
 
 find_install_root() {
@@ -251,8 +412,19 @@ source_url() {
   fi
 }
 
+download() {
+  url="$1"
+  destination="$2"
+  if [ "$DRY_RUN" = 1 ]; then
+    info "would download $url"
+    return 0
+  fi
+  curl -fsSL --retry 3 --connect-timeout 10 --max-time 300 -o "$destination" "$url"
+}
+
 build_from_source() {
   archive="$1"
+  source="$2"
   if [ "$DRY_RUN" = 1 ]; then
     info "would extract $archive and build from source into $PREFIX"
     return 0
@@ -264,15 +436,10 @@ build_from_source() {
   [ -n "$source_root" ] || die "source archive does not contain CMakeLists.txt"
   command -v cmake >/dev/null 2>&1 || die "cmake is required to build from source"
   info "configuring Release build for $PREFIX"
-  if [ "$DRY_RUN" = 1 ]; then
-    info "would run cmake -S $source_root -B $WORK/build -DCMAKE_BUILD_TYPE=Release -DAVANT_BUILD_TESTS=OFF -DCMAKE_INSTALL_PREFIX=$PREFIX"
-    info "would run cmake --build $WORK/build --parallel and cmake --install $WORK/build"
-    return 0
-  fi
   cmake -S "$source_root" -B "$WORK/build" \
     -DCMAKE_BUILD_TYPE=Release \
     -DAVANT_BUILD_TESTS=OFF \
-    -DCMAKE_INSTALL_PREFIX="$PREFIX"
+    -DCMAKE_INSTALL_PREFIX="$WORK/stage"
   jobs="${AVANT_JOBS:-}"
   if [ -n "$jobs" ]; then
     cmake --build "$WORK/build" --parallel "$jobs"
@@ -280,6 +447,7 @@ build_from_source() {
     cmake --build "$WORK/build" --parallel
   fi
   cmake --install "$WORK/build"
+  install_tree "$WORK/stage" "source:$source"
   ok "built and installed AvanT"
 }
 
@@ -306,7 +474,7 @@ try_release() {
   tar -xzf "$archive" -C "$WORK/release"
   root="$(find_install_root "$WORK/release" || true)"
   [ -n "$root" ] || die "release archive does not contain bin/avant"
-  install_tree "$root"
+  install_tree "$root" "$archive_url"
 }
 
 try_source() {
@@ -315,7 +483,7 @@ try_source() {
   info "source: $url"
   if ! download "$url" "$archive"; then
     if [ "$VERSION" != "latest" ] && [ "$VERSION" != "main" ] && [ -z "${AVANT_SOURCE_URL:-}" ]; then
-      fallback="$SOURCE_BASE/refs/tags/$VERSION"
+      fallback="$SOURCE_BASE/refs/tags/v$VERSION"
       warn "tag v$VERSION not found; trying $fallback"
       download "$fallback" "$archive" || die "could not download AvanT source"
     else
@@ -323,11 +491,27 @@ try_source() {
     fi
   fi
   if [ "$DRY_RUN" = 1 ]; then
-    build_from_source "$archive"
+    build_from_source "$archive" "$url"
     return 0
   fi
-  build_from_source "$archive"
+  build_from_source "$archive" "$url"
 }
+
+if [ "$UNINSTALL" = 1 ]; then
+  uninstall_install
+  exit 0
+fi
+
+if [ "$VERIFY" = 1 ]; then
+  verify_install
+  exit 0
+fi
+
+command -v curl >/dev/null 2>&1 || die "curl is required"
+command -v tar >/dev/null 2>&1 || die "tar is required"
+
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/avant-install.XXXXXX")"
+trap 'rm -rf "$WORK"' EXIT INT TERM
 
 printf '%s\n' "AvanT installer"
 printf '%s\n' "repo:   $REPO"

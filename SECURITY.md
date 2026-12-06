@@ -22,6 +22,8 @@ storage access, secrets and audit.
 AvanT must:
 
 - run as an unprivileged process when executing workloads;
+- verify release checksums before installing native archives;
+- keep the npm launcher free of shell execution, runtime downloads and postinstall scripts;
 - receive only the device and file access granted by the platform;
 - never receive cloud provider credentials;
 - never execute untrusted workloads in its control process;
@@ -32,9 +34,10 @@ AvanT must:
 
 ## Current status
 
-The 0.1.0 foundation does not execute workloads, allocate device memory or expose a network
-service. Its attack surface is limited to host capability probing and JSON output. This will
-change as runtime and backend code is added.
+The current release executes CPU workloads and exposes no network service. Distribution adds
+checksum-verified GitHub archives, manifest-backed installer verification and npm packages that
+contain the native binary. Checksums provide integrity, not independent authenticity; see
+[docs/distribution.md](docs/distribution.md) for the trust model and limitations.
 
 ## Supported versions
 

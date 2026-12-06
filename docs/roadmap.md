@@ -41,6 +41,27 @@ proposed and require the decisions in
 - Execution, GPU, memory engine, profiler, builder, daemon, ZipCloud integration. Execution and
   the host-memory engine are now implemented in Phase 1; the rest remain out of scope.
 
+## 2.1 Phase 0.5 — Developer distribution (implemented foundation)
+
+**Goal:** obtain, install, verify, update and remove AvanT without cloning the repository.
+
+**Implemented**
+
+- [x] npm platform packages and a `npx avant-framework` launcher around the native binary.
+- [x] Installer manifest, `--verify`, `--uninstall`, update and downgrade by re-running.
+- [x] Fail-closed checksum verification and explicit unverified override.
+- [x] `avant.release/v1` release manifest and combined `SHA256SUMS`.
+- [x] Release workflow with tests before packaging, Windows x86_64 zip/npm artifacts and
+  maintainer-gated npm publication.
+- [x] Distribution integration tests in CI.
+
+**Still open**
+
+- [ ] Linux ARM64 release artifacts.
+- [ ] Windows ARM64, Android and Termux.
+- [ ] Native archive signatures/SBOM.
+- [ ] Homebrew, apt, vcpkg or Conan packages after measured demand.
+
 ## 3. Phase 1 — CPU execution runtime (implemented for CPU)
 
 **Goal:** execute a real, versioned test artifact on the host CPU with explicit lifecycle,

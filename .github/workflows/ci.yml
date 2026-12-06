@@ -23,6 +23,12 @@ jobs:
         run: cmake --build --preset dev
       - name: Test
         run: ctest --preset dev
+      - name: Set up Node.js for distribution tests
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validate distribution
+        run: ./tests/install/test_distribution.sh
       - name: Validate JSON contracts
         run: |
           ./build/dev/avant doctor --json | python3 -m json.tool > /dev/null

@@ -13,6 +13,7 @@
 cmake --preset dev
 cmake --build --preset dev
 ctest --preset dev
+./tests/install/test_distribution.sh
 ```
 
 For warnings as errors:
@@ -30,6 +31,8 @@ cmake --build --preset dev
 - No vendor SDK headers in public AvanT headers.
 - Use `Status`/`Result<T>` for fallible public APIs.
 - Add tests for new behavior.
+- Distribution changes must keep the native CLI authoritative; do not add a second CLI or
+  install-time download.
 
 ## Documentation
 

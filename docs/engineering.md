@@ -78,6 +78,20 @@ GPU and other accelerator tests must be gated by an explicit environment variabl
 `AVANT_TEST_CUDA=1`. If the hardware or driver is absent, the test is skipped with a clear
 message. A skipped hardware test is not a passed hardware test.
 
+### Distribution tests
+
+`tests/install/test_distribution.sh` exercises the installer lifecycle against a local release
+archive and packs/installs the real npm platform package. It checks checksum failure, manifest
+verification, clean uninstall, native exit-code propagation and unsupported-platform errors.
+Run it after a debug build:
+
+```bash
+./tests/install/test_distribution.sh
+```
+
+The fake archive validates control flow; it is not a substitute for native tests on a target
+platform. Do not describe a platform as verified from a dry run.
+
 ### Contract tests
 
 Contract fixtures live under `tests/fixtures/`. Tests cover valid and invalid
@@ -127,15 +141,23 @@ a real probe passes. Do not report host RAM as VRAM.
 - Keep optional backends optional; a CPU-only build must not require a GPU SDK.
 - Do not add a dependency only for a test helper if a small local test harness is sufficient.
 
-## 8. Packaging
+## 8. Packaging and distribution
 
-- CMake exports `AvanT::core`, `AvanT::hardware`, `AvanT::scheduler`, `AvanT::runtime` and
-  `AvanT::fabric`.
+- CMake exports `AvanT::core`, `AvanT::hardware`, `AvanT::scheduler`, `AvanT::runtime`,
+  `AvanT::fabric`, `AvanT::device`, `AvanT::construction` and `AvanT::evolution`.
 - Public headers are installed under `include/avant`.
 - Release checksum verification fails closed; `--allow-unverified` is an explicit override.
 - The `avant` executable is installed under `bin`.
 - Package config and version files are installed under `lib/cmake/AvanT`.
+- The shell installer writes `share/avant/install-manifest` and supports `--verify` and
+  `--uninstall`.
+- npm is a launcher only. `packaging/npm/` resolves a platform package and spawns the native
+  executable; it must not reimplement CLI behavior or download code at install time.
+- `scripts/package-npm.mjs` refuses a version that differs from `CMakeLists.txt` or
+  `include/avant/version.hpp`.
+- `scripts/release-manifest.mjs` produces `avant.release/v1` metadata from the actual artifacts.
 - Static libraries are the default; shared-library support is a future packaging task.
+- See [distribution.md](distribution.md) for the support matrix and trust model.
 
 ## 9. Security
 
@@ -143,6 +165,7 @@ a real probe passes. Do not report host RAM as VRAM.
 - Run agents as unprivileged users.
 - Do not store provider credentials in AvanT.
 - Verify artifact digests before execution.
+- Keep the npm launcher free of runtime downloads, shell execution and postinstall scripts.
 - Enforce resource limits at the OS level as well as in AvanT accounting.
 - Treat device nodes as privileged resources.
 - Keep the local daemon UDS-only by default.

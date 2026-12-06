@@ -7,6 +7,20 @@ project uses semantic versioning.
 
 ### Added
 
+- npm/npx distribution through `avant-framework` and platform packages for Linux x86_64, Linux
+  ARM64, macOS x86_64/ARM64 and Windows x86_64. The JavaScript launcher only resolves and spawns
+  the native `avant` executable; it performs no install-time download.
+- Installer lifecycle: `--verify` and `--uninstall`, a `share/avant/install-manifest` with
+  per-file SHA-256 hashes, staged source builds, stale-file cleanup on update and explicit
+  platform overrides for testing.
+- Prerelease tags publish npm packages with the `next` dist-tag and a GitHub prerelease; stable
+  tags use `latest`.
+- `avant.release/v1` release manifest, combined `SHA256SUMS`, npm tarballs and Windows x86_64
+  zip artifacts in tagged releases.
+- Distribution integration tests covering installer lifecycle, checksum failures, npm pack,
+  clean-project install, native execution and exit-code preservation.
+- `docs/distribution.md` with the audit, alternatives, support matrix, lifecycle and trust model.
+
 - Strict shared JSON parser: canonical number grammar, duplicate-key rejection and Unicode
   surrogate-pair handling.
 - `avant.request/v1` accepts optional `vram_mb` and `vram_gb` with conflict and overflow checks.
@@ -79,6 +93,8 @@ project uses semantic versioning.
 
 ### Changed
 
+- Release builds now run the test suite before packaging, and npm publication is gated by a
+  protected `npm` environment and `NPM_TOKEN`. Package generation rejects version mismatches.
 - CLI and installer output are monochrome; `--no-color` and `NO_COLOR` remain accepted for compatibility.
 - CLI rejects stray positional arguments, unknown help targets, unsupported `--json` modes,
   duplicate/conflicting plan options and zero-sized RAM requests with exit code `64`.

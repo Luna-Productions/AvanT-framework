@@ -31,9 +31,15 @@ measured candidate comparison, and an inspection/execution CLI. It contains a te
 capability-discovery, feasibility, logical-fabric and CPU execution core, not a complete
 compute runtime or distributed system.
 
+Distribution is available through npm/npx and checksum-verified GitHub release archives. The
+npm install/execute path has been run on Linux x86_64; macOS and Windows build/test paths are
+in CI, and release packaging for those platforms is configured in the tag workflow. See
+[docs/distribution.md](docs/distribution.md) for the platform matrix.
+
 | Area | Status | Current evidence |
 | --- | --- | --- |
 | C++20 build, CMake presets, install rules | **Verified and implemented** | `CMakeLists.txt`, `CMakePresets.json` |
+| npm/npx distribution, installer lifecycle, release manifest | **Implemented; Linux x86_64 npm path executed** | `packaging/npm/`, `install.sh`, `scripts/`, `tests/install/` |
 | Core status/result/time primitives | **Verified and implemented** | `include/avant/core/`, tests |
 | Linux host CPU/RAM and effective cgroup discovery | **Verified and implemented** | `src/hardware/`, cgroup fixtures and tests |
 | cgroups v1/v2, CPU quota, affinity and effective memory | **Verified and implemented on Linux** | `avant doctor --json`, unit fixtures |
@@ -62,15 +68,34 @@ with an explanation rather than being silently accepted.
 
 ## Install without cloning
 
+### npm / npx
+
+```bash
+npx avant-framework doctor
+npm install -g avant-framework
+avant hardware profiles
+```
+
+The npm package is a thin launcher for the native executable. It installs a
+platform-specific optional dependency and performs no download at install time.
+Pin a version with `npx avant-framework@0.3.0` or
+`npm install -g avant-framework@0.3.0`.
+
+### Installer
+
 ```bash
 curl -fsSL https://raw.githubusercontent.com/g3stavo73/AvanT-framework/main/install.sh | sh
 ```
 
 The installer prefers a published release archive and falls back to a source
-tarball with a Release CMake build. It installs to `$HOME/.local` by default.
-Pin a version with `| sh -s -- --version 0.3.0` or build explicitly with
-`--from-source`. See [docs/install.md](docs/install.md) for options, release
-assets and checksum verification.
+tarball with a Release CMake build. It installs to `$HOME/.local` by default and
+records every installed file in a manifest, enabling `--verify` and
+`--uninstall`. Pin a version with `| sh -s -- --version 0.3.0` or build
+explicitly with `--from-source`.
+
+See [docs/install.md](docs/install.md) for the lifecycle and
+[docs/distribution.md](docs/distribution.md) for the npm package family,
+platform support matrix, release manifest and security model.
 
 ## Quick start from a checkout
 
@@ -217,6 +242,8 @@ artwork is [docs/brand/avant-logo.svg](docs/brand/avant-logo.svg); see
   a real timeout, a process-local reservation, host-memory accounting and a checksum.
 - Reports lifecycle state, termination reason, reservation scope and memory peak in
   `avant.execution/v1`.
+- Installs through npm platform packages or a checksum-verified GitHub release archive,
+  with manifest-backed verification and uninstall for the shell installer.
 - Rejects unsupported workloads, frameworks, GPU/VRAM and unimplemented memory domains.
 - Does **not** allocate device memory, claim pinned/unified memory, run distributed work, or
   claim CUDA/PyTorch compatibility.
@@ -261,7 +288,8 @@ AvanT-framework/
 
 ## Documentation
 
-- [Install](docs/install.md) — bootstrap from a release or source tarball without cloning.
+- [Install](docs/install.md) — bootstrap from npm, a release archive or a source tarball.
+- [Distribution](docs/distribution.md) — npm package family, lifecycle, security and platform status.
 - [CLI](docs/cli.md) — commands, output, JSON errors, exit codes and completion.
 - [Foundation report](docs/foundation-report.md) — scope, feasibility, architecture summary,
   milestone and risks.
