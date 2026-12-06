@@ -184,7 +184,7 @@ silently mapped to CPU.
 `cpu:0`, `cpu-matmul` and `physical`. This is an identity claim about the existing CPU path, not a
 new execution engine.
 
-## 9. ZipCloud compatibility
+## 9. Independent contract consumption
 
 The new contracts are additive:
 
@@ -194,8 +194,8 @@ The new contracts are additive:
 - `avant.execution/v1` adds device/backend/provenance fields.
 - `avant.device/v1`, `avant.profile/v1` and `avant.build/v1` are new.
 
-ZipCloud can inspect `avant hardware --json` and `avant hardware profiles --json` without
-linking AvanT. AvanT remains independently usable; ZipCloud remains optional.
+Any external tool can inspect `avant hardware --json` and `avant hardware profiles --json`
+without linking AvanT. No external platform or control plane is required.
 
 ## 10. Current limitations and next phases
 

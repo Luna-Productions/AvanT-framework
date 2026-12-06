@@ -5,11 +5,11 @@ the operation-level `avant.workload/v1` graph are implemented for CPU-backed dev
 Architectural Evolution Engine is experimental. Distributed artificial capacity, physical
 accelerators and model-level training graphs are planned, not implemented.
 
-AvanT is not another hardware abstraction layer, resource manager, GPU simulator or cloud
-orchestrator. It is an attempt to define an **artificial computing architecture for AI**: a
-system in which an AI workload can describe what it needs, AvanT can construct an executable
-artificial device or system around that need, measure the result, and evolve the architecture
-when the measurement says it should.
+AvanT is not another hardware abstraction layer, resource manager, GPU simulator, cloud
+orchestrator, IaaS platform or control plane. It is an attempt to define an **artificial
+computing architecture for AI**: a system in which an AI workload can describe what it needs,
+AvanT can construct an executable artificial device or system around that need, measure the
+result, and evolve the architecture when the measurement says it should.
 
 The existing 0.3.0 foundation remains valid. Discovery, planning, reservations, the host-memory
 engine, the CPU runtime and the construction engine are reused rather than replaced.
@@ -138,7 +138,7 @@ See [construction-engine.md](construction-engine.md).
 A single host is not the end state. The target capacity model composes:
 
 - multiple physical CPUs and GPUs on one host;
-- multiple hosts and cloud nodes;
+- multiple hosts and remote nodes;
 - distributed host memory and future device memory;
 - remote execution backends;
 - constructed artificial devices layered over measured capacity.
@@ -301,7 +301,11 @@ physical accelerator performance.
 - `avant.system/v1` composition of multiple local and remote nodes.
 - Topology-aware placement and no double counting.
 - Distributed memory and execution boundaries.
-- ZipCloud as an infrastructure provider, not an AvanT replacement.
+- External consumers of versioned contracts, with no mandatory control plane.
+
+AvanT does not own provisioning, identity, tenancy, billing, quotas, storage services or
+network policy. Those are external-platform responsibilities, not artificial-hardware
+construction responsibilities.
 
 ### Phase E — Physical accelerator backends
 

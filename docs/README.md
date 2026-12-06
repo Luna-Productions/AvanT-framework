@@ -28,7 +28,6 @@ records for AvanT. Start with the document that matches your task.
 | Document | Purpose |
 | --- | --- |
 | [Artificial hardware model](artificial-hardware.md) | Devices, operations, profiles and builder |
-| [Artificial computing architecture](artificial-computing-architecture.md) | Research direction and design constraints |
 | [Evolution engine](evolution-engine.md) | Experimental candidate search and recommendations |
 | [Hardware discovery](hardware-discovery.md) | Host versus effective capacity and cgroups |
 
@@ -42,17 +41,30 @@ records for AvanT. Start with the document that matches your task.
 | [Architecture](architecture.md) | Modules, resource model and lifecycle |
 | [Terminology](terminology.md) | Normative definitions and accounting rules |
 | [Foundation report](foundation-report.md) | Scope, feasibility and risks |
-| [Roadmap](roadmap.md) | Milestones and acceptance criteria |
 | [Engineering guide](engineering.md) | Build, style, testing and review rules |
 | [Technology evaluation](technology-evaluation.md) | Backend and language evaluation |
 | [Decisions](decisions/) | Architecture decision records |
 
-## Integration
+## Mission and scope
 
 | Document | Purpose |
 | --- | --- |
-| [ZipCloud integration](integration-zipcloud.md) | Responsibility matrix and process boundary |
-| [Ecosystem audit](ecosystem-audit-2026-12-05.md) | Baseline findings and acceptance gates |
+| [Artificial-hardware focus](decisions/0006-artificial-hardware-focus.md) | Mission, scope and external-platform boundary |
+| [Artificial computing architecture](artificial-computing-architecture.md) | Research direction and design constraints |
+| [Roadmap](roadmap.md) | Milestones and acceptance criteria |
+
+## Historical and on hold
+
+| Document | Purpose |
+| --- | --- |
+| [ZipCloud integration](integration-zipcloud.md) | Historical responsibility matrix; on hold |
+| [Ecosystem audit](ecosystem-audit-2026-12-05.md) | Historical baseline findings |
+| [Process boundary ADR](decisions/0002-process-boundary.md) | Historical external-process decision; on hold |
+
+## Brand
+
+| Document | Purpose |
+| --- | --- |
 | [Brand](brand/README.md) | Logo artwork and monochrome policy |
 
 ## Status vocabulary

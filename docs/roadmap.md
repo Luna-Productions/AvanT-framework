@@ -3,10 +3,11 @@
 **Status:** `0.3.0` is implemented. Effective discovery, execution lifecycle,
 process-local reservations, the host-memory engine, the construction engine, the
 tensor compute engine and the experimental Architectural Evolution Engine are
-available. Phase 2 has a working planning handshake. GPU, distributed capacity and
-later phases are proposed and require the decisions in
-[integration-zipcloud.md](integration-zipcloud.md#13-decisions-requiring-approval).
-The path to a stable CPU reference fabric is tracked in
+available. The active mission is artificial computational architecture
+construction. Planning contracts are implemented; external-platform integration is
+on hold and is not part of AvanT 1.0. GPU, distributed artificial capacity and later
+phases are proposed and require explicit architecture decisions. The path to a
+stable CPU reference artificial-hardware implementation is tracked in
 [readiness-1.0.md](readiness-1.0.md).
 
 ## 1. Sequencing principles
@@ -40,8 +41,9 @@ The path to a stable CPU reference fabric is tracked in
 
 **Phase 0 non-goals**
 
-- Execution, GPU, memory engine, profiler, builder, daemon, ZipCloud integration. Execution and
-  the host-memory engine are now implemented in Phase 1; the rest remain out of scope.
+- Execution, GPU, memory engine, profiler, builder, daemon and external-platform integration.
+  Execution and the host-memory engine are now implemented in Phase 1; the rest remain out of
+  scope.
 
 ## 2.1 Phase 0.5 — Developer distribution (implemented foundation)
 
@@ -102,38 +104,29 @@ cancellation and measured timing.
 
 - GPU, distributed execution, model compilation, autotuning.
 
-## 4. Phase 2 — Planning-only ZipCloud handshake (implemented contract, partial UI)
+## 4. Phase 2 — Platform-neutral planning contracts (implemented)
 
-**Goal:** integrate the versioned capability and plan contracts with ZipCloud without executing
-workloads.
+**Goal:** expose versioned capability and plan contracts that any caller can consume without
+executing workloads.
 
 **Implemented**
 
 - `avant.fabric/v1` measured fabric contract and `avant fabric` command, plus bounded
   `avant.hardware/v1` artificial-pool definitions.
-- ZipCloud `AvanTComputeProbe` that runs `avant fabric`/`avant plan` and parses the contracts.
-- Durable `compute_plans` records with feasible/rejected decisions and reasons.
-- ZipCloud `/compute/contracts`, `/compute/capacity` and `/compute/plans` endpoints.
-- Dashboard Compute page that displays measured pools and submits planning requests.
-
-**Deliverables**
-
-- ZipCloud-side adapter that starts the AvanT agent and parses capability/plan JSON.
-- `avant plan` input from a JSON file (in addition to CLI flags).
+- `avant plan` input from a JSON file in addition to CLI flags.
 - Contract tests with recorded fixtures.
-- Clear error mapping to ZipCloud job states.
-- A ZipCloud UI/API path that shows feasible/infeasible and reasons.
+- Clear, versioned reasons for feasible and rejected decisions.
 
 **Acceptance criteria**
 
-- ZipCloud can request a plan for a CPU/RAM workload and receive a decision.
+- A caller can request a plan for a CPU/RAM workload and receive a decision.
 - GPU requests are rejected with a clear reason.
 - No execution is claimed.
 - Contract changes are versioned and tested.
 
 **Non-goals**
 
-- Running the workload, storing artifacts, checkpoints, billing.
+- External platform adapters, dashboards, workload execution, artifact storage or billing.
 
 ## 4.1 Phase 2.5 — AI-native artificial hardware foundation (implemented)
 
@@ -244,7 +237,7 @@ configuration.
 
 ## 4.4 Phase 2.8 — Artificial capacity fabric (planned)
 
-**Goal:** compose multiple hosts, CPUs, GPUs and cloud nodes into one artificial system without
+**Goal:** compose multiple hosts, CPUs, GPUs and remote nodes into one artificial system without
 double counting physical capacity.
 
 **Planned**
@@ -254,7 +247,7 @@ double counting physical capacity.
 - [ ] `avant.system/v1` composed artificial systems and placement policy.
 - [ ] Distributed memory and remote execution boundaries.
 - [ ] Topology-aware scheduling and communication cost measurement.
-- [ ] ZipCloud as an infrastructure provider through versioned contracts.
+- [ ] External callers consume versioned contracts without becoming an AvanT dependency.
 
 **Acceptance criteria**
 
@@ -291,8 +284,8 @@ single hard-coded matrix workload.
 
 ## 4.6 Phase 2.10 — 1.0 maturation (planned)
 
-**Goal:** make the CPU reference fabric a stable release rather than a collection of working
-components.
+**Goal:** make the CPU reference artificial-hardware implementation a stable release rather than
+a collection of working components.
 
 See [readiness-1.0.md](readiness-1.0.md) for the gate table and release progression. The
 blocking work is public-API freeze, input fuzzing, concurrency stress tests, contract
@@ -398,29 +391,7 @@ Operator fusion, autotuning and artifact binding remain open.
 - Generated plans are reproducible.
 - The builder does not execute workloads.
 
-## 9. Phase 7 — ZipCloud execution integration
-
-**Goal:** run a workload inside a ZipCloud allocation with status, metrics, cancellation and
-checkpoint references.
-
-**Deliverables**
-
-- ZipCloud workload manager integration.
-- Artifact/dataset/checkpoint reference contract.
-- Status and telemetry ingestion.
-- Cancellation and cleanup.
-- Usage metrics for billing.
-- Security controls: unprivileged agent, device allowlist, cgroups, audit.
-
-**Acceptance criteria**
-
-- A job runs end-to-end in a ZipCloud allocation.
-- Cancellation releases resources.
-- Node loss follows the checkpoint/retry policy.
-- No provider credentials reach AvanT.
-- Multi-tenant isolation is tested before production.
-
-## 10. Phase 8 — Distributed execution (research)
+## 9. Phase 7 — Distributed execution (research)
 
 **Goal:** coordinate work across nodes only after single-node execution and transport are
 proven.
@@ -441,7 +412,7 @@ proven.
 - The system does not claim linear scaling without evidence.
 - Operational complexity is documented.
 
-## 11. Cross-cutting work
+## 10. Cross-cutting work
 
 | Area | Work |
 | --- | --- |
@@ -452,7 +423,7 @@ proven.
 | Documentation | Keep status labels current; no capability inflation |
 | Licensing | Review every dependency for Apache-2.0 compatibility |
 
-## 12. What will not be promised
+## 11. What will not be promised
 
 - Creating physical capacity.
 - Host RAM as VRAM.
@@ -460,3 +431,5 @@ proven.
 - Transparent distributed execution without cost.
 - Safe execution of untrusted workloads in-process.
 - A GPU backend before real hardware tests pass.
+- Cloud-provider, IaaS, virtual-machine rental, hosting or control-plane responsibilities.
+- A mandatory external platform or external control plane.

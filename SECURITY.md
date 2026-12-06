@@ -15,9 +15,9 @@ Include:
 
 ## Security model
 
-AvanT is a compute framework, not a cloud identity or tenancy system. The platform that embeds
-AvanT is responsible for authentication, authorization, tenant boundaries, network policy,
-storage access, secrets and audit.
+AvanT is a compute framework, not an identity, tenancy, billing or hosting system. The platform
+that embeds AvanT is responsible for authentication, authorization, tenant boundaries, network
+policy, storage access, secrets and audit.
 
 AvanT must:
 
@@ -25,7 +25,7 @@ AvanT must:
 - verify release checksums before installing native archives;
 - keep the npm launcher free of shell execution, runtime downloads and postinstall scripts;
 - receive only the device and file access granted by the platform;
-- never receive cloud provider credentials;
+- never receive platform credentials;
 - never execute untrusted workloads in its control process;
 - verify artifact digests before execution;
 - keep any local daemon UDS-only by default;

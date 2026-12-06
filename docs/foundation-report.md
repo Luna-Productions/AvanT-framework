@@ -5,7 +5,6 @@
 - **Repository:** <https://github.com/g3stavo73/AvanT-framework>
 - **Report date:** 2026-12-05
 - **Repository baseline:** `aa2e770` (initial empty repository) → foundation commit in this repository
-- **ZipCloud baseline inspected:** `dbc516f` on `main`
 
 ## 1. Executive summary
 
@@ -55,17 +54,17 @@ The most important engineering decision is to keep the abstraction boundary hone
 - Creating physical CPUs, GPUs, RAM or VRAM.
 - Claiming host RAM is device VRAM.
 - Presenting simulated capacity or performance as measured hardware capability.
-- Cloud identity, billing, tenant management, object storage and network provisioning.
+- Identity, tenancy, billing, object storage and network provisioning.
 - A model compiler or training framework. AvanT may integrate compiled artifacts and
   compiler toolchains; it does not replace TVM, IREE, LLVM, PyTorch or a training stack.
-- A mandatory dependency on ZipCloud, Neko Code or any single model family.
+- A mandatory dependency on an external cloud platform, control plane or single model family.
 - Guaranteeing performance portability across vendors without backend-specific work.
 
 ### 2.3 Product relationship
 
-AvanT and ZipCloud are separate products. AvanT must work on a workstation, a research
-cluster, another cloud, or inside a ZipCloud allocation. ZipCloud may use AvanT as a compute
-technology; AvanT must not require ZipCloud.
+AvanT is independently usable. It must work on a workstation, a research cluster, a container
+or a remote host without requiring an external control plane. External tools may consume its
+versioned contracts, but they are optional consumers rather than dependencies.
 
 ## 3. Feasibility assessment
 
@@ -103,7 +102,7 @@ technology; AvanT must not require ZipCloud.
 - Compiler and standard-library support for the chosen C++ baseline.
 - GPU vendor drivers, runtimes and SDKs for each backend.
 - Operating-system facilities for isolation, affinity, memory locking and device access.
-- A storage/artifact contract owned by the caller or cloud platform, not AvanT.
+- A storage/artifact contract owned by the caller or an external platform, not AvanT.
 - Benchmark hardware and a reproducible measurement method.
 
 ## 4. Proposed architecture
@@ -195,7 +194,7 @@ Details and sources are in [technology-evaluation.md](technology-evaluation.md).
 4. **Failure semantics.** Device loss, driver reset, cancellation, partial writes and
    checkpoint consistency must be explicit.
 5. **Isolation.** Untrusted workloads need OS/container/VM isolation, device access control
-   and resource limits. An in-process library cannot provide complete cloud isolation.
+   and resource limits. An in-process library cannot provide complete platform isolation.
 6. **Performance claims.** Reproducible benchmarks need fixed hardware, software versions,
    warm-up, measurement method and variance reporting.
 7. **ABI and packaging.** C++ ABI is not stable across compilers; a C ABI and process boundary

@@ -1,14 +1,14 @@
-# AvanT × ZipCloud integration architecture
+# AvanT × ZipCloud integration architecture (historical, on hold)
 
-**Status:** architectural proposal plus verified fabric, planning and CPU execution contracts
-with a working ZipCloud process adapter. This document does not merge the repositories or make
-ZipCloud a dependency of AvanT.
+> **Status: ON HOLD.** ZipCloud development is paused. This document is retained as a historical
+> integration proposal. It does not define AvanT's mission, roadmap or 1.0 scope, and AvanT does
+> not depend on ZipCloud. Active work follows
+> [ADR 0006](decisions/0006-artificial-hardware-focus.md).
 
-- **Inspected ZipCloud baseline:** 0.5.0 plus the 2026-12-05 AI-environment stage.
-- **Inspected AvanT baseline:** 0.3.0 artificial compute fabric plus the unreleased
-  construction engine (`avant.architecture/v1`, `avant.compiled/v1`, `avant hardware
-  construct` / `execute`) and the experimental Architectural Evolution Engine
-  (`avant.evolution/v1`, `avant evolve`).
+- **Recorded ZipCloud baseline:** 0.5.0 plus the 2026-12-05 AI-environment stage.
+- **Recorded AvanT baseline:** 0.3.0 artificial compute fabric plus the construction engine
+  (`avant.architecture/v1`, `avant.compiled/v1`, `avant hardware construct` / `execute`) and
+  the experimental Architectural Evolution Engine (`avant.evolution/v1`, `avant evolve`).
 
 ## 1. Strategic relationship
 

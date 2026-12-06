@@ -195,8 +195,8 @@ A backend is responsible for:
 - reporting measured events and errors;
 - declaring unsupported features explicitly.
 
-A backend is **not** responsible for tenant identity, billing, object storage, network policy
-or cloud credentials.
+A backend is **not** responsible for identity, tenancy, billing, object storage, network policy
+or platform credentials.
 
 The common interface should be small. Vendor-specific features are exposed through a
 capability extension mechanism rather than by adding every vendor concept to the core.
@@ -253,9 +253,9 @@ version. C++ headers are for native users; they are not a stable ABI.
 
 - Creating physical capacity.
 - Replacing a model compiler or training framework.
-- Providing cloud identity, billing, storage or network isolation.
+- Providing identity, tenancy, billing, storage or network isolation.
 - Promising identical performance across vendors.
-- Running untrusted workloads in the control process.
+- Running untrusted workloads in the host process.
 - Hiding resource limits behind automatic oversubscription.
 
 ## 10. Evolution rules

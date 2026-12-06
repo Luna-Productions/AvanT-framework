@@ -1,7 +1,7 @@
 cff-version: 1.2.0
 message: "If you use AvanT in research, cite the framework and the version you used."
-title: "AvanT: a measured artificial compute fabric"
-abstract: "AvanT discovers measured CPU and memory capacity, composes software-defined processing units and memory spaces, and executes deterministic tensor workloads through CPU kernels."
+title: "AvanT: an artificial computational architecture construction framework"
+abstract: "AvanT constructs, composes, compiles, executes, measures, validates and evolves artificial computational architectures over measured CPU and memory capacity."
 type: software
 authors:
   - name: "Neko AI"

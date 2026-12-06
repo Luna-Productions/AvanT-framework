@@ -850,7 +850,7 @@ fields do not exist in this contract.
 A future additive contract should carry artifacts, resources, constraints, checkpoints and a
 telemetry endpoint. The current CLI accepts a built-in workload, matrix size, thread count,
 optional RAM bound and timeout; planning accepts a versioned `avant.request/v1` document. Do not
-send cloud credentials or plain-text secrets in a future `environment` map; use a secret
+send platform credentials or plain-text secrets in a future `environment` map; use a secret
 reference.
 
 ### 6.4 Cancellation and timeout
@@ -961,7 +961,7 @@ Rules:
 
 ## 10. Security rules for contracts
 
-- Never include provider credentials, access tokens or private keys.
+- Never include platform credentials, access tokens or private keys.
 - Secret references are opaque identifiers resolved by the platform.
 - Artifact and checkpoint URIs are not authorization grants.
 - Logs must redact secret values and personal data.

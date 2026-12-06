@@ -44,6 +44,8 @@ project uses semantic versioning.
   raw per-sample JSON and a median summary.
 - `docs/compatibility.md` and `docs/readiness-1.0.md` define the stability policy
   and the remaining release gates.
+- ADR 0006 records the artificial-hardware mission, the external-platform scope boundary and
+  the decision to place ZipCloud development on hold.
 - npm/npx distribution through `avant-framework` and platform packages for Linux x86_64, Linux
   ARM64, macOS x86_64/ARM64 and Windows x86_64. The JavaScript launcher only resolves and spawns
   the native `avant` executable; it performs no install-time download.
@@ -131,6 +133,9 @@ project uses semantic versioning.
 
 ### Changed
 
+- Repositioned AvanT as an artificial computational architecture construction framework.
+  External-platform integration is on hold and out of AvanT 1.0 scope; resource, execution,
+  memory, device and distributed primitives remain because they support artificial hardware.
 - The `doctor` report now advertises the `cpu-kernel` tensor backend and the
   scalar-kernel limitation.
 - The builder selects `cpu-kernel` for non-`uint64` matrix workloads instead of

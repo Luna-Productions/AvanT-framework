@@ -1,7 +1,10 @@
-# ADR 0002: Process boundary for ZipCloud integration
+# ADR 0002: Process boundary for ZipCloud integration (historical, on hold)
 
-- **Status:** accepted for the first integration
+- **Status:** on hold; retained for historical context
 - **Date:** 2026-12-05
+
+> ZipCloud development is paused. This decision does not define AvanT's mission or 1.0 scope.
+> Active work follows [ADR 0006](0006-artificial-hardware-focus.md).
 
 ## Context
 

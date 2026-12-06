@@ -1,8 +1,12 @@
 # Ecosystem audit — 2026-12-05
 
-This audit covers the AvanT 0.2.0 runtime and the 0.3.0 artificial compute fabric, plus the
-ZipCloud integration boundary. It records what was verified, what was changed, and what remains. It is intentionally blunt about the difference
-between measured capability and claims.
+> **Historical record.** This audit covered the AvanT 0.2.0 runtime, the 0.3.0 artificial compute
+> fabric and the now-paused ZipCloud integration. It is retained for traceability and is not
+> current roadmap guidance. ZipCloud development is on hold; active work follows
+> [ADR 0006](decisions/0006-artificial-hardware-focus.md).
+
+This audit records what was verified, what was changed, and what remained. It is intentionally
+blunt about the difference between measured capability and claims.
 
 ## 1. Method
 

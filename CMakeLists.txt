@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.20...4.5)
 
 project(AvanT
   VERSION 0.3.0
-  DESCRIPTION "A measured artificial compute fabric for AI workloads"
+  DESCRIPTION "An artificial computational architecture construction framework for AI workloads"
   HOMEPAGE_URL "https://github.com/g3stavo73/AvanT-framework"
   LANGUAGES CXX
 )

@@ -10,6 +10,7 @@ open. This document is the release gate, not a marketing claim.
 
 A `1.0.0` release should mean:
 
+- the artificial-hardware mission and its scope boundaries are explicit;
 - the measured CPU discovery and execution path is stable;
 - the versioned JSON contracts have a frozen `v1` meaning;
 - the public C++ API has a documented lifetime and thread-safety contract;
@@ -78,7 +79,7 @@ post-`1.0` backends, not reasons to hide the CPU path behind a placeholder.
 | `0.4.0` | Contract and API freeze candidate | Public headers audited; `v1` fixtures; no known breaking change pending |
 | `0.5.0` | Hardening | Fuzz corpus, input limits, concurrency stress tests, sanitizer CI |
 | `0.9.0` | Release candidate | Benchmarks reproducible; packaging signed; docs audited; no open blocker |
-| `1.0.0` | Stable CPU reference fabric | All blocking gates above pass; release notes state scope and non-goals |
+| `1.0.0` | Stable CPU reference artificial hardware | All blocking gates above pass; release notes state scope and non-goals |
 
 Version numbers are earned by gates, not by elapsed time. A gate that is not
 met keeps the project below `1.0.0`.
@@ -99,6 +100,7 @@ met keeps the project below `1.0.0`.
 - Hardened worker-thread failure cleanup and cancellation reporting.
 - Added `benchmarks/run.sh`, raw sample capture and median summaries.
 - Added this readiness assessment and the compatibility policy.
+- Recorded the artificial-hardware focus and placed external-platform integration on hold.
 
 ## 6. Verification commands
 
@@ -128,3 +130,5 @@ Run the reproducible benchmark harness after a release build:
 - Distributed execution without transport and failure tests.
 - Transparent execution of untrusted code.
 - Bit-exact parity with vendor math libraries.
+- Cloud-provider, IaaS, virtual-machine rental, hosting or control-plane responsibilities.
+- A mandatory external platform or external control plane.

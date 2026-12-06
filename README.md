@@ -7,12 +7,15 @@
 [![C++](https://img.shields.io/badge/C%2B%2B-20-00599C.svg)](CMakeLists.txt)
 [![Version](https://img.shields.io/badge/version-0.3.0-informational.svg)](CHANGELOG.md)
 
-**A measured artificial compute fabric for AI workloads.**
+**An artificial computational architecture construction framework for AI workloads.**
 
-AvanT discovers the CPU and memory capacity that actually exists, constructs
-software-defined processing units over that capacity, and executes tensor
-workloads through real CPU kernels. It is a research-grade C++20 framework, not
-a GPU driver, a distributed runtime, or a cloud capacity generator.
+AvanT constructs, composes, compiles, executes, measures, validates and evolves
+artificial computational architectures. It discovers the CPU and memory capacity
+that actually exists, composes software-defined CPUs, GPUs, processing units,
+memory spaces, queues and interconnects over that capacity, and executes
+workloads through measured backends where a backend exists. It is a
+research-grade C++20 framework, not a GPU driver, cloud provider, IaaS platform,
+virtual-machine rental service, hosting platform or cloud control plane.
 
 Maintained by **Neko AI**.
 
@@ -21,6 +24,17 @@ Maintained by **Neko AI**.
 </div>
 
 ---
+
+## Mission
+
+AvanT is built to make artificial computational hardware a first-class engineering object.
+Its central work is the construction, execution, measurement, validation and evolution of
+artificial CPUs, GPUs, RAM, VRAM, specialized memory, tensor/matrix/vector/parallel units,
+custom processing units, heterogeneous architectures and artificial interconnects.
+
+AvanT is not intended to become a cloud provider, IaaS platform, virtual-machine rental
+service, hosting platform or cloud control plane. It remains independently usable and does
+not require ZipCloud or any external platform to construct and execute architectures.
 
 ## Why AvanT
 
@@ -44,7 +58,8 @@ logical composition. AvanT keeps that boundary explicit:
 | --- | --- |
 | A C++20 framework for measured CPU discovery and logical device composition | A physical GPU, CUDA, HIP, Vulkan or SYCL backend |
 | A tensor and operation graph executor over real host memory | A distributed multi-node runtime |
-| A construction compiler for processing-unit and memory-space graphs | A cloud capacity provider |
+| A construction compiler for processing-unit and memory-space graphs | A cloud provider, IaaS platform, virtual-machine rental service or hosting platform |
+| A construction, execution and evolution framework for artificial hardware | A cloud control plane or mandatory external platform |
 | A deterministic CPU reference runtime with cancellation and timeouts | A PyTorch or TensorFlow compatibility layer |
 | A source of versioned, inspectable JSON evidence | A benchmark that guarantees portable performance |
 
@@ -55,8 +70,8 @@ logical composition. AvanT keeps that boundary explicit:
 
 ## Current status
 
-The repository is at the **0.3.0 artificial compute fabric** milestone. This
-release adds a tensor compute engine, workload graph execution, and
+The repository is at the **0.3.0 artificial-hardware construction** milestone.
+This release adds a tensor compute engine, workload graph execution, and
 heterogeneous CPU composition.
 
 | Area | Status | Evidence |
@@ -301,6 +316,8 @@ AvanT-framework/
   processing units, memory spaces and constructed execution.
 - [CLI](docs/cli.md) — commands, JSON output, errors, exit codes and completion.
 - [Foundation report](docs/foundation-report.md) — scope, feasibility and risks.
+- [Artificial-hardware focus](docs/decisions/0006-artificial-hardware-focus.md) — mission and
+  external-platform scope boundary.
 - [Hardware discovery](docs/hardware-discovery.md) — host versus effective
   capacity, cgroups and affinity.
 - [CPU runtime](docs/runtime.md) — lifecycle, cancellation, timeout and metrics.
@@ -315,14 +332,15 @@ AvanT-framework/
 - [Engineering guide](docs/engineering.md) — build, style, testing and review rules.
 - [Changelog](CHANGELOG.md) — release notes and status changes.
 
-## Relationship to ZipCloud
+## Independence and scope
 
-AvanT and ZipCloud are separate products. AvanT remains usable on a laptop, a
-research cluster, another cloud, or through ZipCloud. ZipCloud may use AvanT as
-one compute technology; it is not a mandatory dependency.
+AvanT runs on a laptop, workstation, research cluster or container without an
+external control plane. Its versioned JSON contracts may be consumed by other
+tools, but those tools are optional consumers, not dependencies.
 
-The integration boundary is a versioned local process contract, not an in-process
-C#/C++ ABI. See [docs/integration-zipcloud.md](docs/integration-zipcloud.md).
+ZipCloud development is on hold. Historical integration notes remain available
+for reference, but they are not part of AvanT's mission or 1.0 scope. See
+[docs/decisions/0006-artificial-hardware-focus.md](docs/decisions/0006-artificial-hardware-focus.md).
 
 ## Citation
 

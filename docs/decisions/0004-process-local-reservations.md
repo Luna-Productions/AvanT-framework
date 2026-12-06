@@ -4,7 +4,7 @@
 
 ## Context
 
-The first execution runtime is a single process invoked by a CLI or a host such as ZipCloud.
+The first execution runtime is a single process invoked by a CLI or another host process.
 A shared reservation service would require a daemon, IPC, authentication and failure recovery.
 Without one, concurrent executions in the same process can still conflict over CPU and memory.
 

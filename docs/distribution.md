@@ -52,8 +52,8 @@ The selected mix is intentionally small:
 2. **`install.sh` and GitHub release archives** for environments without Node.
 3. **CMake package export** for C++ projects that consume AvanT as a library.
 
-No path requires ZipCloud. AvanT remains independently installable, executable and
-updatable.
+No path requires an external platform or control plane. AvanT remains independently
+installable, executable and updatable.
 
 ## 3. Chosen architecture
 

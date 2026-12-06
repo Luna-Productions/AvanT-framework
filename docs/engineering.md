@@ -99,7 +99,7 @@ platform. Do not describe a platform as verified from a dry run.
 
 Contract fixtures live under `tests/fixtures/`. Tests cover valid and invalid
 `avant.request/v1` documents, unknown additive fields and schema-version rejection. Do not let a
-schema change silently break ZipCloud.
+schema change silently break a versioned external consumer.
 
 ### Performance tests
 
@@ -176,9 +176,9 @@ a real probe passes. Do not report host RAM as VRAM.
 
 ## 9. Security
 
-- Never execute untrusted workloads in the AvanT control process.
+- Never execute untrusted workloads in the AvanT host process.
 - Run agents as unprivileged users.
-- Do not store provider credentials in AvanT.
+- Do not store platform credentials in AvanT.
 - Verify artifact digests before execution.
 - Keep the npm launcher free of runtime downloads, shell execution and postinstall scripts.
 - Enforce resource limits at the OS level as well as in AvanT accounting.
