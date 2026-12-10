@@ -42,7 +42,8 @@ void bind_architecture(py::module_& module) {
                        std::vector<std::string> output_types,
                        std::string execution, std::string parallelism,
                        std::uint64_t memory_bytes, std::string provenance,
-                       std::string measurement) {
+                       std::string measurement,
+                       std::uint64_t logical_units) {
              if (id.empty()) {
                throw InvalidArgumentError(
                    "processing unit id must not be empty");
@@ -51,6 +52,7 @@ void bind_architecture(py::module_& module) {
              unit.id = std::move(id);
              unit.kind = unit_kind_from_string(kind);
              unit.count = count;
+             unit.logical_units = logical_units;
              unit.threads = threads;
              unit.operations = std::move(operations);
              unit.dtypes = std::move(dtypes);
@@ -71,7 +73,8 @@ void bind_architecture(py::module_& module) {
            py::arg("output_types") = std::vector<std::string>{"tensor"},
            py::arg("execution") = "auto", py::arg("parallelism") = "data",
            py::arg("memory_bytes") = 0, py::arg("provenance") = "declared",
-           py::arg("measurement") = "unmeasured")
+           py::arg("measurement") = "unmeasured",
+           py::arg("logical_units") = 1)
       .def_readwrite("id", &ProcessingUnitSpec::id)
       .def_property(
           "kind",
@@ -82,6 +85,7 @@ void bind_architecture(py::module_& module) {
             unit.kind = unit_kind_from_string(kind);
           })
       .def_readwrite("count", &ProcessingUnitSpec::count)
+      .def_readwrite("logical_units", &ProcessingUnitSpec::logical_units)
       .def_readwrite("threads", &ProcessingUnitSpec::threads)
       .def_readwrite("operations", &ProcessingUnitSpec::operations)
       .def_readwrite("dtypes", &ProcessingUnitSpec::dtypes)
@@ -329,6 +333,7 @@ void bind_architecture(py::module_& module) {
         return std::string(processing_unit_kind_name(unit.kind));
       })
       .def_readonly("count", &CompiledProcessingUnit::count)
+      .def_readonly("logical_units", &CompiledProcessingUnit::logical_units)
       .def_readonly("threads", &CompiledProcessingUnit::threads)
       .def_readonly("operations", &CompiledProcessingUnit::operations)
       .def_readonly("dtypes", &CompiledProcessingUnit::dtypes)

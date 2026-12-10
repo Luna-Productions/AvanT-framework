@@ -109,6 +109,7 @@ void write_unit(std::ostringstream& out, const CompiledProcessingUnit& unit,
   out << indent << "  \"kind\": "
       << json::quote(processing_unit_kind_name(unit.kind)) << ",\n";
   out << indent << "  \"count\": " << unit.count << ",\n";
+  out << indent << "  \"logical_units\": " << unit.logical_units << ",\n";
   out << indent << "  \"threads\": " << unit.threads << ",\n";
   out << indent << "  \"operations\": ";
   write_strings(out, unit.operations, std::string(indent) + "  ");
@@ -298,6 +299,7 @@ Result<CompiledDevice> compile_architecture(const ArchitectureSpec& spec,
     unit.id = spec_unit.id;
     unit.kind = spec_unit.kind;
     unit.count = spec_unit.count;
+    unit.logical_units = spec_unit.logical_units;
     unit.threads = spec_unit.threads;
     unit.operations = spec_unit.operations;
     unit.dtypes = spec_unit.dtypes;

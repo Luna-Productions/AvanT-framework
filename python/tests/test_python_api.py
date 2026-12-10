@@ -373,6 +373,27 @@ def test_ahr_programmatic_spec() -> None:
     assert "avant.ahr/v1" in avant.ahr_machine_to_json(spec)
 
 
+def test_ahr_logical_units_scale_without_threads() -> None:
+    spec = avant.AhrMachineSpec()
+    spec.id = "ahr:python-logical"
+    spec.backend = "auto"
+    spec.cpu_units = [
+        avant.AhrCpuUnit(
+            "cpu:0", "matrix", vcpus=2, threads=1, logical_units=1000
+        )
+    ]
+    spec.memory_spaces = [
+        avant.AhrMemorySpace("ram:0", "host_ram", 4 * 1024 * 1024)
+    ]
+    build = avant.build_ahr_machine(spec)
+    assert build.accepted is True
+    assert build.validation.capacity.artificial.logical_units == 1000
+    assert build.validation.capacity.artificial.vcpus == 2000
+    assert build.validation.capacity.artificial.requested_worker_threads == 1
+    assert build.device.worker_threads == 1
+    assert build.device.processing_units[0].logical_units == 1000
+
+
 def test_ahr_overcommit_requires_policy() -> None:
     spec = avant.parse_ahr_machine(AHR_OVERCOMMIT_REJECT.read_text())
     build = avant.build_ahr_machine(spec)

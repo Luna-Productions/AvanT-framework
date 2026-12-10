@@ -155,6 +155,17 @@ Result<CpuUnitSpec> parse_cpu_unit(const json::Value& object) {
     return kind.status();
   }
   unit.kind = kind.value();
+  auto logical_units =
+      optional_uint(object, "logical_units", unit.logical_units);
+  if (!logical_units.ok()) {
+    return logical_units.status();
+  }
+  if (logical_units.value() == 0) {
+    return Status(StatusCode::invalid_argument,
+                  "cpu unit '" + unit.id +
+                      "' logical_units must be greater than zero");
+  }
+  unit.logical_units = logical_units.value();
   auto vcpus = optional_unsigned(object, "vcpus", unit.vcpus);
   if (!vcpus.ok()) {
     return vcpus.status();
@@ -252,6 +263,15 @@ Result<GpuSpec> parse_gpu(const json::Value& object) {
     return id.status();
   }
   gpu.id = id.value();
+  auto logical_units = optional_uint(object, "logical_units", gpu.logical_units);
+  if (!logical_units.ok()) {
+    return logical_units.status();
+  }
+  if (logical_units.value() == 0) {
+    return Status(StatusCode::invalid_argument,
+                  "gpu.logical_units must be greater than zero");
+  }
+  gpu.logical_units = logical_units.value();
   auto backend = optional_string(object, "backend", gpu.backend);
   if (!backend.ok()) {
     return backend.status();
@@ -640,6 +660,7 @@ std::string to_json(const MachineSpec& spec) {
     out << "      {\n";
     out << "        \"id\": " << json::quote(unit.id) << ",\n";
     out << "        \"kind\": " << json::quote(unit.kind) << ",\n";
+    out << "        \"logical_units\": " << unit.logical_units << ",\n";
     out << "        \"vcpus\": " << unit.vcpus << ",\n";
     out << "        \"threads\": " << unit.threads << ",\n";
     out << "        \"operations\": ";
@@ -672,6 +693,7 @@ std::string to_json(const MachineSpec& spec) {
   out << "  \"gpu\": {\n";
   out << "    \"enabled\": " << (spec.gpu.enabled ? "true" : "false") << ",\n";
   out << "    \"id\": " << json::quote(spec.gpu.id) << ",\n";
+  out << "    \"logical_units\": " << spec.gpu.logical_units << ",\n";
   out << "    \"backend\": " << json::quote(spec.gpu.backend) << ",\n";
   out << "    \"vram_bytes\": " << spec.gpu.vram_bytes << ",\n";
   out << "    \"compute_units\": " << spec.gpu.compute_units << ",\n";

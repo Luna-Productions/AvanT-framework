@@ -2446,6 +2446,41 @@ void test_ahr_engine() {
     }
   }
 
+  const std::string million_text =
+      read_fixture("ahr-machine-million-units.json");
+  auto million_spec = avant::ahr::parse_machine_spec(million_text);
+  expect(million_spec.ok(), "large logical AHNR document parses");
+  if (million_spec.ok()) {
+    expect(million_spec.value().cpu_units[0].logical_units == 1000000,
+           "logical unit quantity is preserved");
+    auto million_build = avant::ahr::build_machine(million_spec.value());
+    expect(million_build.ok(), "large logical AHNR machine builds");
+    if (million_build.ok()) {
+      expect(million_build.value().accepted,
+             "large logical AHNR machine is accepted");
+      const auto& capacity =
+          million_build.value().validation.capacity;
+      expect(capacity.artificial.logical_units == 1000000,
+             "capacity reports logical unit quantity");
+      expect(capacity.artificial.vcpus == 4000000,
+             "vCPU capacity scales with logical units");
+      expect(capacity.artificial.requested_worker_threads == 1,
+             "logical quantity does not multiply worker threads");
+      expect(capacity.backed.worker_threads == 1,
+             "one worker backs the aggregate group");
+      expect(million_build.value().device.worker_threads == 1,
+             "compiled aggregate uses one worker");
+      expect(million_build.value().device.processing_units.size() == 1,
+             "one group represents one million logical units");
+      expect(million_build.value().device.processing_units[0].logical_units ==
+                 1000000,
+             "compiled group preserves logical quantity");
+      const std::string json = avant::ahr::to_json(million_build.value());
+      expect(json.find("\"logical_units\": 1000000") != std::string::npos,
+             "build JSON exposes logical quantity");
+    }
+  }
+
   const std::string gpu_text =
       read_fixture("ahr-machine-software-gpu-v1.json");
   auto gpu_spec = avant::ahr::parse_machine_spec(gpu_text);
@@ -2622,6 +2657,10 @@ void test_ahr_engine() {
       expect(found, "unsupported backend reports its capability error");
     }
   }
+
+  auto zero_logical = avant::ahr::parse_machine_spec(
+      R"({"schema":"avant.ahr/v1","id":"ahr:zero-logical","cpu":{"units":[{"id":"cpu:0","kind":"matrix","logical_units":0,"vcpus":1,"threads":1,"operations":["matmul"],"dtypes":["uint64"]}]},"memory":{"spaces":[{"id":"ram:0","domain":"host_ram","bytes":1048576}]}})");
+  expect(!zero_logical.ok(), "zero logical units are rejected");
 
   auto zero_vcpu = avant::ahr::parse_machine_spec(
       R"({"schema":"avant.ahr/v1","id":"ahr:zero-vcpu","cpu":{"units":[{"id":"cpu:0","kind":"matrix","vcpus":0,"threads":1,"operations":["matmul"],"dtypes":["uint64"]}]},"memory":{"spaces":[{"id":"ram:0","domain":"host_ram","bytes":1048576}]}})");

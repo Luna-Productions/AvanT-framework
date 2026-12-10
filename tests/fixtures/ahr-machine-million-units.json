@@ -1,0 +1,35 @@
+{
+  "schema": "avant.ahr/v1",
+  "id": "ahr:million-units",
+  "kind": "cpu",
+  "backend": "auto",
+  "workload": "general",
+  "scheduling": {"policy": "fifo", "isolation": "process-local"},
+  "overcommit": {"mode": "reject", "max_ratio": 1.0},
+  "cpu": {
+    "units": [
+      {
+        "id": "cpu:aggregate",
+        "kind": "matrix",
+        "logical_units": 1000000,
+        "vcpus": 4,
+        "threads": 1,
+        "operations": ["matmul"],
+        "dtypes": ["uint64"],
+        "memory_bytes": 0
+      }
+    ]
+  },
+  "memory": {
+    "spaces": [
+      {
+        "id": "ram:0",
+        "domain": "host_ram",
+        "bytes": 67108864,
+        "alignment": 64,
+        "provenance": "declared"
+      }
+    ]
+  },
+  "gpu": {"enabled": false}
+}

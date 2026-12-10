@@ -37,7 +37,12 @@ enum class ProcessingUnitKind {
 struct ProcessingUnitSpec {
   std::string id;
   ProcessingUnitKind kind = ProcessingUnitKind::matrix;
+  // Execution instances represented by this entry. This remains bounded by
+  // worker threads; use logical_units for artificial quantity.
   unsigned count = 1;
+  // Artificial units represented by this group. This does not multiply the
+  // worker-thread count.
+  std::uint64_t logical_units = 1;
   unsigned threads = 1;
   std::vector<std::string> operations = {"matmul"};
   std::vector<std::string> dtypes = {"uint64"};
@@ -109,6 +114,7 @@ struct CompiledProcessingUnit {
   std::string id;
   ProcessingUnitKind kind = ProcessingUnitKind::matrix;
   unsigned count = 1;
+  std::uint64_t logical_units = 1;
   unsigned threads = 1;
   std::vector<std::string> operations;
   std::vector<std::string> dtypes;

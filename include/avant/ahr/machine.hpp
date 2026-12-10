@@ -32,14 +32,20 @@ struct OvercommitPolicy {
 struct CpuUnitSpec {
   std::string id = "cpu:0";
   std::string kind = "matrix";
-  // Guest-visible virtual processors. This is artificial capacity and may
-  // exceed the number of physical cores.
+  // Number of identical artificial units represented by this group. This is
+  // logical quantity, not a thread count: one group of one million units still
+  // uses only `threads` worker threads.
+  std::uint64_t logical_units = 1;
+  // Guest-visible virtual processors per logical unit. This is artificial
+  // capacity and may exceed the number of physical cores.
   unsigned vcpus = 1;
-  // Worker threads the execution backend may actually use for this unit.
+  // Worker threads the execution backend may actually use for the whole group.
   // The engine caps the total against measured effective CPU capacity.
   unsigned threads = 1;
   std::vector<std::string> operations = {"matmul"};
   std::vector<std::string> dtypes = {"uint64"};
+  // Memory required per logical unit. The engine multiplies this by
+  // logical_units when checking backed memory.
   std::uint64_t memory_bytes = 0;
 };
 
@@ -57,11 +63,17 @@ struct MemorySpaceSpec {
 struct GpuSpec {
   bool enabled = false;
   std::string id = "gpu:0";
+  // Number of identical artificial GPUs represented by this group. Only the
+  // declared logical quantity scales; execution remains host-backed software.
+  std::uint64_t logical_units = 1;
   // Only "software" is implemented. Physical accelerator backends are
   // rejected rather than mapped onto the CPU silently.
   std::string backend = "software";
+  // VRAM per logical GPU.
   std::uint64_t vram_bytes = 0;
+  // Compute units per logical GPU.
   unsigned compute_units = 1;
+  // Worker threads for the whole group.
   unsigned threads = 1;
   std::vector<std::string> operations = {"matmul"};
   std::vector<std::string> dtypes = {"uint64"};
@@ -129,7 +141,10 @@ struct HostCapacity {
 };
 
 struct ArtificialCapacity {
-  unsigned vcpus = 0;
+  // Logical quantity. These values are not backed-resource counts.
+  std::uint64_t logical_units = 0;
+  std::uint64_t gpu_units = 0;
+  std::uint64_t vcpus = 0;
   unsigned requested_worker_threads = 0;
   std::uint64_t memory_bytes = 0;
   std::uint64_t vram_bytes = 0;

@@ -28,7 +28,8 @@ void bind_ahr(py::module_& module) {
       .def(py::init([](std::string id, std::string kind, unsigned vcpus,
                        unsigned threads, std::vector<std::string> operations,
                        std::vector<std::string> dtypes,
-                       std::uint64_t memory_bytes) {
+                       std::uint64_t memory_bytes,
+                       std::uint64_t logical_units) {
              ahr::CpuUnitSpec unit;
              unit.id = std::move(id);
              unit.kind = std::move(kind);
@@ -37,15 +38,17 @@ void bind_ahr(py::module_& module) {
              unit.operations = std::move(operations);
              unit.dtypes = std::move(dtypes);
              unit.memory_bytes = memory_bytes;
+             unit.logical_units = logical_units;
              return unit;
            }),
            py::arg("id"), py::arg("kind") = "matrix", py::arg("vcpus") = 1,
            py::arg("threads") = 1,
            py::arg("operations") = std::vector<std::string>{"matmul"},
            py::arg("dtypes") = std::vector<std::string>{"uint64"},
-           py::arg("memory_bytes") = 0)
+           py::arg("memory_bytes") = 0, py::arg("logical_units") = 1)
       .def_readwrite("id", &ahr::CpuUnitSpec::id)
       .def_readwrite("kind", &ahr::CpuUnitSpec::kind)
+      .def_readwrite("logical_units", &ahr::CpuUnitSpec::logical_units)
       .def_readwrite("vcpus", &ahr::CpuUnitSpec::vcpus)
       .def_readwrite("threads", &ahr::CpuUnitSpec::threads)
       .def_readwrite("operations", &ahr::CpuUnitSpec::operations)
@@ -79,6 +82,7 @@ void bind_ahr(py::module_& module) {
       .def(py::init<>())
       .def_readwrite("enabled", &ahr::GpuSpec::enabled)
       .def_readwrite("id", &ahr::GpuSpec::id)
+      .def_readwrite("logical_units", &ahr::GpuSpec::logical_units)
       .def_readwrite("backend", &ahr::GpuSpec::backend)
       .def_readwrite("vram_bytes", &ahr::GpuSpec::vram_bytes)
       .def_readwrite("compute_units", &ahr::GpuSpec::compute_units)
@@ -140,6 +144,8 @@ void bind_ahr(py::module_& module) {
                     &ahr::HostCapacity::memory_available_bytes);
 
   py::class_<ahr::ArtificialCapacity>(module, "AhrArtificialCapacity")
+      .def_readonly("logical_units", &ahr::ArtificialCapacity::logical_units)
+      .def_readonly("gpu_units", &ahr::ArtificialCapacity::gpu_units)
       .def_readonly("vcpus", &ahr::ArtificialCapacity::vcpus)
       .def_readonly("requested_worker_threads",
                     &ahr::ArtificialCapacity::requested_worker_threads)

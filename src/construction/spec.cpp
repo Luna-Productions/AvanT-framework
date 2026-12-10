@@ -278,6 +278,16 @@ Result<ArchitectureSpec> parse_architecture(std::string_view text) {
                         "' count must be greater than zero");
     }
     unit.count = count.value();
+    auto logical_units = optional_uint(item, "logical_units", 1);
+    if (!logical_units.ok()) {
+      return logical_units.status();
+    }
+    if (logical_units.value() == 0) {
+      return Status(StatusCode::invalid_argument,
+                    "processing unit '" + unit.id +
+                        "' logical_units must be greater than zero");
+    }
+    unit.logical_units = logical_units.value();
     auto threads = optional_unsigned(item, "threads", 1);
     if (!threads.ok()) {
       return threads.status();
@@ -595,6 +605,7 @@ std::string to_json(const ArchitectureSpec& spec) {
     output << "      \"kind\": "
            << json::quote(processing_unit_kind_name(unit.kind)) << ",\n";
     output << "      \"count\": " << unit.count << ",\n";
+    output << "      \"logical_units\": " << unit.logical_units << ",\n";
     output << "      \"threads\": " << unit.threads << ",\n";
     output << "      \"operations\": " << quote_array(unit.operations)
            << ",\n";

@@ -65,6 +65,21 @@ bool checked_add(std::uint64_t* total, std::uint64_t value) {
   return true;
 }
 
+bool checked_mul(std::uint64_t left, std::uint64_t right,
+                 std::uint64_t* result) {
+  if (left != 0 && right > std::numeric_limits<std::uint64_t>::max() / left) {
+    return false;
+  }
+  *result = left * right;
+  return true;
+}
+
+bool checked_mul_add(std::uint64_t* total, std::uint64_t left,
+                     std::uint64_t right) {
+  std::uint64_t product = 0;
+  return checked_mul(left, right, &product) && checked_add(total, product);
+}
+
 std::string vram_space_id(const MachineSpec& spec) {
   return spec.gpu.id + ":vram";
 }
@@ -237,6 +252,7 @@ Analysis analyze(const MachineSpec& spec, const CpuInfo& cpu) {
   std::set<std::string> unit_ids;
   std::vector<unsigned> requested_threads;
   std::uint64_t requested_units = 0;
+  std::uint64_t logical_units_total = 0;
   for (std::size_t index = 0; index < spec.cpu_units.size(); ++index) {
     const CpuUnitSpec& unit = spec.cpu_units[index];
     const std::string field = "cpu.units[" + std::to_string(index) + "]";
@@ -244,17 +260,17 @@ Analysis analyze(const MachineSpec& spec, const CpuInfo& cpu) {
       add_error(analysis, "unit.duplicate", field + ".id",
                 "Duplicate processing-unit id '" + unit.id + "'.");
     }
-    if (unit.vcpus == 0) {
-      add_error(analysis, "unit.vcpus", field + ".vcpus",
-                "A CPU unit must declare at least one vCPU.");
+    if (unit.logical_units == 0) {
+      add_error(analysis, "unit.logical_units", field + ".logical_units",
+                "A CPU unit group must contain at least one logical unit.");
     }
     if (unit.vcpus == 0) {
       add_error(analysis, "unit.vcpus", field + ".vcpus",
-                "A CPU unit must declare at least one virtual CPU.");
+                "A CPU unit must declare at least one vCPU per logical unit.");
     }
     if (unit.threads == 0) {
       add_error(analysis, "unit.threads", field + ".threads",
-                "A CPU unit must declare at least one worker thread.");
+                "A CPU unit group must declare at least one worker thread.");
     }
     ProcessingUnitKind kind = ProcessingUnitKind::matrix;
     if (!parse_unit_kind(unit.kind, &kind)) {
@@ -269,7 +285,11 @@ Analysis analyze(const MachineSpec& spec, const CpuInfo& cpu) {
       add_error(analysis, "unit.dtypes", field + ".dtypes",
                 "A CPU unit must declare at least one dtype.");
     }
-    if (!checked_add(&requested_units, unit.vcpus)) {
+    if (!checked_add(&logical_units_total, unit.logical_units)) {
+      add_error(analysis, "capacity.overflow", field + ".logical_units",
+                "Logical unit count overflows the supported range.");
+    }
+    if (!checked_mul_add(&requested_units, unit.vcpus, unit.logical_units)) {
       add_error(analysis, "capacity.overflow", field + ".vcpus",
                 "vCPU count overflows the supported range.");
     }
@@ -281,6 +301,10 @@ Analysis analyze(const MachineSpec& spec, const CpuInfo& cpu) {
   }
 
   if (analysis.gpu_requested) {
+    if (spec.gpu.logical_units == 0) {
+      add_error(analysis, "gpu.logical_units", "gpu.logical_units",
+                "A GPU group must contain at least one logical GPU.");
+    }
     if (spec.gpu.backend != "software") {
       add_error(analysis, "gpu.backend_unsupported", "gpu.backend",
                 "GPU backend '" + spec.gpu.backend +
@@ -371,8 +395,15 @@ Analysis analyze(const MachineSpec& spec, const CpuInfo& cpu) {
     }
   }
 
-  std::uint64_t configured_vram =
-      analysis.gpu_requested ? spec.gpu.vram_bytes : 0;
+  std::uint64_t configured_vram = 0;
+  if (analysis.gpu_requested) {
+    if (!checked_mul(spec.gpu.vram_bytes, spec.gpu.logical_units,
+                     &configured_vram)) {
+      add_error(analysis, "capacity.overflow", "gpu.vram_bytes",
+                "Configured VRAM overflows the supported range.");
+      configured_vram = std::numeric_limits<std::uint64_t>::max();
+    }
+  }
   if (analysis.gpu_requested && configured_vram > 0) {
     if (space_ids.count(vram_space_id(spec)) != 0) {
       add_error(analysis, "gpu.vram_id_conflict", "gpu.id",
@@ -511,7 +542,8 @@ Analysis analyze(const MachineSpec& spec, const CpuInfo& cpu) {
 
   std::uint64_t unit_memory = 0;
   for (const auto& unit : spec.cpu_units) {
-    if (!checked_add(&unit_memory, unit.memory_bytes)) {
+    if (!checked_mul_add(&unit_memory, unit.memory_bytes,
+                         unit.logical_units)) {
       add_error(analysis, "capacity.overflow", "cpu.units",
                 "Processing-unit memory overflows the supported range.");
     }
@@ -523,9 +555,10 @@ Analysis analyze(const MachineSpec& spec, const CpuInfo& cpu) {
                   std::to_string(backed_memory) + " bytes).");
   }
 
-  analysis.capacity.artificial.vcpus =
-      static_cast<unsigned>(std::min<std::uint64_t>(
-          requested_units, std::numeric_limits<unsigned>::max()));
+  analysis.capacity.artificial.logical_units = logical_units_total;
+  analysis.capacity.artificial.gpu_units =
+      analysis.gpu_requested ? spec.gpu.logical_units : 0;
+  analysis.capacity.artificial.vcpus = requested_units;
   analysis.capacity.artificial.requested_worker_threads =
       static_cast<unsigned>(std::min<std::uint64_t>(
           requested_thread_total, std::numeric_limits<unsigned>::max()));
@@ -651,6 +684,12 @@ Analysis analyze(const MachineSpec& spec, const CpuInfo& cpu) {
         "The machine requests more worker threads than the host can back. The "
         "difference is reported as unavailable.");
   }
+  if (logical_units_total > analysis.capacity.backed.worker_threads) {
+    analysis.limitations.push_back(
+        "Logical artificial units share the backed worker threads. Increasing "
+        "logical_units increases represented quantity, not physical "
+        "parallelism.");
+  }
   return analysis;
 }
 
@@ -672,6 +711,7 @@ ArchitectureSpec derive_architecture(const MachineSpec& spec,
     unit.id = source.id;
     parse_unit_kind(source.kind, &unit.kind);
     unit.count = 1;
+    unit.logical_units = source.logical_units;
     unit.threads =
         index < analysis.plan.cpu_threads.size()
             ? std::max(1u, analysis.plan.cpu_threads[index])
@@ -682,7 +722,7 @@ ArchitectureSpec derive_architecture(const MachineSpec& spec,
     unit.output_types = {"tensor"};
     unit.execution = "auto";
     unit.parallelism = "data";
-    unit.memory_bytes = source.memory_bytes;
+    unit.memory_bytes = source.memory_bytes * source.logical_units;
     unit.provenance = "physical";
     unit.measurement = "unmeasured";
     architecture.processing_units.push_back(std::move(unit));
@@ -692,6 +732,7 @@ ArchitectureSpec derive_architecture(const MachineSpec& spec,
     unit.id = spec.gpu.id;
     unit.kind = ProcessingUnitKind::tensor;
     unit.count = 1;
+    unit.logical_units = spec.gpu.logical_units;
     unit.threads = std::max(1u, analysis.plan.gpu_threads);
     unit.operations = spec.gpu.operations;
     unit.dtypes = spec.gpu.dtypes;
@@ -849,6 +890,9 @@ void write_capacity(std::ostringstream& out, const CapacityReport& capacity) {
       << capacity.host.memory_available_bytes << "\n";
   out << "    },\n";
   out << "    \"artificial\": {\n";
+  out << "      \"logical_units\": " << capacity.artificial.logical_units
+      << ",\n";
+  out << "      \"gpu_units\": " << capacity.artificial.gpu_units << ",\n";
   out << "      \"vcpus\": " << capacity.artificial.vcpus << ",\n";
   out << "      \"requested_worker_threads\": "
       << capacity.artificial.requested_worker_threads << ",\n";
