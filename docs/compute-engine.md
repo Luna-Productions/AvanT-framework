@@ -1,7 +1,8 @@
 # Compute engine
 
 `avant::compute` is the tensor and workload execution layer. It sits above the
-construction engine and below the CLI. It owns typed tensor storage, CPU kernels,
+construction engine and below the public C++, C ABI and Python APIs. It owns
+typed tensor storage, CPU kernels,
 workload graph parsing, graph execution and the execution report.
 
 ## Layers
@@ -54,7 +55,7 @@ Tensors are created with `create`, `from_values` or `zeros`. Copies share the sa
 
 ## Operations
 
-The operation catalog is the source of truth for the CLI, planner, builder and
+The operation catalog is the source of truth for the planner, builder and
 construction compiler.
 
 | Operation | Category | Semantics |
@@ -109,10 +110,8 @@ without claiming a physical accelerator.
 `operation_catalog()` exposes the structured list. `operation_catalog_json()` and
 `component_catalog_json()` are used by:
 
-```bash
-avant hardware operations --json
-avant hardware components --json
-```
+`avant.operations/v1` and `avant.components/v1` JSON reports, also available
+through the C++ API, the Python bindings and the C ABI.
 
 ## Workload schema
 
@@ -286,8 +285,8 @@ The unit suite covers:
 - concurrent execution of independent graphs with deterministic checksums;
 - deterministic output values, `node_count` and JSON report validity.
 
-The CLI suite covers `hardware operations`, `hardware components` and
-`hardware execute --workload`.
+The unit suite covers operation discovery, component discovery, workload
+construction and graph execution.
 
 ## Limitations
 

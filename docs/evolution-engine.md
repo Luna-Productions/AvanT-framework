@@ -7,35 +7,41 @@ explicit user approval.
 
 The Architectural Evolution Engine is the first implementation of the loop described in
 [artificial-computing-architecture.md](artificial-computing-architecture.md). It uses the
-existing construction engine rather than creating a second device model or CLI.
+existing construction engine rather than creating a second device model or
+execution surface.
 
-## 1. Command
+## 1. API
 
-```bash
-avant evolve [--workload ID] [--operation ID] [--dtype NAME]
-             [--matrix-size N] [--threads N] [--timeout-ms N]
-             [--max-candidates N] [--thread-options LIST]
-             [--unit-options LIST] [--queue-depths LIST]
-             [--no-parallel] [--no-software-gpu] [--no-wide]
-             [--no-hierarchical] [--json]
+The engine is a library. It does not create a second execution surface.
+
+C++:
+
+```cpp
+#include "avant/evolution/evolution.hpp"
+
+avant::EvolutionRequest request;
+request.workload = "inference";
+request.matrix_size = 128;
+auto report = avant::evolve_architecture(request);
 ```
 
-Examples:
+Python:
 
-```bash
-./build/dev/avant evolve --workload inference --matrix-size 128 --json
-./build/dev/avant evolve --workload memory-intensive --matrix-size 256
-./build/dev/avant evolve --workload attention --operation attention --dtype f64 --matrix-size 64
-./build/dev/avant evolve --matrix-size 64 --max-candidates 6 \
-  --thread-options 1,2,4 --unit-options 1,2 --queue-depths 1,4 --json
-./build/dev/avant evolve --matrix-size 64 --no-software-gpu --no-parallel
+```python
+import avant
+
+request = avant.EvolutionRequest()
+request.workload = "inference"
+request.matrix_size = 128
+report = avant.evolve_architecture(request)
+print(report.recommended_candidate)
 ```
 
-`--max-candidates` is bounded to `1..32`. List options are comma-separated positive
-integers; values are clamped to measured CPU capacity and unit counts are bounded to `1..16`.
-Omitting all search options preserves the legacy candidate set.
-
-The command is part of the existing `avant` binary. It does not create a second CLI.
+Search controls are fields on `EvolutionRequest` and
+`EvolutionSearchSpace`: `max_candidates` is bounded to `1..32`, list options
+are positive integers clamped to measured CPU capacity, and unit counts are
+bounded to `1..16`. Omitting all search options preserves the legacy candidate
+set.
 
 ### Workload labels
 
@@ -260,11 +266,11 @@ empty in this build because evolution never selects or applies a candidate on it
 
 - `include/avant/evolution/evolution.hpp` and `src/evolution/engine.cpp`.
 - `avant_evolution` / `AvanT::evolution` CMake target.
-- `avant evolve` command, help, completions and JSON output.
+- `evolve_architecture` / `evolve` C++ and Python entry points.
 - Workload analysis, candidate generation, construction, execution and recommendation.
 - Bottleneck and recommendation generation.
-- Unit tests and CLI tests for success, unsupported operation and usage errors.
-- CI JSON validation.
+- Unit tests for success, unsupported operation and invalid requests.
+- Versioned `avant.evolution/v1` JSON output.
 
 ## 8. What is not implemented
 

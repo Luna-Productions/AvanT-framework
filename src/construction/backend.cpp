@@ -184,6 +184,9 @@ class CpuMatmulBackend final : public ExecutionBackend {
     report.started_at = source.started_at;
     report.finished_at = source.finished_at;
     report.requested_threads = source.threads;
+    report.logical_cores = cpu.logical_cores;
+    report.effective_cpu_cores = effective_cores;
+    report.cpu_limit_source = cpu.cpu_limit_source;
     report.matrix_size = request.matrix_size;
     report.working_set_bytes = source.memory_peak_bytes;
     report.node_count = source.node_count;

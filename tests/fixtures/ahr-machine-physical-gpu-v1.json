@@ -1,0 +1,24 @@
+{
+  "schema": "avant.ahr/v1",
+  "id": "ahr:physical-gpu",
+  "kind": "gpu",
+  "backend": "auto",
+  "cpu": {
+    "units": [
+      {"id": "cpu:0", "kind": "matrix", "vcpus": 2, "threads": 1}
+    ]
+  },
+  "memory": {
+    "spaces": [
+      {"id": "ram:0", "domain": "host_ram", "bytes": 67108864}
+    ]
+  },
+  "gpu": {
+    "enabled": true,
+    "id": "gpu:0",
+    "backend": "cuda",
+    "vram_bytes": 1073741824,
+    "operations": ["matmul"],
+    "dtypes": ["uint64"]
+  }
+}

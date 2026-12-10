@@ -10,6 +10,7 @@ namespace avant::python {
 void bind_version(pybind11::module_& module);
 void bind_discovery(pybind11::module_& module);
 void bind_architecture(pybind11::module_& module);
+void bind_ahr(pybind11::module_& module);
 void bind_compute(pybind11::module_& module);
 void bind_runtime(pybind11::module_& module);
 void bind_evolution(pybind11::module_& module);

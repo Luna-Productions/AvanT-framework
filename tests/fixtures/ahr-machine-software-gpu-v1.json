@@ -1,0 +1,33 @@
+{
+  "schema": "avant.ahr/v1",
+  "id": "ahr:software-gpu",
+  "kind": "software_gpu",
+  "backend": "auto",
+  "cpu": {
+    "units": [
+      {
+        "id": "cpu:0",
+        "kind": "matrix",
+        "vcpus": 4,
+        "threads": 1,
+        "operations": ["matmul"],
+        "dtypes": ["uint64"]
+      }
+    ]
+  },
+  "memory": {
+    "spaces": [
+      {"id": "ram:0", "domain": "host_ram", "bytes": 67108864}
+    ]
+  },
+  "gpu": {
+    "enabled": true,
+    "id": "gpu:0",
+    "backend": "software",
+    "vram_bytes": 33554432,
+    "compute_units": 2,
+    "threads": 1,
+    "operations": ["matmul"],
+    "dtypes": ["uint64"]
+  }
+}

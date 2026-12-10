@@ -18,6 +18,10 @@ ROOT = Path(__file__).resolve().parents[2]
 ARCHITECTURE = ROOT / "tests" / "fixtures" / "heterogeneous-architecture.json"
 WORKLOAD = ROOT / "tests" / "fixtures" / "workload-attention.json"
 HARDWARE = ROOT / "tests" / "fixtures" / "hardware-v1.json"
+AHR = ROOT / "tests" / "fixtures" / "ahr-machine-v1.json"
+AHR_OVERCOMMIT_REJECT = (
+    ROOT / "tests" / "fixtures" / "ahr-machine-overcommit-reject.json"
+)
 
 
 def make_architecture(memory_bytes: int = 8 * 1024 * 1024) -> avant.Architecture:
@@ -317,3 +321,64 @@ def test_evolution() -> None:
     assert report.requires_user_approval is True
     assert report.selection.applied is False
     assert json.loads(report.to_json())["schema"] == "avant.evolution/v1"
+
+
+def test_ahr_machine_validation_and_execution() -> None:
+    spec = avant.parse_ahr_machine(AHR.read_text())
+    assert spec.id == "ahr:cpu-small"
+    assert spec.cpu_units
+    assert spec.memory_spaces
+
+    validation = avant.validate_ahr_machine(spec)
+    assert validation.schema == "avant.ahr-validation/v1"
+    assert validation.valid is True
+    assert validation.capacity.artificial.vcpus == 8
+    assert validation.capacity.backed.worker_threads <= 2
+    assert validation.capacity.unavailable.storage_bytes == 1073741824
+
+    build = avant.build_ahr_machine(spec)
+    assert build.schema == "avant.ahr-build/v1"
+    assert build.accepted is True
+    assert build.device.executable is True
+
+    report = avant.execute_ahr_machine(build, matrix_size=16, threads=1)
+    assert report.succeeded is True
+    assert report.wall_time_us > 0
+    assert json.loads(avant.ahr_validation_to_json(validation))["schema"] == (
+        "avant.ahr-validation/v1"
+    )
+    assert json.loads(avant.ahr_capacity_to_json(validation.capacity))["schema"] == (
+        "avant.ahr-capacity/v1"
+    )
+    assert json.loads(avant.ahr_build_to_json(build))["schema"] == (
+        "avant.ahr-build/v1"
+    )
+
+
+def test_ahr_programmatic_spec() -> None:
+    spec = avant.AhrMachineSpec()
+    spec.id = "ahr:python"
+    spec.backend = "auto"
+    spec.cpu_units = [
+        avant.AhrCpuUnit("cpu:0", "matrix", vcpus=2, threads=1)
+    ]
+    spec.memory_spaces = [
+        avant.AhrMemorySpace("ram:0", "host_ram", 4 * 1024 * 1024)
+    ]
+    validation = avant.validate_ahr_machine(spec)
+    assert validation.valid is True
+    assert validation.capacity.artificial.memory_bytes == 4 * 1024 * 1024
+    assert validation.capacity.backed.memory_bytes == 4 * 1024 * 1024
+    assert validation.capacity.unavailable.memory_bytes == 0
+    assert "avant.ahr/v1" in avant.ahr_machine_to_json(spec)
+
+
+def test_ahr_overcommit_requires_policy() -> None:
+    spec = avant.parse_ahr_machine(AHR_OVERCOMMIT_REJECT.read_text())
+    build = avant.build_ahr_machine(spec)
+    assert build.accepted is False
+    assert any(
+        error.code == "memory.overcommit_rejected"
+        for error in build.validation.errors
+    )
+    assert build.validation.capacity.unavailable.memory_bytes > 0

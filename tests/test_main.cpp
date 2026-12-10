@@ -6,14 +6,20 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <fstream>
 #include <future>
 #include <iostream>
+#include <iterator>
 #include <limits>
 #include <stop_token>
 #include <string>
 #include <string_view>
 #include <thread>
 
+#include "avant/ahr/machine.hpp"
+#ifdef AVANT_HAS_CAPI
+#include "avant/capi/avant.h"
+#endif
 #include "avant/compute/graph.hpp"
 #include "avant/compute/operations.hpp"
 #include "avant/compute/tensor.hpp"
@@ -34,7 +40,6 @@
 #include "avant/scheduler/registry.hpp"
 #include "avant/scheduler/request.hpp"
 #include "avant/version.hpp"
-#include "logo.hpp"
 
 namespace {
 int failures = 0;
@@ -615,9 +620,9 @@ void test_plan() {
   }
   expect(avant::find_workload("cpu-matmul") != nullptr,
          "workload registry contains cpu-matmul");
-  expect(avant::find_framework_adapter("native-cli") != nullptr,
-         "framework registry contains native-cli");
-  expect(avant::workload_supports_framework("cpu-matmul", "native-cli") &&
+  expect(avant::find_framework_adapter("native-library") != nullptr,
+         "framework registry contains native-library");
+  expect(avant::workload_supports_framework("cpu-matmul", "native-library") &&
              !avant::workload_supports_framework("cpu-matmul", "pytorch"),
          "registry validates framework support");
   expect(avant::operation_is_executable("matmul") &&
@@ -2088,61 +2093,12 @@ void test_profiles_and_builder() {
          "unknown profile reports invalid_argument");
 }
 
-void test_logo() {
-  const auto check_logo = [](const avant::cli::Logo& logo,
-                             std::string_view name) {
-    expect(!logo.text.empty(), std::string(name) + " logo is non-empty");
-    expect(logo.width > 0 && logo.height > 0,
-           std::string(name) + " logo declares dimensions");
-    std::size_t lines = 0;
-    std::size_t max_width = 0;
-    std::size_t line_width = 0;
-    for (const char ch : logo.text) {
-      if (ch == '\n') {
-        ++lines;
-        max_width = std::max(max_width, line_width);
-        line_width = 0;
-        continue;
-      }
-      expect(static_cast<unsigned char>(ch) >= 0x20 &&
-                 static_cast<unsigned char>(ch) <= 0x7e,
-             std::string(name) + " logo is printable ASCII");
-      ++line_width;
-    }
-    max_width = std::max(max_width, line_width);
-    ++lines;
-    expect(lines == logo.height, std::string(name) + " logo line count");
-    expect(max_width <= logo.width, std::string(name) + " logo line width");
-    expect(logo.text.find('\x1b') == std::string_view::npos,
-           std::string(name) + " logo contains no ANSI escapes");
-    expect(logo.text.find('/') != std::string_view::npos &&
-               logo.text.find('\\') != std::string_view::npos &&
-               logo.text.find('_') != std::string_view::npos &&
-               logo.text.find('-') != std::string_view::npos &&
-               logo.text.find('>') != std::string_view::npos,
-           std::string(name) + " logo uses the expected ASCII vocabulary");
-  };
-
-  const auto standard = avant::cli::logo(avant::cli::LogoVariant::standard);
-  const auto compact = avant::cli::logo(avant::cli::LogoVariant::compact);
-  check_logo(standard, "standard");
-  check_logo(compact, "compact");
-  expect(avant::cli::logo_for_columns(80).text == standard.text,
-         "wide terminals select the standard logo");
-  expect(avant::cli::logo_for_columns(56).text == standard.text,
-         "the standard logo is selected at its minimum width");
-  expect(avant::cli::logo_for_columns(55).text == compact.text,
-         "narrow terminals select the compact logo");
-  expect(avant::cli::logo_for_columns(30).text == compact.text,
-         "compact logo covers narrow terminals");
-}
-
 void test_requests() {
   const std::string document = R"({
     "schema": "avant.request/v1",
     "workload": "cpu-matmul",
     "operation": "matmul",
-    "framework": "native-cli",
+    "framework": "native-library",
     "resources": {"cpu_cores": 2, "ram_mb": 64, "gpu_count": 0, "vram_bytes": 0},
     "unknown_additive": {"ignored": true}
   })";
@@ -2151,7 +2107,7 @@ void test_requests() {
   if (parsed.ok()) {
     expect(parsed.value().workload == "cpu-matmul" &&
                parsed.value().operation == "matmul" &&
-               parsed.value().framework == "native-cli" &&
+               parsed.value().framework == "native-library" &&
                parsed.value().cpu_cores == 2 &&
                parsed.value().ram_bytes == 64ULL * 1024ULL * 1024ULL,
            "request document keeps fields and converts ram_mb");
@@ -2391,6 +2347,520 @@ void test_evolution_engine() {
          "evolution rejects an invalid matrix size");
 }
 
+std::string read_fixture(std::string_view name) {
+  const std::string path =
+      std::string(AVANT_TEST_SOURCE_DIR) + "/fixtures/" + std::string(name);
+  std::ifstream input(path, std::ios::binary);
+  if (!input) {
+    return {};
+  }
+  return std::string(std::istreambuf_iterator<char>(input),
+                     std::istreambuf_iterator<char>());
+}
+
+void test_ahr_engine() {
+  const std::string machine_text = read_fixture("ahr-machine-v1.json");
+  expect(!machine_text.empty(), "AHNR fixture is readable");
+
+  auto spec = avant::ahr::parse_machine_spec(machine_text);
+  expect(spec.ok(), "AHNR machine document parses");
+  if (!spec.ok()) {
+    return;
+  }
+  expect(spec.value().id == "ahr:cpu-small", "AHNR machine id is preserved");
+  expect(spec.value().cpu_units.size() == 1,
+         "AHNR machine declares one CPU unit");
+  expect(spec.value().storage.size() == 1,
+         "AHNR machine declares a storage device");
+  const std::string spec_json = avant::ahr::to_json(spec.value());
+  expect(spec_json.find("avant.ahr/v1") != std::string::npos,
+         "AHNR spec serializes its schema");
+
+  std::string measured_text = machine_text;
+  const std::string declared = "\"provenance\": \"declared\"";
+  measured_text.replace(measured_text.find(declared), declared.size(),
+                        "\"provenance\": \"measured\"");
+  expect(!avant::ahr::parse_machine_spec(measured_text).ok(),
+         "artificial memory cannot claim measured provenance");
+
+  auto validation = avant::ahr::validate_machine_spec(spec.value());
+  expect(validation.ok(), "AHNR validation runs against measured host");
+  if (validation.ok()) {
+    const auto& report = validation.value();
+    expect(report.valid, "AHNR CPU machine validates");
+    expect(report.capacity.host.logical_cores > 0,
+           "AHNR reports measured physical cores");
+    expect(report.capacity.artificial.vcpus == 8,
+           "AHNR reports configured vCPUs");
+    expect(report.capacity.backed.worker_threads >= 1,
+           "AHNR reports backed worker threads");
+    expect(report.capacity.backed.worker_threads <= 2,
+           "AHNR never backs more threads than requested");
+    expect(report.capacity.artificial.memory_bytes == 67108864,
+           "AHNR reports artificial memory");
+    expect(report.capacity.backed.memory_bytes ==
+               report.capacity.artificial.memory_bytes,
+           "fully backed memory matches configured memory");
+    expect(report.capacity.unavailable.memory_bytes == 0,
+           "fully backed memory reports no unavailable bytes");
+    expect(report.capacity.unavailable.storage_bytes == 1073741824,
+           "declarative storage is reported as unavailable");
+    bool storage_warning = false;
+    for (const auto& warning : report.warnings) {
+      storage_warning = storage_warning || warning.code == "storage.declarative";
+    }
+    expect(storage_warning, "declarative storage emits a warning");
+    const std::string json = avant::ahr::to_json(report);
+    expect(json.find("avant.ahr-validation/v1") != std::string::npos,
+           "AHNR validation JSON uses its schema");
+    expect(json.find("avant.ahr-capacity/v1") != std::string::npos,
+           "AHNR capacity is versioned");
+  }
+
+  auto build = avant::ahr::build_machine(spec.value());
+  expect(build.ok(), "AHNR CPU machine builds");
+  if (build.ok()) {
+    expect(build.value().accepted, "AHNR CPU machine is accepted");
+    expect(build.value().device.executable,
+           "AHNR CPU machine compiles to an executable device");
+    expect(build.value().device.kind == "cpu",
+           "AHNR CPU machine compiles as a CPU device");
+    expect(build.value().device.worker_threads >= 1,
+           "compiled AHNR machine exposes worker threads");
+    const std::string json = avant::ahr::to_json(build.value());
+    expect(json.find("avant.ahr-build/v1") != std::string::npos,
+           "AHNR build JSON uses its schema");
+    expect(json.find("\"accepted\": true") != std::string::npos,
+           "AHNR build JSON reports acceptance");
+
+    avant::DeviceExecutionRequest request;
+    request.matrix_size = 16;
+    request.threads = 1;
+    auto execution = avant::ahr::execute_machine(build.value(), request);
+    expect(execution.ok(), "AHNR machine executes a request");
+    if (execution.ok()) {
+      expect(execution.value().succeeded,
+             "AHNR machine execution succeeds");
+      expect(execution.value().wall_time_us > 0,
+             "AHNR execution reports measured wall time");
+    }
+  }
+
+  const std::string gpu_text =
+      read_fixture("ahr-machine-software-gpu-v1.json");
+  auto gpu_spec = avant::ahr::parse_machine_spec(gpu_text);
+  expect(gpu_spec.ok(), "software-GPU AHNR document parses");
+  if (gpu_spec.ok()) {
+    auto gpu_build = avant::ahr::build_machine(gpu_spec.value());
+    expect(gpu_build.ok(), "software-GPU AHNR machine builds");
+    if (gpu_build.ok()) {
+      expect(gpu_build.value().accepted,
+             "software-GPU AHNR machine is accepted");
+      expect(gpu_build.value().device.software_emulation,
+             "software GPU is labelled software emulation");
+      expect(gpu_build.value().validation.capacity.execution
+                 .software_emulation,
+             "capacity report labels software GPU emulation");
+      expect(gpu_build.value().validation.capacity.artificial.vram_bytes ==
+                 33554432,
+             "configured VRAM is reported as artificial capacity");
+      expect(gpu_build.value().validation.capacity.backed.vram_bytes > 0,
+             "software VRAM is host-backed and reported as backed");
+      bool vram_limitation = false;
+      for (const auto& limitation : gpu_build.value().limitations) {
+        vram_limitation =
+            vram_limitation ||
+            limitation.find("host-backed software emulation") !=
+                std::string::npos;
+      }
+      expect(vram_limitation,
+             "software VRAM states its host-backed limitation");
+
+      avant::DeviceExecutionRequest request;
+      request.matrix_size = 16;
+      request.threads = 1;
+      auto execution =
+          avant::ahr::execute_machine(gpu_build.value(), request);
+      expect(execution.ok() && execution.value().succeeded,
+             "software-GPU AHNR machine executes");
+      if (execution.ok()) {
+        expect(execution.value().software_emulation,
+               "software-GPU execution is labelled software emulation");
+      }
+    }
+  }
+
+  const std::string overcommit_text =
+      read_fixture("ahr-machine-overcommit-v1.json");
+  auto overcommit_spec = avant::ahr::parse_machine_spec(overcommit_text);
+  expect(overcommit_spec.ok(), "overcommit AHNR document parses");
+  if (overcommit_spec.ok()) {
+    auto overcommit_build = avant::ahr::build_machine(overcommit_spec.value());
+    expect(overcommit_build.ok(), "overcommit AHNR machine builds");
+    if (overcommit_build.ok()) {
+      const auto& report = overcommit_build.value().validation;
+      expect(overcommit_build.value().accepted,
+             "explicit overcommit is accepted");
+      expect(report.capacity.overcommit_enabled,
+             "overcommit policy is reported");
+      expect(report.capacity.artificial.memory_bytes == 1099511627776ULL,
+             "overcommit preserves configured memory");
+      expect(report.capacity.backed.memory_bytes <=
+                 report.capacity.host.memory_available_bytes,
+             "backed memory never exceeds measured availability");
+      expect(report.capacity.unavailable.memory_bytes > 0,
+             "overcommit reports unbacked memory separately");
+      expect(report.capacity.artificial.vcpus == 64,
+             "virtual CPU count is preserved");
+      expect(report.capacity.backed.worker_threads <=
+                 report.capacity.artificial.requested_worker_threads,
+             "virtual CPUs do not inflate physical execution threads");
+      expect(!overcommit_build.value().device.memory_spaces.empty() &&
+                 overcommit_build.value().device.memory_spaces.front().bytes ==
+                     report.capacity.backed.memory_bytes,
+             "compiled memory is clamped to backed capacity");
+
+      avant::DeviceExecutionRequest request;
+      request.matrix_size = 16;
+      request.threads = 1;
+      auto execution =
+          avant::ahr::execute_machine(overcommit_build.value(), request);
+      expect(execution.ok() && execution.value().succeeded,
+             "overcommitted machine executes within backed limits");
+    }
+  }
+
+  const std::string reject_text =
+      read_fixture("ahr-machine-overcommit-reject.json");
+  auto reject_spec = avant::ahr::parse_machine_spec(reject_text);
+  expect(reject_spec.ok(), "rejected-overcommit document parses");
+  if (reject_spec.ok()) {
+    auto reject_build = avant::ahr::build_machine(reject_spec.value());
+    expect(reject_build.ok(), "rejected-overcommit analysis completes");
+    if (reject_build.ok()) {
+      expect(!reject_build.value().accepted,
+             "unbacked memory is rejected without a policy");
+      bool found = false;
+      for (const auto& error : reject_build.value().validation.errors) {
+        found = found || error.code == "memory.overcommit_rejected";
+      }
+      expect(found, "unbacked memory reports the overcommit policy error");
+    }
+  }
+
+  const std::string physical_gpu_text =
+      read_fixture("ahr-machine-physical-gpu-v1.json");
+  auto physical_gpu_spec =
+      avant::ahr::parse_machine_spec(physical_gpu_text);
+  expect(physical_gpu_spec.ok(), "physical-GPU AHNR document parses");
+  if (physical_gpu_spec.ok()) {
+    auto physical_build =
+        avant::ahr::build_machine(physical_gpu_spec.value());
+    expect(physical_build.ok(), "physical-GPU analysis completes");
+    if (physical_build.ok()) {
+      expect(!physical_build.value().accepted,
+             "physical GPU construction is rejected");
+      bool unsupported = false;
+      for (const auto& error : physical_build.value().validation.errors) {
+        unsupported =
+            unsupported || error.code == "gpu.physical_unsupported" ||
+            error.code == "gpu.backend_unsupported";
+      }
+      expect(unsupported, "physical GPU rejection names the unsupported path");
+    }
+  }
+
+  const std::string invalid_unit_text =
+      read_fixture("ahr-machine-invalid-unit-v1.json");
+  auto invalid_unit_spec =
+      avant::ahr::parse_machine_spec(invalid_unit_text);
+  expect(invalid_unit_spec.ok(), "invalid-unit AHNR document parses");
+  if (invalid_unit_spec.ok()) {
+    auto invalid_build =
+        avant::ahr::build_machine(invalid_unit_spec.value());
+    expect(invalid_build.ok(), "invalid-unit analysis completes");
+    if (invalid_build.ok()) {
+      expect(!invalid_build.value().accepted,
+             "unknown processing-unit kind is rejected");
+    }
+  }
+
+  const std::string storage_text =
+      read_fixture("ahr-machine-storage-required-v1.json");
+  auto storage_spec = avant::ahr::parse_machine_spec(storage_text);
+  expect(storage_spec.ok(), "storage AHNR document parses");
+  if (storage_spec.ok()) {
+    auto storage_build = avant::ahr::build_machine(storage_spec.value());
+    expect(storage_build.ok(), "storage analysis completes");
+    if (storage_build.ok()) {
+      expect(!storage_build.value().accepted,
+             "required storage without backing is rejected");
+    }
+  }
+
+  auto bad_schema = avant::ahr::parse_machine_spec(
+      R"({"schema":"avant.ahr/v2","id":"x","cpu":{"units":[{"id":"c"}]},"memory":{"spaces":[{"id":"m","bytes":1}]}})");
+  expect(!bad_schema.ok() &&
+             bad_schema.status().code() ==
+                 avant::StatusCode::invalid_argument,
+         "unknown AHNR schema is rejected");
+
+  auto unsupported_backend = avant::ahr::parse_machine_spec(
+      R"({"schema":"avant.ahr/v1","id":"ahr:bad-backend","backend":"cuda","cpu":{"units":[{"id":"cpu:0","kind":"matrix","vcpus":1,"threads":1,"operations":["matmul"],"dtypes":["uint64"]}]},"memory":{"spaces":[{"id":"ram:0","domain":"host_ram","bytes":1048576}]}})");
+  expect(unsupported_backend.ok(), "unsupported-backend document parses");
+  if (unsupported_backend.ok()) {
+    auto unsupported_build =
+        avant::ahr::build_machine(unsupported_backend.value());
+    expect(unsupported_build.ok(), "unsupported-backend analysis completes");
+    if (unsupported_build.ok()) {
+      expect(!unsupported_build.value().accepted,
+             "unsupported execution backend is rejected");
+      bool found = false;
+      for (const auto& error : unsupported_build.value().validation.errors) {
+        found = found || error.code == "backend.unavailable";
+      }
+      expect(found, "unsupported backend reports its capability error");
+    }
+  }
+
+  auto zero_vcpu = avant::ahr::parse_machine_spec(
+      R"({"schema":"avant.ahr/v1","id":"ahr:zero-vcpu","cpu":{"units":[{"id":"cpu:0","kind":"matrix","vcpus":0,"threads":1,"operations":["matmul"],"dtypes":["uint64"]}]},"memory":{"spaces":[{"id":"ram:0","domain":"host_ram","bytes":1048576}]}})");
+  expect(zero_vcpu.ok(), "zero-vCPU document parses");
+  if (zero_vcpu.ok()) {
+    auto zero_build = avant::ahr::build_machine(zero_vcpu.value());
+    expect(zero_build.ok(), "zero-vCPU analysis completes");
+    if (zero_build.ok()) {
+      expect(!zero_build.value().accepted,
+             "a CPU unit without virtual CPUs is rejected");
+      bool found = false;
+      for (const auto& error : zero_build.value().validation.errors) {
+        found = found || error.code == "unit.vcpus";
+      }
+      expect(found, "zero-vCPU rejection names the vCPU field");
+    }
+  }
+
+  auto request = avant::ahr::parse_execution_request(
+      R"({"operation":"matmul","dtype":"uint64","matrix_size":8,"threads":1,"timeout_ms":10})");
+  expect(request.ok() && request.value().operation == "matmul" &&
+             request.value().matrix_size == 8 &&
+             request.value().timeout_ms == 10,
+         "AHNR execution request parses");
+  expect(!avant::ahr::parse_execution_request(
+              R"({"matrix_size":-1})")
+              .ok(),
+         "invalid AHNR execution request is rejected");
+}
+
+#ifdef AVANT_HAS_CAPI
+void test_capi() {
+  expect(avant_capi_abi_version() == AVANT_CAPI_ABI_VERSION,
+         "C ABI version is exposed");
+  expect(std::string(avant_capi_version_string()) == "0.4.0",
+         "C ABI exposes the engine version");
+
+  avant_error version_error{};
+  version_error.struct_size = sizeof(version_error);
+  version_error.abi_version = AVANT_CAPI_ABI_VERSION;
+  char* version_json = nullptr;
+  expect(avant_version_json(&version_json, &version_error) == AVANT_STATUS_OK &&
+             version_json != nullptr,
+         "C ABI exposes version JSON");
+  if (version_json != nullptr) {
+    expect(std::string(version_json).find("avant.version/v1") !=
+               std::string::npos,
+           "C ABI version JSON uses its schema");
+    avant_string_free(version_json);
+  }
+
+  avant_error error{};
+  error.struct_size = sizeof(avant_error);
+  error.abi_version = AVANT_CAPI_ABI_VERSION;
+
+  avant_engine* engine = nullptr;
+  expect(avant_engine_create(&engine, &error) == AVANT_STATUS_OK &&
+             engine != nullptr,
+         "C ABI engine is created");
+  if (engine == nullptr) {
+    return;
+  }
+
+  avant_capabilities capabilities{};
+  capabilities.struct_size = sizeof(capabilities);
+  capabilities.abi_version = AVANT_CAPI_ABI_VERSION;
+  expect(avant_engine_capabilities(engine, &capabilities, &error) ==
+             AVANT_STATUS_OK,
+         "C ABI structured capabilities are available");
+  expect(capabilities.logical_cores > 0,
+         "C ABI reports measured logical cores");
+  expect(capabilities.memory_available_bytes > 0,
+         "C ABI reports measured available memory");
+  expect((capabilities.flags & AVANT_CAPABILITY_CPU) != 0,
+         "C ABI reports the CPU capability");
+
+  avant_capabilities mismatched{};
+  mismatched.struct_size = sizeof(mismatched);
+  mismatched.abi_version = 999;
+  expect(avant_engine_capabilities(engine, &mismatched, &error) ==
+             AVANT_STATUS_VERSION_MISMATCH,
+         "C ABI rejects an ABI version mismatch");
+
+  avant_capabilities too_small{};
+  too_small.struct_size = sizeof(uint32_t);
+  too_small.abi_version = AVANT_CAPI_ABI_VERSION;
+  expect(avant_engine_capabilities(engine, &too_small, &error) ==
+             AVANT_STATUS_INVALID_ARGUMENT,
+         "C ABI rejects an undersized result struct");
+
+  char* json = nullptr;
+  expect(avant_engine_capabilities_json(engine, &json, &error) ==
+                 AVANT_STATUS_OK &&
+             json != nullptr,
+         "C ABI capability JSON is produced");
+  if (json != nullptr) {
+    expect(std::string(json).find("avant.capabilities/v1") !=
+               std::string::npos,
+           "C ABI capability JSON is versioned");
+    avant_string_free(json);
+    json = nullptr;
+  }
+
+  char* devices_json = nullptr;
+  expect(avant_engine_devices_json(engine, &devices_json, &error) ==
+                 AVANT_STATUS_OK &&
+             devices_json != nullptr,
+         "C ABI device JSON is produced");
+  if (devices_json != nullptr) {
+    expect(std::string(devices_json).find("avant.device/v1") !=
+               std::string::npos,
+           "C ABI device JSON is versioned");
+    avant_string_free(devices_json);
+  }
+
+  const std::string document = read_fixture("ahr-machine-v1.json");
+  expect(avant_engine_validate_ahr_json(engine, document.data(),
+                                        document.size(), &json,
+                                        &error) == AVANT_STATUS_OK &&
+             json != nullptr,
+         "C ABI validates an AHNR document");
+  if (json != nullptr) {
+    expect(std::string(json).find("avant.ahr-validation/v1") !=
+               std::string::npos,
+           "C ABI validation report is versioned");
+    expect(std::string(json).find("\"valid\": true") != std::string::npos,
+           "C ABI validation report accepts a valid machine");
+    avant_string_free(json);
+    json = nullptr;
+  }
+
+  avant_machine* machine = nullptr;
+  expect(avant_engine_build_ahr_json(engine, document.data(), document.size(),
+                                     &machine, &json,
+                                     &error) == AVANT_STATUS_OK &&
+             machine != nullptr && json != nullptr,
+         "C ABI builds an AHNR machine");
+  if (json != nullptr) {
+    expect(std::string(json).find("avant.ahr-build/v1") != std::string::npos,
+           "C ABI build report is versioned");
+    expect(std::string(json).find("\"accepted\": true") != std::string::npos,
+           "C ABI build report accepts the machine");
+    avant_string_free(json);
+    json = nullptr;
+  }
+
+  if (machine != nullptr) {
+    char* capacity = nullptr;
+    expect(avant_machine_capacity_json(machine, &capacity, &error) ==
+                 AVANT_STATUS_OK &&
+               capacity != nullptr,
+           "C ABI machine capacity is available");
+    if (capacity != nullptr) {
+      expect(std::string(capacity).find("avant.ahr-capacity/v1") !=
+                 std::string::npos,
+             "C ABI capacity report is versioned");
+      avant_string_free(capacity);
+    }
+
+    char* report = nullptr;
+    expect(avant_machine_report_json(machine, &report, &error) ==
+                 AVANT_STATUS_OK &&
+               report != nullptr,
+           "C ABI machine report is available");
+    if (report != nullptr) {
+      avant_string_free(report);
+    }
+
+    char* execution = nullptr;
+    expect(avant_machine_execute(machine, "matmul", "uint64", 16, 1, 0,
+                                 &execution, &error) == AVANT_STATUS_OK &&
+               execution != nullptr,
+           "C ABI executes a machine operation");
+    if (execution != nullptr) {
+      expect(std::string(execution).find("avant.execution/v1") !=
+                 std::string::npos,
+             "C ABI execution report is versioned");
+      expect(std::string(execution).find("\"succeeded\": true") !=
+                 std::string::npos,
+             "C ABI execution succeeds");
+      avant_string_free(execution);
+    }
+
+    const std::string execution_document =
+        R"({"operation":"matmul","dtype":"uint64","matrix_size":8,"threads":1})";
+    execution = nullptr;
+    expect(avant_machine_execute_json(machine, execution_document.data(),
+                                      execution_document.size(), &execution,
+                                      &error) == AVANT_STATUS_OK &&
+               execution != nullptr,
+           "C ABI executes a JSON request");
+    if (execution != nullptr) {
+      avant_string_free(execution);
+    }
+  }
+
+  const std::string rejected_document =
+      read_fixture("ahr-machine-physical-gpu-v1.json");
+  avant_machine* rejected = nullptr;
+  char* rejected_json = nullptr;
+  const avant_status rejected_status = avant_engine_build_ahr_json(
+      engine, rejected_document.data(), rejected_document.size(), &rejected,
+      &rejected_json, &error);
+  expect(rejected_status != AVANT_STATUS_OK,
+         "C ABI rejects an unsupported machine");
+  expect(rejected == nullptr, "C ABI does not return a rejected machine");
+  expect(rejected_json != nullptr,
+         "C ABI still returns a rejection report");
+  if (rejected_json != nullptr) {
+    expect(std::string(rejected_json).find("\"accepted\": false") !=
+               std::string::npos,
+           "C ABI rejection report is explicit");
+    avant_string_free(rejected_json);
+  }
+  expect(error.status != AVANT_STATUS_OK &&
+             std::string(error.message).find("Physical GPU") !=
+                 std::string::npos,
+         "C ABI rejection maps a descriptive error");
+
+  if (machine != nullptr) {
+    avant_machine_destroy(machine);
+  }
+  avant_engine_destroy(engine);
+
+  avant_error null_error{};
+  null_error.struct_size = sizeof(null_error);
+  null_error.abi_version = AVANT_CAPI_ABI_VERSION;
+  avant_machine* unused = nullptr;
+  expect(avant_engine_build_ahr_json(nullptr, document.data(),
+                                     document.size(), &unused, nullptr,
+                                     &null_error) ==
+             AVANT_STATUS_INVALID_ARGUMENT,
+         "C ABI rejects a NULL engine");
+  expect(std::string(null_error.message).find("engine handle") !=
+             std::string::npos,
+         "C ABI reports the NULL-engine error message");
+}
+#endif
+
 }  // namespace
 
 int main() {
@@ -2410,7 +2880,10 @@ int main() {
   test_runtime();
   test_plan();
   test_requests();
-  test_logo();
+  test_ahr_engine();
+#ifdef AVANT_HAS_CAPI
+  test_capi();
+#endif
 
   if (failures != 0) {
     std::cerr << failures << " test(s) failed\n";

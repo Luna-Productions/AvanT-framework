@@ -1,3 +1,6 @@
+> **Historical note:** this audit describes the 0.3.0 tree before the 0.4.0 CLI removal.
+> Commands such as `avant doctor` and `avant run` no longer exist; the underlying engines do.
+
 # Ecosystem audit — 2026-12-05
 
 > **Historical record.** This audit covered the AvanT 0.2.0 runtime, the 0.3.0 artificial compute

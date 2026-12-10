@@ -1,5 +1,13 @@
 # AvanT technical foundation report
 
+> **Historical note (0.4.0):** the `avant` command-line product was removed.
+> Command examples in this document describe the historical implementation and
+> are retained as a record. This report predates ADR 0006 and ADR 0007, so its
+> status table is historical rather than current: the AHNR engine and the
+> versioned C ABI are now implemented, and ZipCloud remains on hold. Current
+> interfaces are the C++ library, the versioned C ABI and the Python package.
+
+
 - **Project:** AvanT Compute Framework
 - **Owner and maintainer:** Neko AI
 - **Repository:** <https://github.com/Luna-Productions/AvanT-framework>
@@ -160,7 +168,7 @@ Details and sources are in [technology-evaluation.md](technology-evaluation.md).
 | Linux logical CPU discovery | **Verified and implemented** | `sysconf`, affinity mask |
 | Linux effective CPU and memory | **Verified and implemented** | cgroup v1/v2, cpuset, quotas, fixtures |
 | Linux host RAM total/available | **Verified and implemented** | `/proc/meminfo`, `sysinfo` fallback |
-| Capability JSON schema `avant.capabilities/v1` | **Verified and implemented** | CLI test parses JSON |
+| Capability JSON schema `avant.capabilities/v1` | **Verified and implemented** | C++ and C ABI tests parse JSON |
 | CPU/RAM feasibility planning | **Verified and implemented** | Advisory only; no reservation |
 | GPU/VRAM request rejection | **Verified and implemented** | Fails closed with explanation |
 | Windows/macOS CPU discovery | **Implemented, not verified here** | Native branches; requires CI runner results |
@@ -215,7 +223,7 @@ Included:
 - `avant.capabilities/v1` report with explicit limitations.
 - Advisory CPU/RAM feasibility planner.
 - Fail-closed GPU/VRAM handling.
-- `avant doctor` and `avant plan` CLI, text and JSON.
+- Former `doctor` and `plan` CLI commands (removed in 0.4.0).
 - CMake build, install rules, CTest tests, documentation.
 
 Excluded:
@@ -230,7 +238,7 @@ Acceptance criteria:
 
 1. `cmake --preset dev`, `cmake --build --preset dev`, `ctest --preset dev` pass.
 2. The build has no warnings under `-Wall -Wextra -Wpedantic`.
-3. `avant doctor --json` is valid JSON with `avant.capabilities/v1`.
+3. Capability JSON is valid and uses `avant.capabilities/v1`.
 4. The report contains measured CPU/RAM and marks GPU unavailable.
 5. A feasible CPU/RAM request returns exit code 0 and `cpu:0`.
 6. An oversized request returns exit code 2 with a reason.
@@ -249,7 +257,7 @@ include/avant/scheduler/     Feasibility planning
 src/core/                    Core implementations
 src/hardware/                Linux discovery and JSON report
 src/scheduler/               Planner
-tools/avant/                 CLI
+tools/avant/                 Former CLI (removed in 0.4.0)
 tests/                       CTest tests
 docs/                        Architecture, research, integration, decisions
 examples/                    Usage notes

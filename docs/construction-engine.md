@@ -28,7 +28,7 @@ be mapped to an implemented backend is returned as a rejection report with
 `executable: false`, `state: unavailable` and explicit reasons.
 
 The engine extends the existing device model, hardware builder, operation registry,
-host-memory engine, CPU runtime and CLI. It does not replace them.
+host-memory engine, CPU runtime and public APIs. It does not replace them.
 
 ## 2. `avant.architecture/v1`
 
@@ -170,15 +170,17 @@ then verifies the destination bytes. Unknown bandwidth or latency is reported as
 
 ### Measuring a transfer
 
-```bash
-avant hardware transfer --spec FILE|- --from host:0 --to host:1 \
-  --bytes 4096 --json
+```cpp
+auto compiled = avant::compile_architecture(architecture).value();
+avant::ConstructedMemory memory(compiled);
+auto report = memory.transfer("host:0", "host:1", 4096);
 ```
 
-`hardware transfer` compiles the architecture, allocates two host buffers in the named
-spaces, performs the copy, verifies the bytes and emits `avant.transfer/v1`. It exits `0` on
-a verified transfer, `2` when the architecture or allocation is infeasible, and `64` when the
-link or option is invalid. The report is evidence from one local run; it is not a benchmark
+`ConstructedMemory::transfer` allocates two host buffers in the named spaces,
+performs the copy, verifies the bytes and emits `avant.transfer/v1`. A
+`StatusCode::invalid_argument` means the link or option is invalid; a
+`resource_exhausted` or `unsupported` status means the architecture or
+allocation is infeasible. The report is evidence from one local run; it is not a benchmark
 of a physical interconnect.
 
 ## 6. Queues and scheduling
@@ -254,26 +256,33 @@ creates the backend, runs the workload, and returns an `avant.execution/v1` repo
 A successful execution through the registry moves the device from `configured` to
 `available`. A failed execution does not.
 
-## 10. CLI
+## 10. API
 
-```bash
-avant hardware construct --spec tests/fixtures/architecture-cpu-v1.json
-avant hardware construct --spec tests/fixtures/architecture-cpu-v1.json --json
-avant hardware execute --spec tests/fixtures/architecture-cpu-v1.json --matrix-size 32
-avant hardware execute --spec tests/fixtures/architecture-software-gpu-v1.json --matrix-size 32 --json
-cat tests/fixtures/architecture-cpu-v1.json | avant hardware execute --spec - --json
+```cpp
+#include "avant/construction/construction.hpp"
+
+auto architecture = avant::parse_architecture(document).value();
+auto compiled = avant::compile_architecture(architecture).value();
+if (compiled.executable) {
+  avant::DeviceExecutionRequest request;
+  request.matrix_size = 32;
+  auto report = avant::execute_device(compiled, request);
+}
 ```
 
-`construct` and its alias `compile` emit `avant.compiled/v1`. `execute` compiles, registers
-and runs one workload, then emits `avant.execution/v1`.
+`compile_architecture` emits `avant.compiled/v1`. `execute_device` compiles,
+registers and runs one workload, then emits `avant.execution/v1`.
 
-Exit codes:
+The overload `compile_architecture(spec, cpu)` compiles against an already
+measured host snapshot. The AHNR engine uses it so validation and compilation
+cannot disagree after a second memory measurement.
 
-- `0`: configured/executable, or execution succeeded;
-- `2`: architecture rejected or resource-limited;
-- `3`: execution ran but failed, was cancelled or timed out;
-- `64`: usage or document error;
-- `70`: internal failure.
+Status mapping:
+
+- `ok`: configured/executable, or execution succeeded;
+- `resource_exhausted` / `unsupported`: architecture rejected or resource-limited;
+- `internal` / `unavailable`: execution ran but failed, was cancelled or timed out;
+- `invalid_argument`: document or parameter error.
 
 ## 11. Tensor workload execution
 
@@ -298,13 +307,9 @@ The result is an `avant.workload-execution/v1` report. Per-node reports name the
 unit, backend and memory space that actually ran, plus the assigned worker count,
 input-transfer bytes and time. A graph-level `transfers` array records the
 measured cross-space copies. A node that requests a unit not connected to its
-requested space fails instead of being silently rerouted. The CLI exposes this
-path as:
-
-```bash
-avant hardware execute --spec architecture.json --workload workload.json \
-  --memory-space tensor:0 --threads 2 --json
-```
+requested space fails instead of being silently rerouted. The same path is exposed through
+`execute_workload(compiled_device, request)`, the Python `Runtime.execute()`
+method and the C ABI machine execution call.
 
 Independent nodes run concurrently within the requested worker budget. A single
 ready node receives the full budget; independent ready nodes share it. Node
@@ -318,7 +323,7 @@ contracts.
 
 ## 12. Use by the Architectural Evolution Engine
 
-The experimental `avant evolve` command uses this engine directly: it generates an
+The experimental `evolve_architecture` API uses this engine directly: it generates an
 `ArchitectureSpec`, calls `compile_architecture`, registers executable candidates in a
 `DeviceRegistry`, executes them with `execute_device`, and compares the measured results. The
 construction engine remains the only device-composition path; evolution does not bypass

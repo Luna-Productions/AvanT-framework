@@ -1,24 +1,25 @@
 # Compatibility and stability policy
 
-**Status:** current release line is `0.3.x`. The project is not yet `1.0.0`; the
+**Status:** current release line is `0.4.x`. The project is not yet `1.0.0`; the
 rules below describe the intended contract for the maturation work and the
 guarantees that already hold.
 
-AvanT has three compatibility surfaces:
+AvanT has four compatibility surfaces:
 
 1. the C++20 library API under `include/avant/`;
-2. versioned JSON documents exchanged by the CLI and the library;
-3. the official Python package under `python/src/avant`.
+2. the versioned C ABI in `include/avant/capi/avant.h`;
+3. versioned JSON documents exchanged by the library, C ABI and Python package;
+4. the official Python package under `python/src/avant`.
 
 They are versioned independently. A JSON schema major version does not imply a
 library major version, and a library version does not silently change a schema.
 
 ## 1. Release versions
 
-AvanT follows semantic versioning for the library and CLI:
+AvanT follows semantic versioning for the library and the C ABI:
 
 - `MAJOR` changes when a public C++ API or a versioned JSON contract breaks.
-- `MINOR` adds backward-compatible API, operations, reports or CLI commands.
+- `MINOR` adds backward-compatible API, operations, reports or C ABI functions.
 - `PATCH` fixes behavior without changing a public signature or schema.
 
 The `0.x` line is a maturation line. Backward compatibility is a goal, not a
@@ -40,10 +41,12 @@ include/avant/device/
 include/avant/construction/
 include/avant/compute/
 include/avant/evolution/
+include/avant/ahr/
+include/avant/capi/
 include/avant/version.hpp
 ```
 
-Anything under `src/`, `tools/`, `tests/`, `scripts/` or a private `namespace
+Anything under `src/`, `tests/`, `scripts/` or a private `namespace
 detail` is not a public API.
 
 Rules:
@@ -56,8 +59,9 @@ Rules:
 - Additive fields and additive overloads are preferred over replacement.
 - The C++ ABI is not stable. The default build produces static libraries.
   Rebuild consumers when changing compiler, standard library or AvanT version.
-- A C ABI is proposed but not implemented. It must use explicit version and
-  structure-size negotiation before it is declared stable.
+- The C ABI is implemented at version 1. It uses explicit ABI version and
+  structure-size negotiation. It is not declared stable beyond the tested
+  functions and platforms.
 
 ## 3. JSON contract rules
 
@@ -95,7 +99,7 @@ lists each contract and its status.
 | `CompiledDevice` | Value type. A snapshot is independent of later registry changes. |
 | `EvolutionReport` | Value type produced from local measurements; no live state. |
 
-The CLI is a single process. It does not provide multi-tenant isolation,
+The engine is a single process. It does not provide multi-tenant isolation,
 untrusted-workload sandboxing or machine-wide reservations.
 
 ## 5. Resource limits
@@ -127,15 +131,23 @@ Library failures use `StatusCode`:
 | `unavailable` | Required measured capability is unavailable |
 | `internal` | Invariant failure |
 
-CLI exit codes:
+C ABI status mapping:
 
-| Exit | Meaning |
+| C status | C++ status |
 | --- | --- |
-| `0` | Success or feasible |
-| `2` | Infeasible or resource-limited |
-| `3` | Execution attempted but did not succeed |
-| `64` | Usage error |
-| `70` | Internal error |
+| `AVANT_STATUS_OK` | Success |
+| `AVANT_STATUS_INVALID_ARGUMENT` | `invalid_argument` |
+| `AVANT_STATUS_UNSUPPORTED` | `unsupported` |
+| `AVANT_STATUS_NOT_FOUND` | `not_found` |
+| `AVANT_STATUS_RESOURCE_EXHAUSTED` | `resource_exhausted` |
+| `AVANT_STATUS_UNAVAILABLE` | `unavailable` |
+| `AVANT_STATUS_INTERNAL` | `internal` |
+| `AVANT_STATUS_VERSION_MISMATCH` | ABI negotiation failure |
+
+A machine build that is rejected returns a non-OK status while still producing
+the `avant.ahr-build/v1` report when `out_json` is non-NULL. A validation call
+returns `AVANT_STATUS_OK` for a parsed document even when the report says
+`valid: false`.
 
 ## 7. Platform support
 
@@ -191,4 +203,5 @@ Before `1.0.0`, a deprecated API or contract field is documented in
 - Safe in-process execution of untrusted code.
 - A stable Python ABI across CPython versions or platforms; wheels are built
   per interpreter and platform.
-- A stable C ABI or local daemon before those surfaces exist.
+- A stable C ABI beyond the tested version-1 surface, or a local daemon, before
+  those guarantees are explicitly published.

@@ -1,268 +1,219 @@
 # AvanT architecture
 
-**Status:** the `core`, `hardware` (Linux effective CPU/memory), `memory` (host domain),
-`scheduler` (operation/workload registry, request documents and advisory feasibility),
-`fabric`, `device` (artificial device model, profiles and builder), `construction`
-(`avant.architecture/v1` composition, registry and execution validation), `compute`
-(tensors, workload graphs and CPU kernels), `evolution` (experimental candidate
-construction and measured comparison) and `runtime` (CPU lifecycle, cancellation,
-timeout and process-local reservations) slices exist. A real GPU backend,
-profiler, daemon and distributed execution remain proposed or research work.
+**Status:** `0.4.0` introduces the AHNR engine, the `avant.ahr/v1` machine
+contract and the versioned C ABI for Angius. The measured host discovery,
+host-memory engine, construction compiler, tensor compute engine and
+experimental evolution engine are preserved. Physical GPU, storage backing,
+distributed capacity and a local daemon remain unavailable or proposed.
 
-## 1. Design goals
+## 1. Identity
 
-- Keep physical capability, logical abstraction and execution separate.
-- Make resource accounting explicit and inspectable.
-- Allow backends to expose vendor-specific capabilities without contaminating the core.
-- Keep the public contract small, versioned and language-neutral.
-- Make the first implementation useful without pretending to be a complete runtime.
+AvanT is the software infrastructure for **AHNR — Artificial Hardware, Not
+Real**. AHNR is computational hardware created and managed through software
+rather than additional physical hardware. AvanT models, configures, constructs,
+accounts for and exposes artificial CPUs, RAM, GPUs, VRAM, storage profiles,
+interconnects and execution backends.
+
+AvanT is one project in the Luna Productions ecosystem. **Angius** is a separate
+Rust project that owns the complete virtual-computer environment: guest
+operating systems, kernels, desktop sessions and the user-facing virtual machine.
+AvanT owns the artificial-hardware engine that Angius consumes. AvanT does not
+boot guests, implement a Linux distribution, manage desktop sessions or provide a
+cloud control plane.
+
+```mermaid
+flowchart LR
+    Angius["Angius (Rust)\nvirtual computer environment"] -->|C ABI| AvanT
+    Python["Python applications"] -->|pybind11| AvanT
+    Native["C++ applications"] -->|C++ headers| AvanT
+    subgraph AvanT["AvanT AHNR engine"]
+      AHR["ahr\nmachine contract + capacity"]
+      Construction["construction\ncompile + execute"]
+      Hardware["hardware\nphysical discovery"]
+      Memory["memory\nhost backing"]
+      Compute["compute\nkernels"]
+    end
+    AHR --> Construction
+    Construction --> Hardware
+    Construction --> Memory
+    Construction --> Compute
+```
 
 ## 2. Module map
 
-```mermaid
-flowchart TD
-    API["API / CLI / agent"] --> Builder
-    API --> Construction
-    API --> Evolution
-    API --> Runtime
-    API --> Profiler
-
-    Builder --> Scheduler
-    API --> Fabric
-    API --> Device
-    Construction --> Device
-    Construction --> Runtime
-    Construction --> Memory
-    Construction --> Backends
-    Evolution --> Construction
-    Evolution --> Runtime
-    Evolution --> Profiler
-    Fabric --> Hardware
-    Device --> Fabric
-    Device --> Scheduler
-    Runtime --> Scheduler
-    Runtime --> Memory
-    Runtime --> Backends
-    Scheduler --> Hardware
-    Memory --> Hardware
-    Backends --> Hardware
-    Backends --> Memory
-    Profiler --> Runtime
-    Profiler --> Hardware
-    Evolution --> Core
-
-    Hardware --> Core
-    Memory --> Core
-    Scheduler --> Core
-    Backends --> Core
-    Runtime --> Core
-    Builder --> Core
-    Device --> Core
-    Profiler --> Core
-```
-
-Dependencies point downward. `core` depends on nothing in AvanT. Backends may depend on
-vendor SDKs, but no vendor SDK is exposed through a public AvanT header.
-
-| Module | Responsibility | Depends on | 0.3.0 status |
+| Module | Responsibility | Depends on | 0.4.0 status |
 | --- | --- | --- | --- |
-| `core` | Status, result, IDs, version, time, configuration primitives | Nothing | Implemented (subset) |
-| `hardware` | Physical device model, discovery, topology, capabilities | `core` | Implemented for Linux, macOS and Windows CPU/RAM; peak RSS is Linux-only |
-| `memory` | Address spaces, allocators, pools, transfers, accounting | `core`, `hardware` | Host allocator and accounting implemented; other domains unavailable |
-| `fabric` | Logical AI pools, memory domains, framework adapters, measured provenance | `core`, `hardware` | Implemented as a measured report plus bounded `avant.hardware/v1` artificial-pool creation |
-| `scheduler` | Requirement validation, operations, feasibility, placement, reservations | `core`, `hardware` | Operation/workload registry, request validation and advisory planner; process-local reservations live in runtime |
-| `device` | Artificial device model, capabilities, profiles, builder | `core`, `hardware`, `fabric`, `scheduler` | CPU device report, profile registry and CPU-valid builder implemented; GPU device is unavailable |
-| `construction` | `avant.architecture/v1` parsing, processing units, memory/interconnect composition, registry and execution validation | `core`, `device`, `memory`, `runtime`, `compute`, `backends` | CPU-backed devices and software GPUs implemented; physical GPU construction unavailable |
-| `compute` | Typed tensors, operation catalog, workload graphs, CPU kernels and execution reports | `core`, `memory`, `runtime` | Implemented on CPU; no accelerator kernels |
-| `evolution` | Workload analysis, candidate architecture generation, measured comparison, bottleneck report and recommendation | `core`, `construction`, `runtime`, `scheduler` | Experimental rule-based engine; real CPU measurements only |
-| `runtime` | Sessions, execution lifecycle, cancellation, events | `core`, `hardware`, `memory`, `scheduler`, `backends` | CPU lifecycle, cancellation, timeout and process-local reservations implemented |
-| `backends` | CPU, CUDA, Vulkan, HIP, SYCL execution adapters | `core`, `hardware`, `memory` | CPU matrix and CPU tensor-kernel backends implemented; CUDA/HIP/Vulkan/SYCL are unavailable interfaces |
-| `profiler` | Metrics, traces, bottleneck analysis, recommendations | `core`, `runtime`, `hardware` | Process-local timing/RSS only; profiler proposed |
-| `builder` | Declarative configuration, validation, plan composition | `core`, `hardware`, `scheduler`, `device`, `construction` | CPU-valid profile builds and architecture composition implemented; physical GPU construction unavailable |
-| `api` / agent | Versioned external surface, CLI, local daemon | `runtime`, `builder` | CLI subset implemented |
-| `python` | Official pybind11 extension over discovery, construction, compute, runtime and evolution | `fabric`, `construction`, `compute`, `runtime`, `evolution` | Implemented on Linux x86_64 for CPython 3.12/3.13; other wheels open |
+| `core` | Status, `Result<T>`, JSON, time and version primitives | Nothing | Implemented |
+| `hardware` | Measured physical CPU, affinity, cgroup and host-memory discovery | `core` | Implemented on Linux/macOS/Windows; peak RSS is Linux-only |
+| `memory` | Host allocation, alignment, current/peak accounting | `core` | Host domain implemented; other domains unavailable |
+| `scheduler` | Operation registry, request documents and advisory feasibility | `core`, `hardware` | Implemented as advisory planning |
+| `fabric` | Logical capacity pools and memory domains over measured capacity | `core`, `hardware` | Implemented as a measured report |
+| `device` | Artificial device model, profiles and builder | `core`, `fabric`, `scheduler` | CPU device executable; GPU device unavailable |
+| `construction` | `avant.architecture/v1` parsing, compilation, registry and execution validation | `core`, `device`, `memory`, `runtime`, `compute` | CPU-backed and software-GPU devices implemented |
+| `compute` | Typed tensors, operation catalog, workload graphs and CPU kernels | `core`, `memory`, `runtime` | Implemented on CPU |
+| `evolution` | Candidate generation, measured comparison and recommendation | `construction`, `runtime` | Experimental |
+| `runtime` | CPU lifecycle, cancellation, timeout and process-local reservations | `core`, `hardware`, `memory` | Implemented |
+| `ahr` | **AHNR machine contract, validation, capacity accounting, build and execute facade** | `construction`, `device`, `fabric`, `runtime`, `compute`, `scheduler` | Implemented |
+| `capi` | Versioned C ABI with opaque handles and JSON reports | `ahr` | Implemented for Linux x86_64; other platforms build in CI |
+| `python` | pybind11 bindings over discovery, AHNR, construction, compute, runtime and evolution | `ahr`, `construction`, `compute`, `runtime`, `evolution` | Implemented on Linux x86_64 |
+
+The `ahr` module is a facade and contract layer. It does not duplicate the
+construction compiler or the compute engine. It maps an AHNR machine document
+onto `avant.architecture/v1`, applies capacity policy, and delegates compilation
+and execution to the existing modules.
 
 ### Why `hardware` and `backends` are separate
 
-Discovery answers **what exists**. A backend answers **how to execute on it**. Merging them
-would force every discovery path to link a vendor runtime and would make a capability report
-impossible on a machine without the corresponding SDK.
+Discovery answers **what exists**. A backend answers **how to execute on it**.
+Merging them would force every discovery path to link a vendor runtime and would
+make a capability report impossible on a machine without the corresponding SDK.
 
 ### Why CPU/GPU engines are not top-level modules
 
-CPU and GPU are backend families, not separate copies of the scheduler, memory engine and
-runtime. They live under `backends/cpu`, `backends/cuda`, `backends/vulkan`, `backends/hip`
-and `backends/sycl`. This keeps one resource model and one execution lifecycle.
+CPU and GPU are backend families, not separate copies of the scheduler, memory
+engine and runtime. One resource model and one execution lifecycle serve both.
 
-### Why the profiler and distributed builder are postponed
+## 3. Four capacity concepts
 
-A profiler without a runtime produces invented metrics. The CPU builder and construction engine
-now have a working execution path, but a distributed builder without a topology and capacity
-contract would encode assumptions that change as soon as remote execution is real. The profiler
-and the distributed layer remain in the architecture; their first implementation follows
-measured execution and an explicit topology contract.
+AvanT never mixes these concepts in a single field.
 
-## 3. Resource model
-
-The model uses explicit provenance and ownership.
-
-| Type | Meaning | Must not imply |
+| Concept | Meaning | Example |
 | --- | --- | --- |
-| `PhysicalDevice` | A real CPU package, GPU, accelerator or other device reported by an OS/driver probe | That it is fully available to this workload |
-| `LogicalDevice` | A schedulable view over physical capacity: queue, partition, MIG instance, affinity group | Additional physical capacity |
-| `VirtualizedDevice` | A device provided through a supported virtualization mechanism | Unlimited or unmeasured capacity |
-| `SimulatedDevice` | A model used for planning or testing | Real hardware performance |
-| `ResourcePool` | Capacity in a domain (host RAM, device memory, cores, queues) | Free capacity without a snapshot |
-| `Reservation` | A lease over capacity for a workload | Permanent ownership |
-| `Allocation` | A concrete resource assignment made from a reservation | That the OS/driver will never fail a later operation |
-| `Workload` | The thing to execute, with requirements and artifacts | That any backend can run it |
-| `ArtificialDevice` | A software-defined device backed by measured capacity, with lifecycle, mappings and operations | Additional physical capacity |
-| `HardwareProfile` | A versioned desired configuration for a workload category | A promise that unavailable hardware exists |
-| `BuildResult` | A validated device/profile configuration | A reservation or execution |
-| `ArchitectureSpec` | Declarative `avant.architecture/v1` composition of units, memory, interconnects and queues | An operational device |
-| `CompiledDevice` | A validated software composition with backend mapping and lifecycle state | That execution succeeded |
-| `ProcessingUnit` | A logical executable unit with operation/dtype/backend mapping | Additional physical cores |
-| `ConstructedMemorySpace` | A host-backed space with a limit, owner and allocator | VRAM or fabricated capacity |
-| `ExecutionPlan` | A selected backend, devices, memory placement and constraints | That the plan has executed |
-| `Measurement` | A real observation with method and provenance | A guarantee for other hardware |
-
-### 3.1 Accounting invariants
-
-1. `sum(logical capacity) <= physical capacity` for a partition domain, unless the backend
-   explicitly models oversubscription and reports it as such.
-2. Host RAM and device memory are separate domains. A unified-memory backend may move data
-   between them, but the plan must name the domain and the transfer policy.
-3. A reservation has an owner, a scope and a release path. A plan without a reservation is
-   advisory.
-4. A simulated value has `provenance = simulated`; it is never placed in the same field as a
-   measured value without a discriminator.
-5. Every device has a stable identity from the OS/driver probe (UUID, PCI address, MIG UUID,
-   or an explicitly documented fallback).
-6. Unknown capability is `unknown`, not `available`.
-7. A compiled device with `state=configured` is not operational; only a successful execution
-   validation may move it to `available`.
-8. A CPU-backed software GPU **MUST** report `software_emulation=true` and **MUST NOT** be
-   described as physical GPU acceleration.
-9. A construction request **MUST** be rejected when a requested processing unit, operation,
-   dtype, backend, memory domain, interconnect or scheduling mode is not implemented.
-
-### 3.2 Example: MIG
-
-A MIG-capable GPU can be partitioned into isolated GPU instances. Each instance has a fraction
-of memory and SM resources. AvanT may report each MIG instance as a logical device, but the sum
-of all instances cannot exceed the physical GPU's measured capacity. A MIG instance is not a
-second GPU.
-
-## 4. Execution lifecycle
+| **Physical host capacity** | Resources measured on the host | 8 logical cores, 15 GiB available RAM |
+| **Artificial (guest-visible) capacity** | Resources the AHNR configuration presents | 64 vCPUs, 1 TiB RAM, 8 GiB VRAM |
+| **Backing capacity** | Resources that actually support the artificial machine | 4 worker threads, 15 GiB host memory |
+| **Execution performance** | Measured behavior of the real backend | wall time, CPU time, checksum, peak RSS |
 
 ```mermaid
-stateDiagram-v2
-    [*] --> Validating
-    Validating --> Rejected: invalid or infeasible
-    Validating --> Planned: feasible
-    Planned --> Reserving
-    Reserving --> Starting
-    Starting --> Running
-    Running --> Completed
-    Running --> Failed
-    Running --> Cancelling
-    Cancelling --> Cancelled
-    Failed --> Recovering: retry policy
-    Recovering --> Starting
-    Completed --> [*]
-    Cancelled --> [*]
-    Rejected --> [*]
+flowchart TD
+    Host["Measured host\nphysical capacity"] --> Validate
+    Spec["avant.ahr/v1\nartificial capacity"] --> Validate
+    Validate["validate_machine_spec"] --> Policy{"Overcommit\npolicy"}
+    Policy -->|reject| Reject["Reject unbacked capacity"]
+    Policy -->|allow| Backed["Clamp to backed capacity\nreport unavailable bytes"]
+    Backed --> Build["build_machine"]
+    Build --> Compile["construction::compile_architecture"]
+    Compile --> Execute["execute_machine"]
+    Execute --> Measure["Measured execution report"]
 ```
 
 Rules:
 
-- Validation and planning are side-effect free.
-- Reserving is the first state that changes accounting.
-- Starting may fail after a successful plan; that failure must release the reservation.
-- Cancellation is cooperative for running work and immediate for queued work.
-- A failed node/device is not silently replaced with an unmeasured device.
-- Checkpoint and retry policy belong to the workload contract, not to an implicit guess.
+1. Virtual CPUs are artificial. Worker threads are backed and never exceed the
+   measured effective CPU capacity.
+2. Artificial memory may exceed backing only under an explicit `overcommit`
+   policy. Unbacked bytes are reported as `unavailable`, never silently
+   allocated.
+3. Software VRAM is host-backed software emulation. It is never reported as
+   physical device memory or GPU acceleration.
+4. A configured machine is not operational until compilation and execution
+   validation succeed.
+5. A software device carries `provenance = software` and
+   `software_emulation = true`.
 
-## 5. Backend contract
+## 4. AHNR machine lifecycle
 
-A backend is responsible for:
+```text
+avant.ahr/v1 document
+  -> parse_machine_spec
+  -> validate_machine_spec (measured host + capacity policy)
+  -> build_machine
+       -> derive avant.architecture/v1 with backed sizes
+       -> construction::compile_architecture
+       -> avant.ahr-build/v1 (accepted or rejection report)
+  -> execute_machine
+       -> measured avant.execution/v1 report
+```
 
-- discovering its devices and capabilities;
-- reporting memory domains and topology;
-- validating that an artifact can run on a selected device;
-- allocating and releasing device resources;
-- compiling/loading or selecting an executable artifact;
-- submitting work, synchronizing and cancelling;
-- reporting measured events and errors;
-- declaring unsupported features explicitly.
+- `validate_machine_spec` always returns a report, including configured, backed
+  and unavailable capacity.
+- `build_machine` returns an ok result with `accepted=false` for a rejected
+  machine, so callers can inspect every error.
+- `execute_machine` refuses a machine that was not accepted.
 
-A backend is **not** responsible for identity, tenancy, billing, object storage, network policy
-or platform credentials.
+See [ahr-engine.md](ahr-engine.md) for the document format and validation rules.
 
-The common interface should be small. Vendor-specific features are exposed through a
-capability extension mechanism rather than by adding every vendor concept to the core.
+## 5. C ABI
 
-## 6. Memory engine
+The C ABI is the integration boundary for Angius. It is a versioned `extern "C"`
+surface in `include/avant/capi/avant.h`, built as `libavant.so` /
+`avant.dll` by the `avant_capi` target.
 
-The memory engine owns:
+- Opaque handles: `avant_engine` and `avant_machine`.
+- Version: `AVANT_CAPI_ABI_VERSION` and `avant_capi_abi_version()`.
+- Structures that may grow carry `struct_size` and `abi_version`.
+- Every returned string is owned by the caller and released with
+  `avant_string_free()`.
+- Errors use `avant_status` and a caller-provided `avant_error`.
+- No C++ exception crosses the boundary.
+- No STL type, `std::string` or C++ class is exposed.
 
-- address-space and domain identity (`host`, `device`, `pinned`, `unified`, `peer`);
-- allocators and pools with alignment and lifetime rules;
-- accounting of reserved, committed and peak bytes;
-- transfers and synchronization;
-- fragmentation and OOM reporting.
+The ABI exposes capability discovery, AHNR validation, machine build, capacity
+reporting and execution. Features that are not implemented are rejected rather
+than exposed as fake functions.
 
-It does not promise that host RAM can satisfy device-memory requirements. Unified memory is a
-backend capability with its own migration and concurrency semantics, not a general replacement
-for VRAM.
+See [c-abi.md](c-abi.md) for the full function list and Rust usage.
 
-## 7. Scheduler
+## 6. Angius boundary
 
-The scheduler answers:
+| AvanT owns | Angius owns |
+| --- | --- |
+| Artificial CPU, RAM, GPU, VRAM and storage profiles | Guest OS image, boot loader and kernel |
+| Capacity validation and accounting | Guest device discovery and drivers |
+| Construction and execution backends | Desktop environment and user session |
+| Versioned JSON contracts and C ABI | Virtual-machine user interface |
+| Measured execution evidence | Guest lifecycle and snapshot policy |
 
-1. Is the request internally valid?
-2. Is the requested capacity available on a compatible device?
-3. Which device/topology is the best fit under the stated constraints?
-4. What must be reserved, and for how long?
-5. What happens if the reservation cannot be honored?
+Angius calls the C ABI in-process or through a dynamic library. It must not
+invoke an AvanT subprocess or parse CLI output; the CLI has been discontinued.
 
-The planner answers questions 1 and 2 for host CPU/RAM and validates the requested AI operation
-against the executable operation registry. It is advisory and does not reserve. The fabric reports
-logical pools over the same measured snapshot. The device module exposes logical devices, memory
-domains and backend availability; the builder validates profile requirements against those
-devices. The runtime revalidates and then acquires a process-local reservation lease before
-execution. GPU placement, machine-wide leases and distributed placement are future work.
+## 7. Public contracts
 
-## 8. Public surface
+| Contract | Status | Purpose |
+| --- | --- | --- |
+| `avant.capabilities/v1` | Implemented | Measured host capabilities |
+| `avant.fabric/v1` | Implemented | Logical pools over measured capacity |
+| `avant.device/v1` | Implemented | Artificial device model |
+| `avant.profile/v1` | Implemented | Hardware profiles |
+| `avant.build/v1` | Implemented | Profile/device validation |
+| `avant.plan/v1` | Implemented | Advisory feasibility |
+| `avant.execution/v1` | Implemented for CPU | Measured execution report |
+| `avant.architecture/v1` | Implemented | Desired composable architecture |
+| `avant.compiled/v1` | Implemented | Validated composition |
+| `avant.workload/v1` | Implemented | Tensor operation graph |
+| `avant.workload-execution/v1` | Implemented | Graph execution evidence |
+| `avant.evolution/v1` | Experimental | Candidate search and recommendation |
+| `avant.ahr/v1` | Implemented | AHNR machine specification |
+| `avant.ahr-validation/v1` | Implemented | AHNR validation and capacity report |
+| `avant.ahr-build/v1` | Implemented | AHNR build result |
+| `avant.ahr-capacity/v1` | Implemented | Four-concept capacity report |
+| C ABI v1 | Implemented | Native integration for Angius |
+| `avant.capacity/v1` | Proposed | Multi-node capacity claims |
+| `avant.system/v1` | Proposed | Composed multi-node system |
 
-The external surface should be versioned and minimal:
+JSON is the first external contract because it is inspectable, language-neutral
+and easy to version. C++ headers are for native users and are not a stable ABI.
+The C ABI is explicitly versioned and is the native integration boundary.
+Stability is scoped to the tested platform and ABI version; no broader promise
+is made.
 
-- `avant.capabilities/v1` — measured capabilities and limitations.
-- `avant.fabric/v1` — measured physical capacity plus logical AI pools and memory domains.
-- `avant.device/v1` — artificial devices, operations, memory domains and backends.
-- `avant.profile/v1` — declarative hardware profiles.
-- `avant.build/v1` — validated profile/device configuration.
-- `avant.plan/v1` — request, operation and feasibility decision.
-- `avant.execution/v1` — implemented CPU execution report with device/backend identity.
-- A future C ABI for trusted native embedding.
-- A future local daemon (UDS) for process-isolated integration.
-
-JSON is the first external contract because it is inspectable, language-neutral and easy to
-version. C++ headers are for native users; they are not a stable ABI.
-
-## 9. Non-goals
+## 8. Non-goals
 
 - Creating physical capacity.
-- Replacing a model compiler or training framework.
-- Providing identity, tenancy, billing, storage or network isolation.
-- Promising identical performance across vendors.
-- Running untrusted workloads in the host process.
+- Implementing a Linux distribution, kernel, boot loader or desktop session.
+- Managing guest operating-system sessions.
+- Becoming a cloud provider, IaaS control plane, hosting platform or billing
+  system.
+- Providing a command-line product.
 - Hiding resource limits behind automatic oversubscription.
+- Reporting host RAM as VRAM or software emulation as physical acceleration.
 
-## 10. Evolution rules
+## 9. Evolution rules
 
 - Add a module only with an implementation, tests and a documented responsibility.
-- Do not add a backend to the available list until it can discover and execute a test workload.
+- Do not add a backend to the available list until it can discover and execute a
+  test workload.
 - Keep external schemas additive within a major version.
 - Keep vendor headers out of public AvanT headers.
 - Record architecture decisions in `docs/decisions/`.
+- Do not reintroduce ZipCloud, tenancy, billing or cloud provisioning.

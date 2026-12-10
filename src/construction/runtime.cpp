@@ -259,7 +259,8 @@ std::size_t DeviceRegistry::size() const {
 }
 
 ExecutionReport graph_execution_report(const DeviceExecutionRequest& request,
-                                       const compute::GraphExecutionReport& graph) {
+                                       const compute::GraphExecutionReport& graph,
+                                       const CompiledDevice& device) {
   ExecutionReport report;
   report.schema = std::string(kExecutionSchema);
   report.workload = request.operation;
@@ -277,6 +278,9 @@ ExecutionReport graph_execution_report(const DeviceExecutionRequest& request,
   report.started_at = graph.started_at;
   report.finished_at = graph.finished_at;
   report.requested_threads = graph.threads;
+  report.logical_cores = device.logical_cores;
+  report.effective_cpu_cores = device.effective_cpu_cores;
+  report.cpu_limit_source = device.cpu_limit_source;
   report.matrix_size = request.matrix_size;
   report.working_set_bytes = graph.memory_peak_bytes;
   report.node_count = graph.node_count;
@@ -372,7 +376,7 @@ Result<ExecutionReport> execute_device(
     if (!report.ok()) {
       return report.status();
     }
-    return graph_execution_report(request, report.value());
+    return graph_execution_report(request, report.value(), device);
   }
 
   auto backend = create_backend(device.backend);

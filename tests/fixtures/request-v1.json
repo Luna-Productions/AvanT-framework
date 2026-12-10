@@ -1,7 +1,7 @@
 {
   "schema": "avant.request/v1",
   "workload": "cpu-matmul",
-  "framework": "native-cli",
+  "framework": "native-library",
   "resources": {
     "cpu_cores": 1,
     "ram_mb": 64

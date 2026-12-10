@@ -1,0 +1,16 @@
+{
+  "schema": "avant.ahr/v1",
+  "id": "ahr:overcommit-rejected",
+  "kind": "cpu",
+  "overcommit": {"mode": "reject"},
+  "cpu": {
+    "units": [
+      {"id": "cpu:0", "kind": "matrix", "vcpus": 64, "threads": 2}
+    ]
+  },
+  "memory": {
+    "spaces": [
+      {"id": "ram:0", "domain": "host_ram", "bytes": 1099511627776}
+    ]
+  }
+}

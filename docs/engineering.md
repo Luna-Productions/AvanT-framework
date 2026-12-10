@@ -7,7 +7,7 @@
 - Ninja recommended.
 - Linux, macOS and Windows have CPU and memory discovery branches in CI. Peak-RSS
   reporting is Linux-only; other platforms report `0` rather than inventing a value.
-- The current release line is `0.3.0`. Public API and schema stability rules are in
+- The current release line is `0.4.0`. Public API and schema stability rules are in
   [compatibility.md](compatibility.md).
 
 ```bash
@@ -19,7 +19,7 @@ ctest --preset dev
 Runtime test:
 
 ```bash
-./build/dev/avant run --matrix-size 64 --threads 2 --json
+./build/dev/tests/avant_tests
 ```
 
 Release:
@@ -71,9 +71,9 @@ hardware.
 
 ### Integration tests
 
-CLI invocation, JSON output, process exit codes, installed CMake package consumption and
-timeout/cancellation reports. The installed-package consumer is built in CI from
-`tests/consumer/`.
+JSON output, C ABI status mapping, installed CMake package consumption, installed
+C ABI consumption and timeout/cancellation reports. The installed consumers are
+built in CI from `tests/consumer/` and `tests/consumer-capi/`.
 
 ### Hardware tests
 
@@ -81,19 +81,19 @@ GPU and other accelerator tests must be gated by an explicit environment variabl
 `AVANT_TEST_CUDA=1`. If the hardware or driver is absent, the test is skipped with a clear
 message. A skipped hardware test is not a passed hardware test.
 
-### Distribution tests
+### C ABI and Rust tests
 
-`tests/install/test_distribution.sh` exercises the installer lifecycle against a local release
-archive and packs/installs the real npm platform package. It checks checksum failure, manifest
-verification, clean uninstall, native exit-code propagation and unsupported-platform errors.
-Run it after a debug build:
+`tests/capi/consumer.c` exercises the C header, ownership, status mapping and
+execution. `tests/capi/rust` is a Cargo fixture that links `libavant` and calls
+the same surface from Rust. CTest runs the Rust fixture when `cargo` is
+available and skips it otherwise. A skipped fixture is not a passed fixture.
 
-```bash
-./tests/install/test_distribution.sh
-```
+### Packaging tests
 
-The fake archive validates control flow; it is not a substitute for native tests on a target
-platform. Do not describe a platform as verified from a dry run.
+CI installs the project into a temporary prefix and builds both installed
+consumers. Release archives are produced from `cmake --install`; checksums are
+verified at publish time. A dry run or cross-build is not a substitute for
+native tests on a target platform.
 
 ### Python binding tests
 
@@ -174,21 +174,19 @@ a real probe passes. Do not report host RAM as VRAM.
 
 ## 8. Packaging and distribution
 
-- CMake exports `AvanT::core`, `AvanT::hardware`, `AvanT::runtime`, `AvanT::compute`,
-  `AvanT::scheduler`, `AvanT::fabric`, `AvanT::device`, `AvanT::construction` and
-  `AvanT::evolution`, plus the `AvanT::cli` executable target.
-- Public headers are installed under `include/avant`.
-- Release checksum verification fails closed; `--allow-unverified` is an explicit override.
-- The `avant` executable is installed under `bin`.
+- CMake exports `AvanT::core`, `AvanT::hardware`, `AvanT::runtime`,
+  `AvanT::compute`, `AvanT::scheduler`, `AvanT::fabric`, `AvanT::device`,
+  `AvanT::construction`, `AvanT::evolution`, `AvanT::ahr` and `AvanT::capi`.
+- Public headers are installed under `include/avant`, including
+  `include/avant/capi/avant.h`.
+- `avant_capi` builds a versioned shared library named `avant` with C ABI v1,
+  tested on Linux x86_64. Static C++ libraries remain the default for the other
+  targets.
 - Package config and version files are installed under `lib/cmake/AvanT`.
-- The shell installer writes `share/avant/install-manifest` and supports `--verify` and
-  `--uninstall`.
-- npm is a launcher only. `packaging/npm/` resolves a platform package and spawns the native
-  executable; it must not reimplement CLI behavior or download code at install time.
-- `scripts/package-npm.mjs` refuses a version that differs from `CMakeLists.txt` or
-  `include/avant/version.hpp`.
-- `scripts/release-manifest.mjs` produces `avant.release/v1` metadata from the actual artifacts.
-- Static libraries are the default; shared-library support is a future packaging task.
+- `scripts/release-manifest.mjs` produces `avant.release/v1` metadata from the
+  actual artifacts.
+- Python wheels and sdists are built with scikit-build-core.
+- There is no CLI, npm package or shell installer in the 0.4.0 distribution.
 - See [distribution.md](distribution.md) for the support matrix and trust model.
 
 ## 9. Security
@@ -197,10 +195,10 @@ a real probe passes. Do not report host RAM as VRAM.
 - Run agents as unprivileged users.
 - Do not store platform credentials in AvanT.
 - Verify artifact digests before execution.
-- Keep the npm launcher free of runtime downloads, shell execution and postinstall scripts.
+- Keep the C ABI free of hidden downloads, shell execution and install-time scripts.
 - Enforce resource limits at the OS level as well as in AvanT accounting.
 - Treat device nodes as privileged resources.
-- Keep the local daemon UDS-only by default.
+- A local daemon is not implemented; do not claim one.
 - Report vulnerabilities according to [SECURITY.md](../SECURITY.md).
 
 ## 10. Review checklist

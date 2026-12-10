@@ -1,12 +1,12 @@
 cff-version: 1.2.0
 message: "If you use AvanT in research, cite the framework and the version you used."
-title: "AvanT: an artificial computational architecture construction framework"
-abstract: "AvanT constructs, composes, compiles, executes, measures, validates and evolves artificial computational architectures over measured CPU and memory capacity."
+title: "AvanT: the AHNR artificial hardware engine"
+abstract: "AvanT models, validates, constructs, executes and measures artificial hardware (AHNR) over measured CPU and memory capacity, and exposes a versioned C ABI for the Angius virtual-computer environment."
 type: software
 authors:
   - name: "Neko AI"
-version: "0.3.0"
-date-released: "2026-12-05"
+version: "0.4.0"
+date-released: "2026-12-10"
 license: Apache-2.0
 repository-code: "https://github.com/Luna-Productions/AvanT-framework"
 keywords:

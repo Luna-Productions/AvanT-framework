@@ -20,7 +20,9 @@ physical capacity. A pool cannot add CPUs, GPUs, RAM or VRAM.
 
 ## 2. Contract
 
-`avant fabric --json` emits `avant.fabric/v1`.
+`discover_fabric()` emits `avant.fabric/v1`. The Python binding is
+`avant.Fabric` on the capability report; the C ABI exposes
+`avant_engine_devices_json()` and the capability JSON.
 
 ```json
 {
@@ -54,7 +56,7 @@ physical capacity. A pool cannot add CPUs, GPUs, RAM or VRAM.
       "capacity_source": "sched_getaffinity",
       "available": true,
       "workloads": ["cpu-matmul"],
-      "framework_adapters": ["native-cli"],
+      "framework_adapters": ["native-library"],
       "detail": "Logical AI compute over measured host CPU."
     },
     {
@@ -97,7 +99,7 @@ physical capacity. A pool cannot add CPUs, GPUs, RAM or VRAM.
     }
   ],
   "framework_adapters": [
-    { "id": "native-cli", "status": "implemented", "detail": "Versioned JSON contracts." },
+    { "id": "native-library", "status": "implemented", "detail": "Versioned AvanT native-library JSON contracts." },
     { "id": "pytorch", "status": "proposed", "detail": "No torch.cuda compatibility is claimed." }
   ],
   "capabilities": {
@@ -169,9 +171,16 @@ no page-locking or peer allocator is claimed.
 
 ### Creating artificial hardware
 
-`avant fabric create --spec FILE|-` applies an `avant.hardware/v1` definition to a measured
-snapshot. The command is deterministic and creates no persistent state. `avant fabric --spec FILE|-`
-is the same operation without the explicit `create` word.
+`create_fabric(definition)` applies an `avant.hardware/v1` definition to a
+measured snapshot. The operation is deterministic and creates no persistent
+state.
+
+```cpp
+#include "avant/fabric/fabric.hpp"
+
+auto definition = avant::parse_hardware_definition(document).value();
+auto fabric = avant::create_fabric(definition).value();
+```
 
 ```json
 {
@@ -207,8 +216,9 @@ Rules:
   `declared_units` or `declared_bytes` for planning and tests only.
 - Simulated pools are always `available: false`. They never satisfy a physical request and host
   RAM is never substituted for device memory.
-- A definition that exceeds measured capacity is rejected with exit code `2`; malformed or
-  semantically invalid definitions are rejected with exit code `64`.
+- A definition that exceeds measured capacity is rejected with
+  `StatusCode::resource_exhausted`; malformed or semantically invalid
+  definitions are rejected with `StatusCode::invalid_argument`.
 
 ### Reservation scope
 
@@ -231,7 +241,7 @@ node daemon may provide an authoritative shared service.
 - Reservations are process-local only; there is no cross-process lease.
 - Cancellation and timeout are implemented in the CPU runtime.
 - No multi-node fabric, topology or transport.
-- No GPU, device-memory, profiler or framework adapter beyond the native CLI.
+- No GPU, device-memory, profiler or framework adapter.
 - No performance estimate; units are scheduling units, not measured throughput.
 - Artificial definitions are evaluated against one measured snapshot. They are not persistent
   hardware, a reservation, or a claim that a simulated device exists.

@@ -4,6 +4,47 @@ This document is normative for AvanT documentation and public contracts. The key
 **MUST**, **MUST NOT**, **SHOULD**, **SHOULD NOT** and **MAY** are used as described in
 RFC 2119.
 
+## 0. AHNR terms
+
+### AHNR
+
+**Artificial Hardware, Not Real.** Computational hardware created and managed
+through software rather than additional physical hardware. AHNR is the mission of
+AvanT.
+
+### Artificial machine
+
+An `avant.ahr/v1` configuration of artificial CPUs, RAM, software GPU, VRAM,
+storage profiles, interconnects and queues. An artificial machine is not a
+physical device and does not create capacity.
+
+### Guest-visible capacity
+
+The capacity an artificial machine presents to a guest or caller. It is reported
+as `artificial` and may exceed backing capacity.
+
+### Backing capacity
+
+The measured host resources that actually support an artificial machine. It is
+reported as `backed`. Backing capacity is always bounded by effective host
+capacity.
+
+### Unavailable capacity
+
+Configured capacity with no backing. It is reported as `unavailable` and is
+never silently allocated.
+
+### Overcommit
+
+An explicit policy that allows guest-visible capacity to exceed backing capacity
+up to a declared ratio. Overcommit **MUST** be opt-in and **MUST** be visible in
+every capacity report.
+
+### Angius
+
+A separate Rust project that owns the complete virtual-computer environment and
+consumes AvanT through the C ABI. Angius is not part of AvanT.
+
 ## 1. Capability terms
 
 ### Physical device

@@ -1,7 +1,7 @@
 # 1.0 readiness assessment
 
-**Assessment date:** 2026-12-05  
-**Current release:** `0.3.0`  
+**Assessment date:** 2026-12-10
+**Current release:** `0.4.0`
 **Verdict:** not ready for `1.0.0`. The CPU reference fabric is coherent and
 tested, but the stable-interface, hardening and evidence gates below are still
 open. This document is the release gate, not a marketing claim.
@@ -28,21 +28,23 @@ post-`1.0` backends, not reasons to hide the CPU path behind a placeholder.
 | Gate | Status | Evidence | Remaining work |
 | --- | --- | --- | --- |
 | C++20 build and install | Pass | `CMakeLists.txt`, dev/release/sanitizer builds, installed consumer | Keep CI green |
-| CPU discovery and cgroup limits | Pass | `avant doctor --json`, cgroup tests, Linux/macOS/Windows CI | ARM64 CI and release artifacts |
+| CPU discovery and cgroup limits | Pass | `avant.capabilities/v1`, cgroup tests, Linux/macOS/Windows CI | ARM64 CI and release artifacts |
 | Host-memory accounting | Pass | `HostMemoryEngine` tests, allocation failure paths | Fragmentation/pool metrics |
-| CPU matrix runtime | Pass | `avant run`, timeout/cancellation tests | Artifact loader |
+| CPU matrix runtime | Pass | `avant.execution/v1`, timeout/cancellation tests | Artifact loader |
 | Tensor compute engine | Pass for CPU | 20 operations, four dtypes, graph tests, all-dtype benchmark execution | Fuzzing and model-level graphs |
 | Construction compiler | Pass for CPU-backed devices | `avant.architecture/v1`, `avant.compiled/v1`, rejection tests | Physical accelerator composition |
 | Software GPU | Pass as labelled emulation | `software_emulation: true`, CI tests | Never present as physical acceleration |
 | Evolution engine | Experimental | `avant.evolution/v1`, measured candidates, approval flag | Cost model and cross-run history |
+| AHNR machine engine | Pass for CPU-backed machines | `avant.ahr/v1`, `avant.ahr-validation/v1`, `avant.ahr-build/v1`, overcommit tests | Physical accelerator backends |
+| C ABI for Angius | Pass on Linux x86_64 | C consumer, Rust fixture, ownership and version tests | macOS/Windows runtime fixture |
 | JSON contracts | Pass for current `v1` | Contract tests, round-trip tests, schema rejection | Freeze policy and fuzz corpus |
 | Public C++ API stability | Incomplete | [compatibility.md](compatibility.md) drafted | Freeze signatures, add deprecation window, audit every header |
 | Thread safety and lifetime | Partially audited | Registry snapshot, RAII ownership, atomic runtime state | Race tests and stress tests |
 | Resource limits | Pass | Matrix, alignment, timeout and allocation limits | Fuzz malformed documents at scale |
-| Distribution | Pass on tested platforms | Installer, npm launcher, release manifest, CI | Signatures, SBOM, ARM64 artifacts |
+| Distribution | Partial | Native archives, Python wheel, release manifest, CI | Signatures, SBOM, ARM64 artifacts, installed C ABI test on macOS/Windows |
 | Performance evidence | Partial | `benchmarks/run.sh`, raw per-sample JSON, median summary and report fields | Variance study and published baseline per platform |
 | Security posture | Incomplete | Fail-closed parsing, no secrets in reports | Threat model, untrusted-input limits, fuzzing |
-| Documentation truthfulness | Pass for 0.3.0 | Status tables, limitations, readiness gate | Re-audit every release |
+| Documentation truthfulness | Pass for 0.4.0 | Status tables, limitations, readiness gate | Re-audit every release |
 
 ## 3. Blocking work for 1.0.0
 
@@ -77,8 +79,8 @@ post-`1.0` backends, not reasons to hide the CPU path behind a placeholder.
 
 | Release | Purpose | Exit criteria |
 | --- | --- | --- |
-| `0.3.x` | Current artificial compute fabric | CI green; compute, construction and evolution tests pass |
-| `0.4.0` | Contract and API freeze candidate | Public headers audited; `v1` fixtures; no known breaking change pending |
+| `0.3.x` | Artificial compute fabric | CI green; compute, construction and evolution tests pass |
+| `0.4.0` | AHNR engine and C ABI | AHNR contract, capacity accounting, C ABI, C/Rust fixtures, CLI removed |
 | `0.5.0` | Hardening | Fuzz corpus, input limits, concurrency stress tests, sanitizer CI |
 | `0.9.0` | Release candidate | Benchmarks reproducible; packaging signed; docs audited; no open blocker |
 | `1.0.0` | Stable CPU reference artificial hardware | All blocking gates above pass; release notes state scope and non-goals |
@@ -86,7 +88,23 @@ post-`1.0` backends, not reasons to hide the CPU path behind a placeholder.
 Version numbers are earned by gates, not by elapsed time. A gate that is not
 met keeps the project below `1.0.0`.
 
-## 5. What changed in the 0.3.0 maturation increment
+## 5. What changed in the 0.4.0 AHNR increment
+
+- Removed the discontinued `avant` CLI, `tools/`, `packaging/`, npm packages,
+  shell installer, completions and CLI-only CI/distribution steps.
+- Added `avant::ahr` with `avant.ahr/v1`, `avant.ahr-validation/v1`,
+  `avant.ahr-build/v1` and `avant.ahr-capacity/v1`.
+- Added separate physical, artificial, backed and unavailable capacity
+  accounting with explicit overcommit policy.
+- Added a versioned C ABI (`libavant.so`) with opaque handles, structure
+  negotiation, status mapping and ownership rules.
+- Added C and Rust consumers, plus installed-package C ABI verification.
+- Added Python bindings for AHNR machines.
+- Added software-GPU VRAM provenance and physical-GPU rejection tests.
+- Kept C++20, pybind11 and the existing compute, construction, fabric, device,
+  runtime and evolution modules.
+
+## 6. What changed in the 0.3.0 maturation increment
 
 - Added the `avant::compute` tensor and operation graph layer with 20 operations.
 - Added `avant.workload/v1` and `avant.workload-execution/v1`.
@@ -104,7 +122,7 @@ met keeps the project below `1.0.0`.
 - Added this readiness assessment and the compatibility policy.
 - Recorded the artificial-hardware focus and placed external-platform integration on hold.
 
-## 6. Verification commands
+## 7. Verification commands
 
 ```bash
 cmake --preset dev
@@ -114,8 +132,6 @@ ctest --preset dev --output-on-failure
 cmake --preset release
 cmake --build --preset release
 ctest --preset release --output-on-failure
-
-./tests/install/test_distribution.sh
 ```
 
 Run the reproducible benchmark harness after a release build:
@@ -124,7 +140,7 @@ Run the reproducible benchmark harness after a release build:
 ./benchmarks/run.sh
 ```
 
-## 7. Non-goals for 1.0
+## 8. Non-goals for 1.0
 
 - Creating physical CPUs, GPUs, RAM or VRAM.
 - Reporting host RAM as device memory.

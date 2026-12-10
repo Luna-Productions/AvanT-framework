@@ -1,0 +1,42 @@
+{
+  "schema": "avant.ahr/v1",
+  "id": "ahr:cpu-small",
+  "kind": "cpu",
+  "backend": "auto",
+  "workload": "general",
+  "scheduling": {"policy": "fifo", "isolation": "process-local"},
+  "overcommit": {"mode": "reject", "max_ratio": 1.0},
+  "cpu": {
+    "units": [
+      {
+        "id": "cpu:0",
+        "kind": "matrix",
+        "vcpus": 8,
+        "threads": 2,
+        "operations": ["matmul"],
+        "dtypes": ["uint64"]
+      }
+    ]
+  },
+  "memory": {
+    "spaces": [
+      {
+        "id": "ram:0",
+        "domain": "host_ram",
+        "bytes": 67108864,
+        "alignment": 64,
+        "provenance": "declared"
+      }
+    ]
+  },
+  "gpu": {"enabled": false},
+  "storage": [
+    {
+      "id": "disk:0",
+      "kind": "nvme",
+      "bytes": 1073741824,
+      "backing": "none",
+      "required": false
+    }
+  ]
+}

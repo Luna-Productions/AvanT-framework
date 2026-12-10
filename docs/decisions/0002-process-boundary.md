@@ -1,6 +1,7 @@
 # ADR 0002: Process boundary for ZipCloud integration (historical, on hold)
 
-- **Status:** on hold; retained for historical context
+- **Status:** superseded by [ADR 0007](0007-ahrn-engine-and-c-abi.md) for the
+  AvanT–Angius boundary; retained for historical context
 - **Date:** 2026-12-05
 
 > ZipCloud development is paused. This decision does not define AvanT's mission or 1.0 scope.

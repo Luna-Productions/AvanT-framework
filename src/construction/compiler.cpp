@@ -222,7 +222,11 @@ Result<CompiledDevice> compile_architecture(const ArchitectureSpec& spec) {
   if (!cpu.ok()) {
     return cpu.status();
   }
+  return compile_architecture(spec, cpu.value());
+}
 
+Result<CompiledDevice> compile_architecture(const ArchitectureSpec& spec,
+                                            const CpuInfo& cpu) {
   CompiledDevice device;
   device.schema = std::string(kCompiledSchema);
   device.generated_at = utc_now_iso8601();
@@ -408,9 +412,14 @@ Result<CompiledDevice> compile_architecture(const ArchitectureSpec& spec) {
   } else {
     device.worker_threads = static_cast<unsigned>(total_threads);
   }
+  device.logical_cores = cpu.logical_cores;
+  device.effective_cpu_cores =
+      cpu.effective_cores > 0.0 ? cpu.effective_cores
+                               : static_cast<double>(cpu.logical_cores);
+  device.cpu_limit_source = cpu.cpu_limit_source;
   const double effective_cores =
-      std::max(1.0, std::floor(cpu.value().effective_cores));
-  if (cpu.value().effective_cores <= 0.0) {
+      std::max(1.0, std::floor(cpu.effective_cores));
+  if (cpu.effective_cores <= 0.0) {
     reject("Measured effective CPU capacity is zero or unknown.");
   } else if (static_cast<double>(device.worker_threads) > effective_cores) {
     reject("Requested " + std::to_string(device.worker_threads) +
@@ -476,14 +485,14 @@ Result<CompiledDevice> compile_architecture(const ArchitectureSpec& spec) {
   }
   if (host_memory_total == 0) {
     reject("The architecture has no available host-backed memory space.");
-  } else if (!cpu.value().host_memory.available_known ||
-             cpu.value().host_memory.effective_available_bytes == 0) {
+  } else if (!cpu.host_memory.available_known ||
+             cpu.host_memory.effective_available_bytes == 0) {
     reject("Measured effective host memory is unavailable.");
   } else if (host_memory_total >
-             cpu.value().host_memory.effective_available_bytes) {
+             cpu.host_memory.effective_available_bytes) {
     reject("Architecture requests " + std::to_string(host_memory_total) +
            " host-memory bytes, exceeding measured effective availability of " +
-           std::to_string(cpu.value().host_memory.effective_available_bytes) +
+           std::to_string(cpu.host_memory.effective_available_bytes) +
            " bytes.");
   }
   if (unit_memory_total > host_memory_total) {
@@ -651,6 +660,11 @@ std::string to_json(const CompiledDevice& device) {
   out << "  \"state\": " << json::quote(device_state_name(device.state))
       << ",\n";
   out << "  \"worker_threads\": " << device.worker_threads << ",\n";
+  out << "  \"logical_cores\": " << device.logical_cores << ",\n";
+  out << "  \"effective_cpu_cores\": " << device.effective_cpu_cores
+      << ",\n";
+  out << "  \"cpu_limit_source\": " << json::quote(device.cpu_limit_source)
+      << ",\n";
   out << "  \"scheduling\": {\n";
   out << "    \"policy\": " << json::quote(device.scheduling_policy) << ",\n";
   out << "    \"isolation\": " << json::quote(device.isolation) << "\n";

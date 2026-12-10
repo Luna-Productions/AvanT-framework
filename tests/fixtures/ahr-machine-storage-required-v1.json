@@ -1,0 +1,17 @@
+{
+  "schema": "avant.ahr/v1",
+  "id": "ahr:storage-required",
+  "cpu": {
+    "units": [
+      {"id": "cpu:0", "kind": "matrix", "vcpus": 1, "threads": 1}
+    ]
+  },
+  "memory": {
+    "spaces": [
+      {"id": "ram:0", "domain": "host_ram", "bytes": 1048576}
+    ]
+  },
+  "storage": [
+    {"id": "disk:0", "kind": "nvme", "bytes": 1073741824, "backing": "none", "required": true}
+  ]
+}

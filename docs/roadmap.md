@@ -1,11 +1,12 @@
 # AvanT roadmap
 
-**Status:** `0.3.0` is implemented. Effective discovery, execution lifecycle,
+**Status:** `0.4.0` is implemented. Effective discovery, execution lifecycle,
 process-local reservations, the host-memory engine, the construction engine, the
 tensor compute engine and the experimental Architectural Evolution Engine are
-available. The active mission is artificial computational architecture
-construction. Planning contracts are implemented; external-platform integration is
-on hold and is not part of AvanT 1.0. GPU, distributed artificial capacity and later
+available. The 0.4.0 milestone adds the AHNR machine engine and the versioned C
+ABI for Angius. The active mission is artificial computational architecture
+construction. Planning contracts are implemented; external-platform integration
+is on hold and is not part of AvanT 1.0. GPU, distributed artificial capacity and later
 phases are proposed and require explicit architecture decisions. The path to a
 stable CPU reference artificial-hardware implementation is tracked in
 [readiness-1.0.md](readiness-1.0.md).
@@ -45,19 +46,19 @@ stable CPU reference artificial-hardware implementation is tracked in
   Execution and the host-memory engine are now implemented in Phase 1; the rest remain out of
   scope.
 
-## 2.1 Phase 0.5 — Developer distribution (implemented foundation)
+## 2.1 Phase 0.5 — Distribution and packaging (revised in 0.4.0)
 
-**Goal:** obtain, install, verify, update and remove AvanT without cloning the repository.
+**Goal:** consume AvanT as a native library or Python package without cloning the
+repository.
 
 **Implemented**
 
-- [x] npm platform packages and a `npx avant-framework` launcher around the native binary.
-- [x] Installer manifest, `--verify`, `--uninstall`, update and downgrade by re-running.
-- [x] Fail-closed checksum verification and explicit unverified override.
-- [x] `avant.release/v1` release manifest and combined `SHA256SUMS`.
-- [x] Release workflow with tests before packaging, Windows x86_64 zip/npm artifacts and
-  maintainer-gated npm publication.
-- [x] Distribution integration tests in CI.
+- [x] CMake package export and installed-consumer tests.
+- [x] Versioned C ABI shared library and `AvanT::capi` target.
+- [x] Native release archives with checksums and `avant.release/v1` manifest.
+- [x] Python wheel and sdist built with scikit-build-core.
+- [x] Release workflow with tests before packaging.
+- [x] CLI, npm launcher and shell installer removed in 0.4.0.
 
 **Still open**
 
@@ -77,7 +78,7 @@ cancellation and measured timing.
 - [x] Built-in deterministic `cpu-matmul` workload with a correctness checksum.
 - [x] Threaded row-partitioned execution.
 - [x] Measured wall time, process CPU time, normalized thread utilization and peak RSS.
-- [x] `avant run` with JSON output and resource rejection.
+- [x] `execute_device` and `Runtime` execution with JSON reports and resource rejection.
 - [x] Explicit lifecycle states and structured reports.
 - [x] Cooperative cancellation with `std::stop_token`.
 - [x] Real timeout through cooperative cancellation.
@@ -111,9 +112,9 @@ executing workloads.
 
 **Implemented**
 
-- `avant.fabric/v1` measured fabric contract and `avant fabric` command, plus bounded
-  `avant.hardware/v1` artificial-pool definitions.
-- `avant plan` input from a JSON file in addition to CLI flags.
+- `avant.fabric/v1` measured fabric contract through `discover_fabric()` and
+  `create_fabric()`, plus bounded `avant.hardware/v1` artificial-pool definitions.
+- Versioned planning request documents through the C++ and Python APIs.
 - Contract tests with recorded fixtures.
 - Clear, versioned reasons for feasible and rejected decisions.
 
@@ -144,7 +145,7 @@ adding a GPU backend.
 - `avant.build/v1` builder that rejects unavailable GPU/VRAM, unknown operations, unsupported
   dtypes and over-capacity requests.
 - Operation-aware planning and execution reports with device/backend identity.
-- `avant hardware`, `avant hardware profiles` and `avant hardware build` CLI commands.
+- Device, profile and builder APIs through C++, Python and JSON contracts.
 - [x] Official pybind11 bindings on Linux x86_64, with discovery, architecture
   compilation, tensors, workload execution, reports and evolution. macOS and
   Windows wheels remain open.
@@ -171,10 +172,10 @@ configuring them.
 - [x] `avant.compiled/v1` compilation/composition pipeline.
 - [x] Device registry and execution validation.
 - [x] CPU-backed artificial GPU composition with explicit `software_emulation: true`.
-- [x] `avant hardware construct` / `compile` and `avant hardware execute` CLI.
+- [x] `compile_architecture` and `execute_workload` construction APIs.
 - [x] Host-to-host memory transfers through a declared interconnect, with measured duration,
   derived bandwidth and destination verification.
-- [x] `avant hardware transfer` CLI and `avant.transfer/v1`.
+- [x] `avant.transfer/v1` transfer evidence.
 - [x] Unit-kind-aware memory routing: a workload only selects units connected to the selected
   memory space.
 - [x] Node-level unit and memory-space affinity, with measured, verified input copies across
@@ -215,11 +216,11 @@ configuration.
 - [x] Measured wall time, checksum, working set and speedup comparison.
 - [x] Bottleneck categories for unsupported operations, parallelism, memory, emulation,
   backend homogeneity, workload granularity and missing accelerators.
-- [x] `avant.evolution/v1` and `avant evolve`, including JSON, help and completions.
+- [x] `avant.evolution/v1` and `evolve_architecture`, including JSON output.
 - [x] Bounded configurable mutation space: candidate limit, thread options, unit counts,
   queue depths and family switches.
 - [x] Per-candidate mutation labels and a separate explicit `selection` object.
-- [x] Unit and CLI tests plus CI JSON validation.
+- [x] Unit tests plus CI JSON validation.
 
 **Still open**
 
@@ -240,6 +241,33 @@ configuration.
 - Software GPU candidates are labeled software emulation.
 - No benchmark value is synthesized.
 - The engine is labeled experimental in every machine-readable report.
+
+## 4.3.1 Phase 2.7.1 — AHNR engine and C ABI (implemented in 0.4.0)
+
+**Goal:** expose a coherent artificial-hardware machine contract and a native
+integration surface for Angius.
+
+**Implemented**
+
+- [x] `avant.ahr/v1` machine specification with CPU units, memory spaces,
+  software GPU/VRAM, storage profiles, interconnects and queues.
+- [x] `avant.ahr-validation/v1` with separate physical, artificial, backed and
+  unavailable capacity.
+- [x] Explicit overcommit policy and rejection of unbacked capacity.
+- [x] `avant.ahr-build/v1` and CPU-backed execution through the construction
+  compiler.
+- [x] Physical GPU rejection and software-emulation provenance.
+- [x] Versioned C ABI with opaque handles, structure negotiation, status mapping
+  and ownership rules.
+- [x] C consumer, Rust fixture and installed-package C ABI verification.
+- [x] Python bindings for AHNR machines.
+
+**Still open**
+
+- [ ] Physical accelerator backends.
+- [ ] Storage allocation.
+- [ ] macOS and Windows runtime verification of the Rust fixture.
+- [ ] ABI stability beyond the tested surface.
 
 ## 4.4 Phase 2.8 — Artificial capacity fabric (planned)
 
@@ -425,7 +453,7 @@ proven.
 | Area | Work |
 | --- | --- |
 | Portability | Windows/macOS discovery; compiler matrix |
-| Packaging | Install/export tests; vcpkg/Conan evaluation; static/shared builds |
+| Packaging | Install/export tests; native archives; vcpkg/Conan evaluation; static/shared builds |
 | Testing | Hardware-gated tests, contract fixtures, sanitizers, fuzzing |
 | Security | Threat model, isolation, artifact verification, audit |
 | Documentation | Keep status labels current; no capability inflation |
