@@ -15,16 +15,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Install build tools
-        run: sudo apt-get update && sudo apt-get install -y ninja-build
       - name: Install Rust for the C ABI fixture
         uses: dtolnay/rust-toolchain@stable
       - name: Configure
-        run: cmake --preset dev -DAVANT_WARNINGS_AS_ERRORS=ON
+        run: >-
+          cmake -S . -B build/dev -G "Unix Makefiles"
+          -DCMAKE_BUILD_TYPE=Debug -DAVANT_BUILD_TESTS=ON
+          -DAVANT_WARNINGS_AS_ERRORS=ON
       - name: Build
-        run: cmake --build --preset dev
+        run: cmake --build build/dev --parallel
       - name: Test
-        run: ctest --preset dev --output-on-failure
+        run: ctest --test-dir build/dev --output-on-failure
       - name: Install and test C++ and C ABI consumers
         run: |
           cmake --install build/dev --prefix "${RUNNER_TEMP}/avant-install"
@@ -43,13 +44,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Install build tools
-        run: sudo apt-get update && sudo apt-get install -y ninja-build clang
+      - name: Install Clang
+        run: sudo apt-get update && sudo apt-get install -y clang
       - name: Configure
         env:
           CC: clang
           CXX: clang++
-        run: cmake -S . -B build/clang -G Ninja -DCMAKE_BUILD_TYPE=Release -DAVANT_BUILD_TESTS=ON -DAVANT_WARNINGS_AS_ERRORS=ON
+        run: >-
+          cmake -S . -B build/clang -G "Unix Makefiles"
+          -DCMAKE_BUILD_TYPE=Release -DAVANT_BUILD_TESTS=ON
+          -DAVANT_WARNINGS_AS_ERRORS=ON
       - name: Build
         run: cmake --build build/clang
       - name: Test
@@ -60,11 +64,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Install build tools
-        run: sudo apt-get update && sudo apt-get install -y ninja-build
       - name: Configure
         run: >-
-          cmake -S . -B build/sanitize -G Ninja -DCMAKE_BUILD_TYPE=Debug
+          cmake -S . -B build/sanitize -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Debug
           -DAVANT_BUILD_TESTS=ON -DAVANT_WARNINGS_AS_ERRORS=ON
           -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer"
           -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer"
@@ -80,11 +82,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Install build tools
-        run: sudo apt-get update && sudo apt-get install -y ninja-build
       - name: Configure
         run: >-
-          cmake -S . -B build/tsan -G Ninja -DCMAKE_BUILD_TYPE=Debug
+          cmake -S . -B build/tsan -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Debug
           -DAVANT_BUILD_TESTS=ON -DAVANT_WARNINGS_AS_ERRORS=ON
           -DCMAKE_CXX_FLAGS="-fsanitize=thread -fno-omit-frame-pointer"
           -DCMAKE_C_FLAGS="-fsanitize=thread -fno-omit-frame-pointer"
@@ -129,16 +129,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Install build tools
-        run: sudo apt-get update && sudo apt-get install -y ninja-build
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
       - name: Build native library
         run: |
-          cmake --preset dev -DAVANT_BUILD_TESTS=OFF
-          cmake --build --preset dev
+          cmake -S . -B build/dev -G "Unix Makefiles" \
+            -DCMAKE_BUILD_TYPE=Debug -DAVANT_BUILD_TESTS=OFF \
+            -DAVANT_WARNINGS_AS_ERRORS=ON
+          cmake --build build/dev --parallel
       - name: Check formatting
         run: cargo fmt --manifest-path bindings/rust/Cargo.toml -- --check
       - name: Lint
@@ -155,15 +155,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Install build tools
-        run: sudo apt-get update && sudo apt-get install -y ninja-build
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - name: Build native library
         run: |
-          cmake --preset dev -DAVANT_BUILD_TESTS=OFF
-          cmake --build --preset dev
+          cmake -S . -B build/dev -G "Unix Makefiles" \
+            -DCMAKE_BUILD_TYPE=Debug -DAVANT_BUILD_TESTS=OFF \
+            -DAVANT_WARNINGS_AS_ERRORS=ON
+          cmake --build build/dev --parallel
       - name: Install package dependencies
         run: npm ci --prefix bindings/typescript
       - name: Test
@@ -176,15 +176,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Install build tools
-        run: sudo apt-get update && sudo apt-get install -y ninja-build
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
       - name: Build native library
         run: |
-          cmake --preset dev -DAVANT_BUILD_TESTS=OFF
-          cmake --build --preset dev
+          cmake -S . -B build/dev -G "Unix Makefiles" \
+            -DCMAKE_BUILD_TYPE=Debug -DAVANT_BUILD_TESTS=OFF \
+            -DAVANT_WARNINGS_AS_ERRORS=ON
+          cmake --build build/dev --parallel
       - name: Build managed library
         run: dotnet build bindings/csharp/AvanT/AvanT.csproj -c Release
       - name: Test
