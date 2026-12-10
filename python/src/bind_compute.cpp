@@ -243,7 +243,7 @@ void bind_compute(py::module_& module) {
          MemoryEngine& memory, const compute::OperationParams& params,
          unsigned threads) {
         return take(compute::execute_operation(
-            operation, inputs, params, threads, std::stop_token{},
+            operation, inputs, params, threads, avant::StopToken{},
             allocator_for(memory)));
       },
       py::arg("operation"), py::arg("inputs"), py::arg("memory"),

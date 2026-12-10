@@ -117,11 +117,11 @@ Result<Runtime> Runtime::create() {
 
 Result<ExecutionReport> Runtime::execute(
     const CpuExecutionRequest& request) const {
-  return execute(request, std::stop_token{});
+  return execute(request, avant::StopToken{});
 }
 
 Result<ExecutionReport> Runtime::execute(
-    const CpuExecutionRequest& request, std::stop_token token) const {
+    const CpuExecutionRequest& request, avant::StopToken token) const {
   if (!active_.load()) {
     return Status(StatusCode::unavailable, "runtime has been shut down");
   }
@@ -249,15 +249,15 @@ Result<ExecutionReport> Runtime::execute(
   auto* right_values = right.value().as<std::uint64_t>();
   auto* result_values = result.value().as<std::uint64_t>();
 
-  std::stop_source internal;
+  avant::StopSource internal;
   std::atomic<bool> timeout_fired{false};
-  std::stop_callback external_callback(token,
-                                       [&internal] { internal.request_stop(); });
-  std::jthread timer;
+  auto external_callback = avant::make_stop_callback(
+      token, [&internal] { internal.request_stop(); });
+  avant::JThread timer;
   if (request.timeout_ms > 0) {
     try {
-      timer = std::jthread(
-          [&internal, &timeout_fired, request](std::stop_token stop) {
+      timer = avant::JThread(
+          [&internal, &timeout_fired, request](avant::StopToken stop) {
             const auto deadline = std::chrono::steady_clock::now() +
                                   std::chrono::milliseconds(request.timeout_ms);
             while (!stop.stop_requested()) {
@@ -289,7 +289,7 @@ Result<ExecutionReport> Runtime::execute(
     right_values[index] = (index * 29 + 5) % 89;
   }
 
-  const std::stop_token worker_token = internal.get_token();
+  const avant::StopToken worker_token = internal.get_token();
   const auto multiply_rows = [&](std::uint64_t begin, std::uint64_t end) {
     for (std::uint64_t row = begin; row < end; ++row) {
       if (worker_token.stop_requested()) {

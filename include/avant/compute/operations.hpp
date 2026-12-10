@@ -4,7 +4,7 @@
 #pragma once
 
 #include <cstdint>
-#include <stop_token>
+#include "avant/core/stop.hpp"
 #include <string>
 #include <string_view>
 #include <vector>
@@ -67,7 +67,7 @@ struct OperationResult {
 // there is no hidden global allocation path.
 [[nodiscard]] Result<OperationResult> execute_operation(
     std::string_view operation, const std::vector<Tensor>& inputs,
-    const OperationParams& params, unsigned threads, std::stop_token token,
+    const OperationParams& params, unsigned threads, avant::StopToken token,
     const BufferAllocator& allocator);
 
 }  // namespace avant::compute

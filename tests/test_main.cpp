@@ -11,7 +11,7 @@
 #include <iostream>
 #include <iterator>
 #include <limits>
-#include <stop_token>
+#include "avant/core/stop.hpp"
 #include <string>
 #include <string_view>
 #include <thread>
@@ -582,7 +582,7 @@ void test_runtime() {
            "timeout report preserves reservation evidence");
   }
 
-  std::stop_source source;
+  avant::StopSource source;
   auto cancel_request = timeout_request;
   cancel_request.timeout_ms = 0;
   cancel_request.threads = 1;
@@ -887,7 +887,7 @@ void test_compute_engine() {
          "tensor values are readable");
 
   auto matmul = avant::compute::execute_operation(
-      "matmul", {a.value(), b.value()}, {}, 2, std::stop_token{}, allocator);
+      "matmul", {a.value(), b.value()}, {}, 2, avant::StopToken{}, allocator);
   expect(matmul.ok(), "f64 matmul executes");
   if (matmul.ok()) {
     const auto values = matmul.value().output.values();
@@ -897,24 +897,24 @@ void test_compute_engine() {
   }
 
   auto added = avant::compute::execute_operation(
-      "add", {a.value(), b.value()}, {}, 2, std::stop_token{}, allocator);
+      "add", {a.value(), b.value()}, {}, 2, avant::StopToken{}, allocator);
   expect(added.ok() && added.value().output.values()[0] == 6.0,
          "element-wise add executes");
 
   auto relu = avant::compute::execute_operation(
-      "relu", {a.value()}, {}, 2, std::stop_token{}, allocator);
+      "relu", {a.value()}, {}, 2, avant::StopToken{}, allocator);
   expect(relu.ok() && relu.value().output.values()[0] == 1.0,
          "relu activation executes");
 
   avant::compute::OperationParams scale_params;
   scale_params.scale = 2.0;
   auto scaled = avant::compute::execute_operation(
-      "scale", {a.value()}, scale_params, 2, std::stop_token{}, allocator);
+      "scale", {a.value()}, scale_params, 2, avant::StopToken{}, allocator);
   expect(scaled.ok() && scaled.value().output.values()[3] == 8.0,
          "scale operation executes");
 
   auto reduced = avant::compute::execute_operation(
-      "reduce_sum", {a.value()}, {}, 2, std::stop_token{}, allocator);
+      "reduce_sum", {a.value()}, {}, 2, avant::StopToken{}, allocator);
   expect(reduced.ok() && reduced.value().output.shape() ==
                               std::vector<std::uint64_t>({2}) &&
              reduced.value().output.values()[0] == 3.0 &&
@@ -926,7 +926,7 @@ void test_compute_engine() {
   expect(wide.ok(), "rectangular tensor is created");
   if (wide.ok()) {
     auto transposed = avant::compute::execute_operation(
-        "transpose", {wide.value()}, {}, 2, std::stop_token{}, allocator);
+        "transpose", {wide.value()}, {}, 2, avant::StopToken{}, allocator);
     expect(transposed.ok() &&
                transposed.value().output.shape() ==
                    std::vector<std::uint64_t>({3, 2}) &&
@@ -943,7 +943,7 @@ void test_compute_engine() {
   if (q.ok() && v.ok()) {
     auto attention = avant::compute::execute_operation(
         "attention", {q.value(), q.value(), v.value()}, {}, 2,
-        std::stop_token{}, allocator);
+        avant::StopToken{}, allocator);
     expect(attention.ok() &&
                attention.value().output.values() ==
                    std::vector<double>({20, 30, 20, 30}),
@@ -952,7 +952,7 @@ void test_compute_engine() {
     causal_params.causal = true;
     auto causal_attention = avant::compute::execute_operation(
         "attention", {q.value(), q.value(), v.value()}, causal_params, 2,
-        std::stop_token{}, allocator);
+        avant::StopToken{}, allocator);
     expect(causal_attention.ok() &&
                causal_attention.value().output.values() ==
                    std::vector<double>({10, 20, 20, 30}),
@@ -967,20 +967,20 @@ void test_compute_engine() {
     if (batch_q.ok() && batch_v.ok()) {
       auto batched_attention = avant::compute::execute_operation(
           "attention", {batch_q.value(), batch_q.value(), batch_v.value()}, {},
-          2, std::stop_token{}, allocator);
+          2, avant::StopToken{}, allocator);
       expect(batched_attention.ok() &&
                  batched_attention.value().output.values() ==
                      std::vector<double>({20, 30, 20, 30, 2, 3, 2, 3}),
              "batched attention keeps each batch independent");
     }
     auto normalized = avant::compute::execute_operation(
-        "layer_norm", {v.value()}, {}, 2, std::stop_token{}, allocator);
+        "layer_norm", {v.value()}, {}, 2, avant::StopToken{}, allocator);
     expect(normalized.ok() &&
                std::abs(normalized.value().output.values()[0] + 1.0) < 1e-6 &&
                std::abs(normalized.value().output.values()[1] - 1.0) < 1e-6,
            "layer_norm normalizes each row");
     auto softmax = avant::compute::execute_operation(
-        "softmax", {v.value()}, {}, 2, std::stop_token{}, allocator);
+        "softmax", {v.value()}, {}, 2, avant::StopToken{}, allocator);
     expect(softmax.ok() &&
                std::abs(softmax.value().output.values()[0] +
                         softmax.value().output.values()[1] - 1.0) <
@@ -1105,10 +1105,10 @@ void test_compute_engine() {
   negative_scale.scale = -1.0;
   auto invalid_attention = avant::compute::execute_operation(
       "attention", {a.value(), b.value(), b.value()}, negative_scale, 1,
-      std::stop_token{}, allocator);
+      avant::StopToken{}, allocator);
   expect(!invalid_attention.ok(),
          "attention rejects a negative explicit scale");
-  std::stop_source cancelled_operation;
+  avant::StopSource cancelled_operation;
   cancelled_operation.request_stop();
   auto cancelled_result = avant::compute::execute_operation(
       "relu", {a.value()}, {}, 1, cancelled_operation.get_token(), allocator);
@@ -1218,7 +1218,7 @@ void test_compute_engine() {
                sequential.value().max_active_nodes == 1,
            "one worker keeps workload execution sequential");
 
-    std::stop_source cancelled_graph;
+    avant::StopSource cancelled_graph;
     cancelled_graph.request_stop();
     auto cancelled = avant::compute::execute_graph(
         parallel_graph.value(), context, cancelled_graph.get_token());
