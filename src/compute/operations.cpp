@@ -94,8 +94,8 @@ Result<Tensor> make_output(const std::vector<std::uint64_t>& shape,
 }
 
 template <typename Function>
-Status parallel_for(std::uint64_t count, unsigned threads, std::stop_token token,
-                    Function&& function) {
+Status parallel_for(std::uint64_t count, unsigned threads,
+                    avant::StopToken token, Function&& function) {
   if (count == 0) {
     return Status::Ok();
   }
@@ -163,7 +163,7 @@ Status check_same_shape(const Tensor& left, const Tensor& right) {
 
 Result<OperationResult> elementwise(const std::vector<Tensor>& inputs,
                                     const BufferAllocator& allocator,
-                                    unsigned threads, std::stop_token token,
+                                    unsigned threads, avant::StopToken token,
                                     char operation) {
   auto shape = check_same_shape(inputs[0], inputs[1]);
   if (!shape.ok()) {
@@ -205,7 +205,7 @@ Result<OperationResult> elementwise(const std::vector<Tensor>& inputs,
 
 Result<OperationResult> unary(const std::vector<Tensor>& inputs,
                               const BufferAllocator& allocator,
-                              unsigned threads, std::stop_token token,
+                              unsigned threads, avant::StopToken token,
                               std::string_view operation) {
   auto output = make_output(inputs[0].shape(), inputs[0].dtype(), allocator);
   if (!output.ok()) {
@@ -241,7 +241,7 @@ Result<OperationResult> unary(const std::vector<Tensor>& inputs,
 
 Result<OperationResult> scale(const std::vector<Tensor>& inputs, double factor,
                               const BufferAllocator& allocator,
-                              unsigned threads, std::stop_token token) {
+                              unsigned threads, avant::StopToken token) {
   auto output = make_output(inputs[0].shape(), inputs[0].dtype(), allocator);
   if (!output.ok()) {
     return output.status();
@@ -292,7 +292,7 @@ void matmul_rows(const T* left, const T* right, T* output,
 
 Result<OperationResult> matmul(const std::vector<Tensor>& inputs,
                                const BufferAllocator& allocator,
-                               unsigned threads, std::stop_token token) {
+                               unsigned threads, avant::StopToken token) {
   const auto& left = inputs[0];
   const auto& right = inputs[1];
   if (left.shape().size() != 2 || right.shape().size() != 2) {
@@ -349,7 +349,7 @@ Result<OperationResult> matmul(const std::vector<Tensor>& inputs,
 
 Result<OperationResult> softmax(const std::vector<Tensor>& inputs,
                                 const BufferAllocator& allocator,
-                                unsigned threads, std::stop_token token) {
+                                unsigned threads, avant::StopToken token) {
   const auto& input = inputs[0];
   if (input.shape().empty()) {
     return Status(StatusCode::invalid_argument,
@@ -411,7 +411,7 @@ std::uint64_t ravel(const std::vector<std::uint64_t>& coordinates,
 Result<OperationResult> reduce(const std::vector<Tensor>& inputs,
                                const OperationParams& params,
                                const BufferAllocator& allocator,
-                               unsigned threads, std::stop_token token,
+                               unsigned threads, avant::StopToken token,
                                std::string_view operation) {
   (void)threads;
   const auto& input = inputs[0];
@@ -488,7 +488,7 @@ Result<OperationResult> reduce(const std::vector<Tensor>& inputs,
 Result<OperationResult> layer_norm(const std::vector<Tensor>& inputs,
                                    const OperationParams& params,
                                    const BufferAllocator& allocator,
-                                   unsigned threads, std::stop_token token) {
+                                   unsigned threads, avant::StopToken token) {
   const auto& input = inputs[0];
   if (input.shape().empty()) {
     return Status(StatusCode::invalid_argument,
@@ -668,7 +668,7 @@ void attention_rows(const T* query, const T* key, const T* value, T* output,
 Result<OperationResult> attention(const std::vector<Tensor>& inputs,
                                   const OperationParams& params,
                                   const BufferAllocator& allocator,
-                                  unsigned threads, std::stop_token token) {
+                                  unsigned threads, avant::StopToken token) {
   const auto& query = inputs[0];
   const auto& key = inputs[1];
   const auto& value = inputs[2];
@@ -933,7 +933,7 @@ bool unit_kind_supports_operation(std::string_view unit_kind,
 
 Result<OperationResult> execute_operation(
     std::string_view operation, const std::vector<Tensor>& inputs,
-    const OperationParams& params, unsigned threads, std::stop_token token,
+    const OperationParams& params, unsigned threads, avant::StopToken token,
     const BufferAllocator& allocator) {
   const OperationInfo* info = find_operation_info(operation);
   if (info == nullptr) {

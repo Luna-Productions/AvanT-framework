@@ -42,6 +42,13 @@ project uses semantic versioning.
   documentation.
 - CLI-only CI packaging and publication steps.
 
+### Fixed
+
+- macOS release builds with the Apple libc++ shipped by Xcode 16.4: JSON
+  numbers use a classic-locale stream instead of floating-point
+  `std::from_chars`, and `avant/core/stop.hpp` provides a portable stop-token
+  surface when `std::stop_token` or `std::jthread` is unavailable.
+
 ### Changed
 
 - README and documentation now describe AvanT as the AHNR artificial hardware

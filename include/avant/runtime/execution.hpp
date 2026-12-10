@@ -5,7 +5,7 @@
 
 #include <atomic>
 #include <cstdint>
-#include <stop_token>
+#include "avant/core/stop.hpp"
 #include <string>
 #include <utility>
 #include <vector>
@@ -119,7 +119,7 @@ class Runtime {
   [[nodiscard]] Result<ExecutionReport> execute(
       const CpuExecutionRequest& request) const;
   [[nodiscard]] Result<ExecutionReport> execute(
-      const CpuExecutionRequest& request, std::stop_token token) const;
+      const CpuExecutionRequest& request, avant::StopToken token) const;
 
  private:
   Runtime(CpuInfo cpu, HostMemoryEngine memory)

@@ -5,7 +5,7 @@
 
 #include <cstdint>
 #include <functional>
-#include <stop_token>
+#include "avant/core/stop.hpp"
 #include <string>
 #include <string_view>
 #include <vector>
@@ -173,7 +173,7 @@ struct GraphExecutionReport {
 
 [[nodiscard]] Result<GraphExecutionReport> execute_graph(
     const ComputeGraph& graph, const GraphExecutionContext& context,
-    std::stop_token token = {});
+    avant::StopToken token = {});
 
 [[nodiscard]] std::string to_json(const GraphExecutionReport& report);
 

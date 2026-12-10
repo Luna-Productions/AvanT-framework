@@ -39,6 +39,22 @@ jobs:
           LD_LIBRARY_PATH="${RUNNER_TEMP}/avant-install/lib" \
             ./build/consumer-capi/avant_capi_consumer
 
+  linux-portable-stop:
+    name: Linux / GCC / Portable stop
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: >-
+          cmake -S . -B build/portable-stop -G "Unix Makefiles"
+          -DCMAKE_BUILD_TYPE=Debug -DAVANT_BUILD_TESTS=ON
+          -DAVANT_WARNINGS_AS_ERRORS=ON
+          -DCMAKE_CXX_FLAGS=-DAVANT_FORCE_PORTABLE_STOP
+      - name: Build
+        run: cmake --build build/portable-stop --parallel
+      - name: Test
+        run: ctest --test-dir build/portable-stop --output-on-failure
+
   linux-clang:
     name: Linux / Clang / Release
     runs-on: ubuntu-latest

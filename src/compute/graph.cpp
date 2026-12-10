@@ -592,7 +592,7 @@ TensorReport tensor_report(std::string id, const Tensor& tensor) {
 
 Result<GraphExecutionReport> execute_graph(const ComputeGraph& graph,
                                            const GraphExecutionContext& context,
-                                           std::stop_token token) {
+                                           avant::StopToken token) {
   if (!context.allocate) {
     return Status(StatusCode::invalid_argument,
                   "graph execution requires a tensor allocator");
@@ -674,15 +674,15 @@ Result<GraphExecutionReport> execute_graph(const ComputeGraph& graph,
       "Tensor storage is allocated through the compiled memory space; "
       "intermediate tensors are released when their last consumer completes.");
 
-  std::stop_source internal;
-  std::stop_callback external_callback(token,
-                                       [&internal] { internal.request_stop(); });
+  avant::StopSource internal;
+  auto external_callback = avant::make_stop_callback(
+      token, [&internal] { internal.request_stop(); });
   std::atomic<bool> timeout_fired{false};
-  std::jthread timer;
+  avant::JThread timer;
   if (context.timeout_ms > 0) {
     try {
-      timer = std::jthread(
-          [&internal, &timeout_fired, context](std::stop_token stop) {
+      timer = avant::JThread(
+          [&internal, &timeout_fired, context](avant::StopToken stop) {
             const auto deadline = std::chrono::steady_clock::now() +
                                   std::chrono::milliseconds(context.timeout_ms);
             while (!stop.stop_requested()) {
