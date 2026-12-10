@@ -3,10 +3,11 @@
 
 #include "avant/core/json.hpp"
 
-#include <charconv>
 #include <cmath>
 #include <cstddef>
 #include <limits>
+#include <locale>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -197,11 +198,12 @@ class Parser {
         ++position_;
       }
     }
+    std::istringstream stream{
+        std::string(text_.substr(begin, position_ - begin))};
+    stream.imbue(std::locale::classic());
     double number = 0.0;
-    const auto result =
-        std::from_chars(text_.data() + begin, text_.data() + position_, number);
-    if (result.ec != std::errc{} || result.ptr != text_.data() + position_ ||
-        !std::isfinite(number)) {
+    stream >> number;
+    if (!stream || !stream.eof() || !std::isfinite(number)) {
       return error("invalid JSON number");
     }
     Value value;
