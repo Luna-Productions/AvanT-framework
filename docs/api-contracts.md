@@ -4,9 +4,11 @@
 `avant.device/v1`, `avant.profile/v1`, `avant.build/v1`, `avant.architecture/v1`,
 `avant.compiled/v1`, `avant.plan/v1`, `avant.execution/v1`, `avant.request/v1`,
 `avant.evolution/v1` (experimental), `avant.workload/v1`,
-`avant.workload-execution/v1`, `avant.operations/v1`, `avant.components/v1` and
-`avant.version/v1` are implemented. The C ABI, Python bindings and a daemon API are proposed
-and not implemented.
+`avant.workload-execution/v1`, `avant.operations/v1`, `avant.components/v1`,
+`avant.ahr/v1`, `avant.ahr-validation/v1`, `avant.ahr-build/v1`,
+`avant.ahr-capacity/v1` and `avant.version/v1` are implemented. The versioned
+C ABI and Python, TypeScript, Rust and C# bindings are implemented. A daemon API
+is proposed and not implemented.
 
 ## 1. Versioning rules
 
@@ -15,8 +17,8 @@ and not implemented.
 - Receivers ignore unknown fields for forward compatibility.
 - Receivers fail closed when a required field is missing or invalid.
 - A capability negotiation happens before a request that needs optional features.
-- `avant.version/v1` is the small response from `avant version --json` or `avant --version --json`:
-  `{"schema":"avant.version/v1","version":"0.3.0"}`.
+- `avant.version/v1` is the small version response:
+  `{"schema":"avant.version/v1","version":"0.4.0"}`.
 - `v1alpha1` contracts may change without a major bump until promoted to `v1`.
 
 ## 2. `avant.capabilities/v1`
@@ -126,7 +128,7 @@ are in [fabric.md](fabric.md).
       "available_units": 4,
       "available": true,
       "workloads": ["cpu-matmul"],
-      "framework_adapters": ["native-cli"],
+      "framework_adapters": ["native-library"],
       "detail": "Logical AI compute over measured host CPU."
     }
   ],
@@ -143,7 +145,7 @@ are in [fabric.md](fabric.md).
     }
   ],
   "framework_adapters": [
-    { "id": "native-cli", "status": "implemented", "detail": "Versioned JSON contracts." }
+    { "id": "native-library", "status": "implemented", "detail": "Versioned AvanT native-library JSON contracts." }
   ],
   "capabilities": {
     "workloads": ["cpu-matmul"],
@@ -178,9 +180,10 @@ Rules:
 
 ## 4. `avant.request/v1`
 
-`avant plan --request FILE` reads a versioned request document. Unknown additive members are
-retained for compatibility. `--request` cannot be combined with explicit plan options such as
-`--workload`, `--operation`, `--framework`, CPU/RAM/GPU flags. `operation` is optional and
+`parse_request(text)` reads a versioned request document. Unknown additive
+members are retained for compatibility. A request document is the only input to
+the planning call; explicit request fields are not combined with a separate
+option set. `operation` is optional and
 defaults to `matmul`. JSON object keys must be unique; the parser
 rejects duplicates rather than choosing one silently.
 
@@ -189,7 +192,7 @@ rejects duplicates rather than choosing one silently.
   "schema": "avant.request/v1",
   "workload": "cpu-matmul",
   "operation": "matmul",
-  "framework": "native-cli",
+  "framework": "native-library",
   "resources": {
     "cpu_cores": 2,
     "ram_bytes": 1073741824,
@@ -208,8 +211,8 @@ the same parser.
 
 ## 4.1 `avant.hardware/v1`
 
-`avant fabric create --spec FILE|-` (or `avant fabric --spec FILE|-`) applies a declarative
-artificial-hardware definition to the measured fabric. The definition is input, not a second
+`create_fabric(definition)` applies a declarative artificial-hardware
+definition to the measured fabric. The definition is input, not a second
 fabric schema; the output remains `avant.fabric/v1`.
 
 ```json
@@ -245,8 +248,9 @@ Rules:
 
 ## 4.2 `avant.device/v1`
 
-`avant hardware --json` reports artificial devices, memory domains, backends and the operation
-registry. `avant hardware --spec FILE|-` applies an `avant.hardware/v1` definition first and shows
+`discover_devices()` reports artificial devices, memory domains, backends and
+the operation registry. `discover_devices(fabric)` applies an
+`avant.hardware/v1` definition first and shows
 its logical and simulated devices. A device is a logical view over measured capacity, not
 additional physical capacity.
 
@@ -312,8 +316,8 @@ Rules:
 
 ## 4.3 `avant.profile/v1`
 
-`avant hardware profiles --json` lists declarative hardware profiles. Profiles describe desired
-configurations and constraints, not physical promises. `avant hardware build --profile-file FILE|-`
+`hardware_profiles()` lists declarative hardware profiles. Profiles describe desired
+configurations and constraints, not physical promises. `parse_hardware_profile(text)`
 accepts one `avant.profile/v1` document with a top-level `profile` object.
 
 ```json
@@ -356,7 +360,7 @@ modifies model weights or performs fine-tuning.
 
 ## 4.4 `avant.build/v1`
 
-`avant hardware build --profile ID` validates a profile and optional overrides into a device
+`build_hardware(request)` validates a profile and optional overrides into a device
 configuration. It emits `feasible`, `selected_device`, `selected_backend`, devices, memory domains,
 reasons and warnings.
 
@@ -392,8 +396,8 @@ Rules:
 
 ## 4.5 `avant.architecture/v1`
 
-`avant hardware construct --spec FILE|-` reads a declarative architecture and
-`avant hardware execute --spec FILE|-` compiles and runs it. The document is
+`parse_architecture(text)` reads a declarative architecture and
+`compile_architecture(architecture)` compiles it. The document is
 backend-independent.
 
 ```json
@@ -453,6 +457,9 @@ configuration was validated; `state: configured` means it has not executed yet.
   "software_emulation": false,
   "state": "configured",
   "worker_threads": 1,
+  "logical_cores": 8,
+  "effective_cpu_cores": 8.0,
+  "cpu_limit_source": "affinity",
   "scheduling": { "policy": "fifo", "isolation": "process-local" },
   "processing_units": [
     { "id": "mpu:matrix:0", "kind": "matrix", "count": 1, "threads": 1,
@@ -598,7 +605,7 @@ mutation labels; each candidate also carries its own `mutation`.
 
 ## 4.8 `avant.transfer/v1`
 
-`avant hardware transfer` emits one measured, verified host-memory transfer over a compiled
+`ConstructedMemory::transfer()` emits one measured, verified host-memory transfer over a compiled
 architecture interconnect:
 
 ```json
@@ -667,8 +674,8 @@ See [compute-engine.md](compute-engine.md) for the full contract and examples.
 
 ## 4.10 `avant.operations/v1` and `avant.components/v1`
 
-`avant hardware operations --json` emits the operation catalog. It is the source of truth for
-the CLI, planner, builder and construction compiler.
+`operation_catalog_json()` emits the operation catalog. It is the source of truth
+for the planner, builder and construction compiler.
 
 ```json
 {
@@ -690,8 +697,8 @@ the CLI, planner, builder and construction compiler.
 }
 ```
 
-`avant hardware components --json` emits the logical processing-unit kinds and the operations
-they can execute:
+`component_catalog_json()` emits the logical processing-unit kinds and the
+operations they can execute:
 
 ```json
 {
@@ -714,16 +721,33 @@ tensors are promoted to `double` for computation and converted back on write, so
 floating-point operations on integer tensors are quantized reference behavior, not a claim of
 exact integer semantics.
 
+## 4.11 `avant.ahr/v1`, `avant.ahr-validation/v1`, `avant.ahr-build/v1`
+
+`avant.ahr/v1` is the AHNR machine specification. It is parsed by
+`parse_machine_spec()` and exposed through the C ABI
+`avant_engine_validate_ahr_json()` and `avant_engine_build_ahr_json()`.
+
+`avant.ahr-validation/v1` always returns a report with `valid`, `errors`,
+`warnings`, `limitations` and a `capacity` object that separates `host`,
+`artificial`, `backed`, `unavailable` and `execution`.
+
+`avant.ahr-build/v1` reports `accepted`, the derived architecture, the
+validation report, the compiled device and limitations. A rejected machine keeps
+the full report and has no executable device.
+
+`avant.ahr-capacity/v1` is the nested capacity contract. See
+[ahr-engine.md](ahr-engine.md) for the complete shape.
+
 ## 5. `avant.plan/v1`
 
-### 5.1 Current CLI JSON example
+### 5.1 Example
 
 ```json
 {
   "schema": "avant.plan/v1",
   "request": {
     "workload": "cpu-matmul",
-    "framework": "native-cli",
+    "framework": "native-library",
     "cpu_cores": 2,
     "ram_bytes": 1073741824,
     "gpu_count": 0,
@@ -788,7 +812,7 @@ physical requirement.
 
 ## 6. `avant.execution/v1` (implemented for CPU)
 
-### 6.1 Current CLI JSON example
+### 6.1 Example
 
 ```json
 {
@@ -857,8 +881,9 @@ fields do not exist in this contract.
 ### 6.3 Proposed richer request envelope
 
 A future additive contract should carry artifacts, resources, constraints, checkpoints and a
-telemetry endpoint. The current CLI accepts a built-in workload, matrix size, thread count,
-optional RAM bound and timeout; planning accepts a versioned `avant.request/v1` document. Do not
+telemetry endpoint. The current execution API accepts a built-in workload, matrix size, thread
+count, optional RAM bound and timeout; planning accepts a versioned
+`avant.request/v1` document. Do not
 send platform credentials or plain-text secrets in a future `environment` map; use a secret
 reference.
 
@@ -900,48 +925,23 @@ All contracts use a stable error object:
 | `avant.timeout` | Deadline exceeded | Maybe |
 | `avant.internal` | Unexpected implementation failure | Maybe |
 
-## 8. C ABI sketch (proposed, not implemented)
+## 8. C ABI
 
-The C ABI is for trusted native embedding. It must not expose C++ types.
+The C ABI is implemented at version 1 in `include/avant/capi/avant.h` and built
+as `avant_capi` (`AvanT::capi`, `libavant.so`). It is not the sketch that older
+drafts described. It exposes:
 
-```c
-/* Proposed; not present in this repository. */
-#include <stddef.h>
-#include <stdint.h>
+- `avant_engine` and `avant_machine` opaque handles;
+- `AVANT_CAPI_ABI_VERSION` and `avant_capi_abi_version()`;
+- `struct_size` / `abi_version` negotiation on growable structures;
+- `avant_status` and a caller-provided `avant_error`;
+- capability discovery, AHNR validation, machine build, capacity reporting and
+  execution;
+- caller-owned `char*` results released with `avant_string_free()`.
 
-typedef struct avant_client avant_client;
-
-typedef struct avant_slice {
-  const char* data;
-  size_t size;
-} avant_slice;
-
-typedef struct avant_error {
-  uint32_t struct_size;
-  int32_t code;
-  avant_slice message;
-} avant_error;
-
-int avant_client_create(avant_slice endpoint, avant_client** out_client,
-                        avant_error* out_error);
-int avant_client_destroy(avant_client* client);
-
-int avant_client_capabilities(avant_client* client, char* json_buffer,
-                              size_t* inout_size, avant_error* out_error);
-
-int avant_client_plan(avant_client* client, avant_slice request_json,
-                      char* json_buffer, size_t* inout_size,
-                      avant_error* out_error);
-```
-
-Rules:
-
-- Every struct starts with `struct_size` for forward-compatible extension.
-- The ABI has an `abi_version` constant and a runtime negotiation call.
-- Errors are returned as codes plus a bounded message; no exceptions cross the boundary.
-- Strings are UTF-8 and length-delimited; no NUL-terminated ownership assumptions.
-- The client owns no caller memory beyond the call.
-- The ABI is versioned independently of JSON schemas.
+No C++ type, `std::string`, STL container or exception crosses the boundary.
+See [c-abi.md](c-abi.md) for the complete contract, ownership rules and the Rust
+fixture.
 
 ## 9. Compatibility matrix
 
@@ -966,7 +966,11 @@ Rules:
 | `avant.plan/v1` | Implemented | Additive fields allowed; major bump for breaking |
 | `avant.execution/v1` | Implemented (CPU) | Additive fields allowed; major bump for breaking |
 | `avant.version/v1` | Implemented | Additive fields allowed; major bump for breaking |
-| C ABI | Proposed | `abi_version` + `struct_size` negotiation |
+| `avant.ahr/v1` | Implemented (CPU and software-GPU machines) | Additive fields allowed; major bump for breaking |
+| `avant.ahr-validation/v1` | Implemented | Additive fields allowed; major bump for breaking |
+| `avant.ahr-build/v1` | Implemented | Additive fields allowed; major bump for breaking |
+| `avant.ahr-capacity/v1` | Implemented | Additive fields allowed; major bump for breaking |
+| C ABI v1 | Implemented on Linux x86_64; built in CI elsewhere | `abi_version` + `struct_size` negotiation |
 
 ## 10. Security rules for contracts
 
@@ -1013,13 +1017,13 @@ and no result checksum. A successful report keeps the original checksum and timi
 ## 12. Release manifest
 
 Tagged releases include `release-manifest.json` with schema `avant.release/v1`. It is release
-metadata, not a CLI command output. Consumers must verify each artifact's `sha256` before use.
+metadata, not a command output. Consumers must verify each artifact's `sha256` before use.
 
 ```json
 {
   "schema": "avant.release/v1",
-  "version": "0.3.0",
-  "tag": "v0.3.0",
+  "version": "0.4.0",
+  "tag": "v0.4.0",
   "commit": "0123456789abcdef",
   "generated_at": "2026-12-06T00:00:00.000Z",
   "artifacts": [

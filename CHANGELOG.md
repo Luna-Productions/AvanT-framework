@@ -3,9 +3,56 @@
 All notable changes to AvanT are documented here. The format follows Keep a Changelog and the
 project uses semantic versioning.
 
-## [Unreleased]
+## [0.4.0] - 2026-12-10
 
 ### Added
+
+- `avant::ahr`, the AHNR machine engine: `avant.ahr/v1` machine
+  specifications, `avant.ahr-validation/v1`, `avant.ahr-build/v1` and
+  `avant.ahr-capacity/v1` reports.
+- Separate physical, artificial, backed, unavailable and execution capacity
+  accounting, with an explicit overcommit policy.
+- Versioned C ABI in `include/avant/capi/avant.h` and the `avant_capi` shared
+  library (`AvanT::capi`) with opaque handles, structure negotiation, status
+  mapping and documented ownership.
+- C consumer `tests/capi/consumer.c`, Rust fixture `tests/capi/rust` and an
+  installed-package C ABI consumer.
+- Python bindings for AHNR machine parsing, validation, build and execution.
+- TypeScript package `@luna-productions/avant` in `bindings/typescript/`,
+  using Koffi FFI over the C ABI with typed errors, RAII-style disposal and a
+  six-test Node.js suite.
+- Safe Rust crate `avant` in `bindings/rust/`, with opaque engine/machine
+  handles, `Drop` ownership, typed status mapping and a five-test suite.
+- C# library `LunaProductions.AvanT` in `bindings/csharp/`, with P/Invoke,
+  `SafeHandle` ownership, an explicit native-library resolver and a runnable
+  test program.
+- CI jobs for the Rust, TypeScript and C# bindings on Linux x86_64.
+- `AVANT_BUILD_BENCHMARKS` and `avant_bench`, an AHNR-based benchmark harness.
+- `compile_architecture(spec, cpu)` overload for compiling against an existing
+  measured host snapshot. The AHNR engine uses it so validation and compilation
+  share one measurement.
+
+### Removed
+
+- The discontinued `avant` command-line product: `tools/`, the CLI target,
+  argument parsing, command dispatch, logo target, completions and CLI tests.
+- npm/npx packages and launchers under `packaging/`, `scripts/package-npm.mjs`
+  and the npm publication workflow.
+- The shell installer, CLI-only distribution tests and CLI command
+  documentation.
+- CLI-only CI packaging and publication steps.
+
+### Changed
+
+- README and documentation now describe AvanT as the AHNR artificial hardware
+  engine of the Luna Productions ecosystem, with Angius as a separate consumer,
+  and document the Python, TypeScript, Rust and C# consumption paths.
+- Benchmark harness now drives `avant_bench` instead of the removed CLI.
+- Release workflow publishes native archives, checksums and the release
+  manifest without npm artifacts.
+
+### Added in the 0.3.0 line (included here)
+
 
 - Official Python API: `import avant` loads a compiled pybind11 extension over
   the native framework. The package exposes fabric and capability discovery,

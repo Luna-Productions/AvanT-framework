@@ -5,7 +5,7 @@ build-backend = "scikit_build_core.build"
 [project]
 name = "avant"
 dynamic = ["version"]
-description = "Official Python bindings for the AvanT artificial-hardware framework"
+description = "Official Python bindings for the AvanT AHNR artificial-hardware engine"
 readme = "README.md"
 requires-python = ">=3.9"
 license = {file = "LICENSE"}
@@ -34,6 +34,7 @@ Repository = "https://github.com/Luna-Productions/AvanT-framework"
 cmake.version = ">=3.20"
 cmake.args = [
   "-DAVANT_BUILD_PYTHON=ON",
+  "-DAVANT_BUILD_CAPI=OFF",
   "-DAVANT_BUILD_TESTS=OFF",
   "-DAVANT_INSTALL_NATIVE=OFF",
 ]

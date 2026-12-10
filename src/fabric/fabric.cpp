@@ -263,7 +263,7 @@ Result<FabricReport> discover_fabric() {
           .artificial = false,
           .available = effective_cores > 0.0,
           .workloads = {"cpu-matmul"},
-          .framework_adapters = {"native-cli"},
+          .framework_adapters = {"native-library"},
           .detail =
               "Logical AI compute over measured host CPU. One unit is one "
               "worker thread; available units reflect the effective "

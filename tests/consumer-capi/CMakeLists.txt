@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.20)
+project(AvanTCapiConsumer LANGUAGES C)
+find_package(AvanT CONFIG REQUIRED)
+add_executable(avant_capi_consumer main.c)
+target_link_libraries(avant_capi_consumer PRIVATE AvanT::capi)

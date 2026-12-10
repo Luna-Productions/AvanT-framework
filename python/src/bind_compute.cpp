@@ -334,7 +334,7 @@ void bind_compute(py::module_& module) {
           },
           py::arg("operation") = "matmul", py::arg("dtype") = "uint64",
           py::arg("size") = 64,
-          "Build the deterministic benchmark workload used by the CLI.")
+          "Build the deterministic benchmark workload used by the benchmark harness.")
       .def_readonly("schema", &compute::ComputeGraph::schema)
       .def_readwrite("id", &compute::ComputeGraph::id)
       .def_readonly("inputs", &compute::ComputeGraph::inputs)

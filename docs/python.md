@@ -46,7 +46,8 @@ python -m pip install -e . --no-build-isolation
 `--no-build-isolation` requires `pybind11`, `scikit-build-core` and CMake to be
 installed in the active environment. The extension is built with
 `AVANT_BUILD_PYTHON=ON`, `AVANT_BUILD_TESTS=OFF` and `AVANT_INSTALL_NATIVE=OFF`;
-the native CLI and CMake package are not installed into the wheel.
+the C++ CMake package and the C ABI shared library are not installed into the
+wheel.
 
 ## Quick start
 
@@ -125,6 +126,10 @@ print(report.outputs[0].values)
 | `BenchmarkReport` | `avant::ExecutionReport` | Legacy compiled-device benchmark evidence |
 | `EvolutionRequest` | `avant::EvolutionRequest` | Bounded candidate-search intent |
 | `EvolutionReport` | `avant::EvolutionReport` | Candidate measurements and recommendation |
+| `AhrMachineSpec` | `avant::ahr::MachineSpec` | `avant.ahr/v1` machine |
+| `AhrValidation` | `avant::ahr::ValidationReport` | Validation and four-concept capacity |
+| `AhrMachineBuild` | `avant::ahr::MachineBuildResult` | Accepted or rejected machine |
+| `RuntimeExecutionReport` | `avant::ExecutionReport` | `avant.execution/v1` evidence |
 
 ## Discovery
 
@@ -139,9 +144,34 @@ print([pool.id for pool in fabric.memory_pools])
 `Fabric.create(definition)` or `Fabric.create_from_json(text)` to add artificial
 pools over measured parents.
 
-`Capabilities.discover()` returns the capability report used by `avant doctor`.
+`Capabilities.discover()` returns the capability report also exposed by the C
+ABI `avant_engine_capabilities()` call.
 `HardwareDefinition` accepts programmatic `ArtificialPoolSpec` objects or an
 `avant.hardware/v1` document.
+
+## AHNR machines
+
+```python
+import avant
+
+spec = avant.parse_ahr_machine(document)
+validation = avant.validate_ahr_machine(spec)
+print(validation.valid, validation.capacity.unavailable.memory_bytes)
+
+build = avant.build_ahr_machine(spec)
+if build.accepted:
+    report = avant.execute_ahr_machine(
+        build, operation="matmul", dtype="uint64",
+        matrix_size=32, threads=1, timeout_ms=0,
+    )
+    print(report.succeeded, report.wall_time_us)
+```
+
+`parse_ahr_machine` returns an `AhrMachineSpec`. `validate_ahr_machine` returns
+`AhrValidation` with separate `host`, `artificial`, `backed`, `unavailable` and
+`execution` sections. `build_ahr_machine` returns `AhrMachineBuild`; a rejected
+machine keeps its full validation report. `execute_ahr_machine` refuses a
+machine that was not accepted.
 
 ## Architecture compilation
 
@@ -159,7 +189,7 @@ Compilation returns a `CompiledDevice` even when the architecture is rejected.
 `avant.UnavailableError`.
 
 `Architecture.to_json()` and `CompiledDevice.to_json()` return the same versioned
-documents as the CLI. `Architecture.from_json()` and `Architecture.load()` parse
+documents as the C++ and C ABI APIs. `Architecture.from_json()` and `Architecture.load()` parse
 them back. Serialized architecture documents round-trip through the native
 parser.
 

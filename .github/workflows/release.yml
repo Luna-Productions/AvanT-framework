@@ -21,26 +21,15 @@ jobs:
           - runner: ubuntu-latest
             asset_os: linux
             arch: x86_64
-            npm_platform: linux-x64
-            npm_package: avant-framework-linux-x64
           - runner: macos-15-intel
             asset_os: macos
             arch: x86_64
-            npm_platform: darwin-x64
-            npm_package: avant-framework-darwin-x64
           - runner: macos-15
             asset_os: macos
             arch: arm64
-            npm_platform: darwin-arm64
-            npm_package: avant-framework-darwin-arm64
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
 
       - name: Build, test and package
         shell: bash
@@ -51,12 +40,11 @@ jobs:
           cmake -S . -B build/release \
             -DCMAKE_BUILD_TYPE=Release \
             -DAVANT_BUILD_TESTS=ON \
+            -DAVANT_BUILD_CAPI=ON \
             -DAVANT_WARNINGS_AS_ERRORS=OFF \
             -DCMAKE_INSTALL_PREFIX="$PWD/stage"
           cmake --build build/release --parallel
           ctest --test-dir build/release --output-on-failure
-          ./build/release/avant version
-          ./build/release/avant doctor --json | python3 -m json.tool > /dev/null
           cmake --install build/release
           stable="dist/avant-${{ matrix.asset_os }}-${{ matrix.arch }}.tar.gz"
           versioned="dist/avant-${version}-${{ matrix.asset_os }}-${{ matrix.arch }}.tar.gz"
@@ -69,13 +57,6 @@ jobs:
             (cd dist && shasum -a 256 "$(basename "$stable")" > "$(basename "$stable").sha256")
             (cd dist && shasum -a 256 "$(basename "$versioned")" > "$(basename "$versioned").sha256")
           fi
-          node scripts/package-npm.mjs \
-            --version "$version" \
-            --platform "${{ matrix.npm_platform }}" \
-            --binary build/release/avant \
-            --out dist/npm
-          (cd dist/npm/avant-framework && npm pack --pack-destination ..)
-          (cd "dist/npm/${{ matrix.npm_package }}" && npm pack --pack-destination ..)
 
       - name: Upload release archive
         uses: actions/upload-artifact@v4
@@ -84,13 +65,6 @@ jobs:
           path: |
             dist/*.tar.gz
             dist/*.tar.gz.sha256
-          if-no-files-found: error
-
-      - name: Upload npm packages
-        uses: actions/upload-artifact@v4
-        with:
-          name: npm-${{ matrix.npm_platform }}
-          path: dist/npm/*.tgz
           if-no-files-found: error
 
   build-windows:
@@ -102,11 +76,6 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-
       - name: Build, test and package
         shell: pwsh
         run: |
@@ -116,11 +85,10 @@ jobs:
           cmake -S . -B build/release `
             -DCMAKE_BUILD_TYPE=Release `
             -DAVANT_BUILD_TESTS=ON `
+            -DAVANT_BUILD_CAPI=ON `
             -DAVANT_WARNINGS_AS_ERRORS=OFF
           cmake --build build/release --config Release --parallel
           ctest --test-dir build/release -C Release --output-on-failure
-          .\build\release\Release\avant.exe version
-          .\build\release\Release\avant.exe doctor --json | python -m json.tool > $null
           cmake --install build/release --config Release --prefix stage
           $stable = "dist\avant-windows-x64.zip"
           $versioned = "dist\avant-$version-windows-x64.zip"
@@ -130,17 +98,6 @@ jobs:
             $hash = (Get-FileHash -Algorithm SHA256 $file).Hash.ToLower()
             "$hash  $(Split-Path $file -Leaf)" | Out-File -FilePath "$file.sha256" -Encoding ascii
           }
-          node scripts/package-npm.mjs `
-            --version $version `
-            --platform win32-x64 `
-            --binary build\release\Release\avant.exe `
-            --out dist\npm
-          Push-Location dist\npm\avant-framework
-          npm pack --pack-destination ..
-          Pop-Location
-          Push-Location dist\npm\avant-framework-win32-x64
-          npm pack --pack-destination ..
-          Pop-Location
 
       - name: Upload release archive
         uses: actions/upload-artifact@v4
@@ -149,13 +106,6 @@ jobs:
           path: |
             dist/*.zip
             dist/*.zip.sha256
-          if-no-files-found: error
-
-      - name: Upload npm packages
-        uses: actions/upload-artifact@v4
-        with:
-          name: npm-win32-x64
-          path: dist/npm/*.tgz
           if-no-files-found: error
 
   build-python:
@@ -197,7 +147,7 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Set up Node.js
+      - name: Set up Node.js for the release manifest
         uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -209,13 +159,6 @@ jobs:
           path: dist
           merge-multiple: true
 
-      - name: Download npm packages
-        uses: actions/download-artifact@v4
-        with:
-          pattern: npm-*
-          path: dist/npm
-          merge-multiple: true
-
       - name: Download Python packages
         uses: actions/download-artifact@v4
         with:
@@ -225,9 +168,8 @@ jobs:
       - name: Prepare checksums and release manifest
         run: |
           set -euo pipefail
-          cp dist/npm/*.tgz dist/
           cd dist
-          find . -maxdepth 1 -type f \( -name '*.tar.gz' -o -name '*.tgz' -o -name '*.zip' -o -name '*.whl' \) -print0 \
+          find . -maxdepth 1 -type f \( -name '*.tar.gz' -o -name '*.zip' -o -name '*.whl' \) -print0 \
             | sort -z \
             | xargs -0 sha256sum > SHA256SUMS
           cat SHA256SUMS
@@ -249,57 +191,7 @@ jobs:
           files: |
             dist/*.tar.gz
             dist/*.zip
-            dist/*.tgz
             dist/*.whl
             dist/*.sha256
             dist/SHA256SUMS
             dist/release-manifest.json
-
-  npm-publish:
-    name: Publish npm packages
-    needs:
-      - build-unix
-      - build-windows
-    runs-on: ubuntu-latest
-    environment: npm
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          registry-url: https://registry.npmjs.org
-
-      - name: Download npm packages
-        uses: actions/download-artifact@v4
-        with:
-          pattern: npm-*
-          path: dist/npm
-          merge-multiple: true
-
-      - name: Publish platform packages then the main launcher
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: |
-          set -euo pipefail
-          if [ -z "${NODE_AUTH_TOKEN}" ]; then
-            echo "NPM_TOKEN is not configured; npm publication was skipped."
-            exit 0
-          fi
-          version="${GITHUB_REF_NAME#v}"
-          dist_tag="latest"
-          case "$version" in
-            *-*) dist_tag="next" ;;
-          esac
-          shopt -s nullglob
-          for package in dist/npm/avant-framework-*.tgz; do
-            case "$(basename "$package")" in
-              avant-framework-[0-9]*) continue ;;
-            esac
-            npm publish "$package" --access public --provenance --tag "$dist_tag"
-          done
-          for package in dist/npm/avant-framework-[0-9]*.tgz; do
-            npm publish "$package" --access public --provenance --tag "$dist_tag"
-          done

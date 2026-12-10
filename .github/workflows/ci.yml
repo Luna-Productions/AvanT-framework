@@ -15,68 +15,45 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Install build tools
-        run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - name: Install Rust for the C ABI fixture
+        uses: dtolnay/rust-toolchain@stable
       - name: Configure
-        run: cmake --preset dev -DAVANT_WARNINGS_AS_ERRORS=ON
+        run: >-
+          cmake -S . -B build/dev -G "Unix Makefiles"
+          -DCMAKE_BUILD_TYPE=Debug -DAVANT_BUILD_TESTS=ON
+          -DAVANT_WARNINGS_AS_ERRORS=ON
       - name: Build
-        run: cmake --build --preset dev
+        run: cmake --build build/dev --parallel
       - name: Test
-        run: ctest --preset dev
-      - name: Set up Node.js for distribution tests
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - name: Validate distribution
-        run: ./tests/install/test_distribution.sh
-      - name: Validate JSON contracts
-        run: |
-          ./build/dev/avant doctor --json | python3 -m json.tool > /dev/null
-          ./build/dev/avant fabric --json | python3 -m json.tool > /dev/null
-          ./build/dev/avant fabric create --spec tests/fixtures/hardware-v1.json --json | python3 -m json.tool > /dev/null
-          ./build/dev/avant hardware --json | python3 -m json.tool > /dev/null
-          ./build/dev/avant hardware profiles --json | python3 -m json.tool > /dev/null
-          ./build/dev/avant hardware operations --json | python3 -m json.tool > /dev/null
-          ./build/dev/avant hardware components --json | python3 -m json.tool > /dev/null
-          ./build/dev/avant hardware --spec tests/fixtures/hardware-v1.json --json | python3 -m json.tool > /dev/null
-          ./build/dev/avant hardware build --profile inference --json | python3 -m json.tool > /dev/null
-          ./build/dev/avant hardware build --profile-file tests/fixtures/profile-v1.json --json | python3 -m json.tool > /dev/null
-          ./build/dev/avant hardware construct --spec tests/fixtures/architecture-cpu-v1.json --json | python3 -m json.tool > /dev/null
-          ./build/dev/avant hardware execute --spec tests/fixtures/architecture-cpu-v1.json --matrix-size 32 --json | python3 -m json.tool > /dev/null
-          ./build/dev/avant hardware execute --spec tests/fixtures/architecture-software-gpu-v1.json --matrix-size 32 --json | python3 -m json.tool > /dev/null
-          ./build/dev/avant hardware execute --spec tests/fixtures/heterogeneous-architecture.json --workload tests/fixtures/workload-attention.json --memory-space tensor:0 --threads 2 --json | python3 -m json.tool > /dev/null
-          ./build/dev/avant hardware execute --spec tests/fixtures/architecture-placement.json --workload tests/fixtures/workload-placement.json --memory-space host:matrix --threads 1 --json | python3 -m json.tool > /dev/null
-          ./build/dev/avant hardware transfer --spec tests/fixtures/architecture-memory-transfer.json --from host:0 --to host:1 --bytes 4096 --json | python3 -m json.tool > /dev/null
-          ./build/dev/avant evolve --workload inference --matrix-size 32 --json | python3 -m json.tool > /dev/null
-          ./build/dev/avant evolve --workload attention --operation attention --dtype f64 --matrix-size 32 --json | python3 -m json.tool > /dev/null
-          ./build/dev/avant evolve --matrix-size 32 --max-candidates 6 --thread-options 1,2 --unit-options 1,2 --queue-depths 1,4 --json | python3 -m json.tool > /dev/null
-          ./build/dev/avant plan --cpu-cores 1 --ram-gb 1 --json | python3 -m json.tool > /dev/null
-          ./build/dev/avant run --matrix-size 32 --threads 1 --json | python3 -m json.tool > /dev/null
-          ./build/dev/avant version --json | python3 -m json.tool > /dev/null
-      - name: Install and test package consumer
+        run: ctest --test-dir build/dev --output-on-failure
+      - name: Install and test C++ and C ABI consumers
         run: |
           cmake --install build/dev --prefix "${RUNNER_TEMP}/avant-install"
           cmake -S tests/consumer -B build/consumer \
             -DCMAKE_PREFIX_PATH="${RUNNER_TEMP}/avant-install"
           cmake --build build/consumer
           ./build/consumer/avant_consumer
-      - name: Validate installer
-        run: |
-          sh -n install.sh
-          ./install.sh --dry-run --no-color --prefix "${RUNNER_TEMP}/avant-install"
+          cmake -S tests/consumer-capi -B build/consumer-capi \
+            -DCMAKE_PREFIX_PATH="${RUNNER_TEMP}/avant-install"
+          cmake --build build/consumer-capi
+          LD_LIBRARY_PATH="${RUNNER_TEMP}/avant-install/lib" \
+            ./build/consumer-capi/avant_capi_consumer
 
   linux-clang:
     name: Linux / Clang / Release
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Install build tools
-        run: sudo apt-get update && sudo apt-get install -y ninja-build clang
+      - name: Install Clang
+        run: sudo apt-get update && sudo apt-get install -y clang
       - name: Configure
         env:
           CC: clang
           CXX: clang++
-        run: cmake -S . -B build/clang -G Ninja -DCMAKE_BUILD_TYPE=Release -DAVANT_BUILD_TESTS=ON -DAVANT_WARNINGS_AS_ERRORS=ON
+        run: >-
+          cmake -S . -B build/clang -G "Unix Makefiles"
+          -DCMAKE_BUILD_TYPE=Release -DAVANT_BUILD_TESTS=ON
+          -DAVANT_WARNINGS_AS_ERRORS=ON
       - name: Build
         run: cmake --build build/clang
       - name: Test
@@ -87,14 +64,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Install build tools
-        run: sudo apt-get update && sudo apt-get install -y ninja-build
       - name: Configure
         run: >-
-          cmake -S . -B build/sanitize -G Ninja -DCMAKE_BUILD_TYPE=Debug
+          cmake -S . -B build/sanitize -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Debug
           -DAVANT_BUILD_TESTS=ON -DAVANT_WARNINGS_AS_ERRORS=ON
           -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer"
+          -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer"
           -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
+          -DCMAKE_SHARED_LINKER_FLAGS="-fsanitize=address,undefined"
       - name: Build
         run: cmake --build build/sanitize
       - name: Test
@@ -105,14 +82,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Install build tools
-        run: sudo apt-get update && sudo apt-get install -y ninja-build
       - name: Configure
         run: >-
-          cmake -S . -B build/tsan -G Ninja -DCMAKE_BUILD_TYPE=Debug
+          cmake -S . -B build/tsan -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Debug
           -DAVANT_BUILD_TESTS=ON -DAVANT_WARNINGS_AS_ERRORS=ON
           -DCMAKE_CXX_FLAGS="-fsanitize=thread -fno-omit-frame-pointer"
+          -DCMAKE_C_FLAGS="-fsanitize=thread -fno-omit-frame-pointer"
           -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=thread"
+          -DCMAKE_SHARED_LINKER_FLAGS="-fsanitize=thread"
       - name: Build
         run: cmake --build build/tsan
       - name: Test
@@ -130,8 +107,6 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
-      - name: Install build tools
-        run: sudo apt-get update && sudo apt-get install -y ninja-build
       - name: Build wheel and sdist
         run: |
           python -m pip install --upgrade pip build
@@ -149,6 +124,76 @@ jobs:
           "${RUNNER_TEMP}/avant-sdist/bin/pip" install dist/*.tar.gz pytest
           "${RUNNER_TEMP}/avant-sdist/bin/python" -c "import avant; print(avant.__version__)"
 
+  rust-binding:
+    name: Rust / Linux
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Build native library
+        run: |
+          cmake -S . -B build/dev -G "Unix Makefiles" \
+            -DCMAKE_BUILD_TYPE=Debug -DAVANT_BUILD_TESTS=OFF \
+            -DAVANT_WARNINGS_AS_ERRORS=ON
+          cmake --build build/dev --parallel
+      - name: Check formatting
+        run: cargo fmt --manifest-path bindings/rust/Cargo.toml -- --check
+      - name: Lint
+        env:
+          AVANT_CAPI_LIB_DIR: ${{ github.workspace }}/build/dev
+        run: cargo clippy --manifest-path bindings/rust/Cargo.toml --all-targets -- -D warnings
+      - name: Test
+        env:
+          AVANT_CAPI_LIB_DIR: ${{ github.workspace }}/build/dev
+        run: cargo test --manifest-path bindings/rust/Cargo.toml
+
+  typescript-binding:
+    name: TypeScript / Linux
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build native library
+        run: |
+          cmake -S . -B build/dev -G "Unix Makefiles" \
+            -DCMAKE_BUILD_TYPE=Debug -DAVANT_BUILD_TESTS=OFF \
+            -DAVANT_WARNINGS_AS_ERRORS=ON
+          cmake --build build/dev --parallel
+      - name: Install package dependencies
+        run: npm ci --prefix bindings/typescript
+      - name: Test
+        env:
+          AVANT_CAPI_LIB_DIR: ${{ github.workspace }}/build/dev
+        run: npm test --prefix bindings/typescript
+
+  csharp-binding:
+    name: C# / Linux
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Build native library
+        run: |
+          cmake -S . -B build/dev -G "Unix Makefiles" \
+            -DCMAKE_BUILD_TYPE=Debug -DAVANT_BUILD_TESTS=OFF \
+            -DAVANT_WARNINGS_AS_ERRORS=ON
+          cmake --build build/dev --parallel
+      - name: Build managed library
+        run: dotnet build bindings/csharp/AvanT/AvanT.csproj -c Release
+      - name: Test
+        env:
+          AVANT_CAPI_LIB_DIR: ${{ github.workspace }}/build/dev
+        run: >-
+          dotnet run --project bindings/csharp/AvanT.Tests/AvanT.Tests.csproj
+          -c Release
+
   macos:
     name: macOS / Apple Clang
     runs-on: macos-latest
@@ -160,8 +205,6 @@ jobs:
         run: cmake --build build/macos --parallel
       - name: Test
         run: ctest --test-dir build/macos --output-on-failure
-      - name: Validate discovery JSON
-        run: ./build/macos/avant doctor --json | python3 -m json.tool > /dev/null
 
   windows:
     name: Windows / MSVC

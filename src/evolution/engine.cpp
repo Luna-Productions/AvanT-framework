@@ -912,8 +912,8 @@ Result<EvolutionReport> evolve_architecture(const EvolutionRequest& request) {
              "Treat this report as a local experimental measurement, not a "
              "portable performance guarantee.");
   add_unique(report.recommendations,
-             "Use 'avant hardware execute' on a selected candidate to inspect "
-             "its composition and execution report.");
+             "Build a selected candidate with avant::ahr::build_machine to "
+             "inspect its composition and execution report.");
 
   report.limitations = {
       "Candidate generation is a bounded rule-based mutation space, not a "

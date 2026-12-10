@@ -46,6 +46,6 @@ struct FrameworkAdapterDescriptor {
 
 inline constexpr std::string_view kCpuMatmulWorkload = "cpu-matmul";
 inline constexpr std::string_view kCpuTensorWorkload = "cpu-tensor";
-inline constexpr std::string_view kNativeCliFramework = "native-cli";
+inline constexpr std::string_view kNativeLibraryFramework = "native-library";
 
 }  // namespace avant

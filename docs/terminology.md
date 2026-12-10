@@ -4,6 +4,47 @@ This document is normative for AvanT documentation and public contracts. The key
 **MUST**, **MUST NOT**, **SHOULD**, **SHOULD NOT** and **MAY** are used as described in
 RFC 2119.
 
+## 0. AHNR terms
+
+### AHNR
+
+**Artificial Hardware, Not Real.** Computational hardware created and managed
+through software rather than additional physical hardware. AHNR is the mission of
+AvanT.
+
+### Artificial machine
+
+An `avant.ahr/v1` configuration of artificial CPUs, RAM, software GPU, VRAM,
+storage profiles, interconnects and queues. An artificial machine is not a
+physical device and does not create capacity.
+
+### Guest-visible capacity
+
+The capacity an artificial machine presents to a guest or caller. It is reported
+as `artificial` and may exceed backing capacity.
+
+### Backing capacity
+
+The measured host resources that actually support an artificial machine. It is
+reported as `backed`. Backing capacity is always bounded by effective host
+capacity.
+
+### Unavailable capacity
+
+Configured capacity with no backing. It is reported as `unavailable` and is
+never silently allocated.
+
+### Overcommit
+
+An explicit policy that allows guest-visible capacity to exceed backing capacity
+up to a declared ratio. Overcommit **MUST** be opt-in and **MUST** be visible in
+every capacity report.
+
+### Angius
+
+A separate Rust project that owns the complete virtual-computer environment and
+consumes AvanT through the C ABI. Angius is not part of AvanT.
+
 ## 1. Capability terms
 
 ### Physical device
@@ -217,14 +258,14 @@ not merge the two devices' capacities into one pool unless the backend explicitl
 
 ### Artificial computing architecture
 
-A composed computational design for an AI workload: processing units, memory hierarchy,
+A composed computational design for a workload: processing units, memory hierarchy,
 interconnects, queues, scheduling policy, execution backend and provenance. It is not a claim
 of new physical capacity and it is executable only when every required component maps to a
 real backend or is explicitly rejected.
 
 ### Workload intent
 
-A description of what an AI workload needs, such as operation, dtype, tensor shape, training
+A description of what a workload needs, such as operation, dtype, tensor shape, training
 stage, latency target or data-locality hint. Intent is not a measurement. In the current
 evolution prototype it is limited to a workload label and a matrix workload.
 

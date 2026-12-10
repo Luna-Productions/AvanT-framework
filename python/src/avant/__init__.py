@@ -1,7 +1,7 @@
 """Official Python interface to the AvanT artificial-hardware framework.
 
 The public objects in this package are compiled pybind11 bindings over the
-stable AvanT C++ API. AvanT owns discovery, architecture compilation, memory
+public AvanT C++ API. AvanT owns discovery, architecture compilation, memory
 allocation, kernel execution and reporting; this package does not reimplement
 those behaviours in Python.
 """

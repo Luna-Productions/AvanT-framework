@@ -1,17 +1,23 @@
 # Artificial computing architecture
 
+> **Historical note (0.4.0):** the `avant` command-line product was removed.
+> Command examples in this document describe the historical implementation and
+> are retained as a record. Current interfaces are the C++ library, the
+> versioned C ABI and the Python, TypeScript, Rust and C# bindings.
+
+
 **Status:** target architecture. The construction engine, the CPU tensor compute engine and
 the operation-level `avant.workload/v1` graph are implemented for CPU-backed devices; the
 Architectural Evolution Engine is experimental. Distributed artificial capacity, physical
 accelerators and model-level training graphs are planned, not implemented.
 
-AvanT is not another hardware abstraction layer, resource manager, GPU simulator, cloud
-orchestrator, IaaS platform or control plane. It is an attempt to define an **artificial
-computing architecture for AI**: a system in which an AI workload can describe what it needs,
-AvanT can construct an executable artificial device or system around that need, measure the
-result, and evolve the architecture when the measurement says it should.
+AvanT is not a GPU simulator, cloud orchestrator, IaaS platform or control plane. It is an
+attempt to define an **artificial computing architecture**: a system in which a workload can
+describe what it needs, AvanT can construct an executable artificial device or system around
+that need, measure the result, and evolve the architecture when the measurement says it
+should. AI and tensor workloads are a supported class, not the only class.
 
-The existing 0.3.0 foundation remains valid. Discovery, planning, reservations, the host-memory
+The existing foundation remains valid. Discovery, planning, reservations, the host-memory
 engine, the CPU runtime and the construction engine are reused rather than replaced.
 
 ## 1. Design thesis
@@ -295,7 +301,8 @@ physical accelerator performance.
 - `avant.workload/v1` operation DAG and tensor metadata.
 - Attention, reduction and element-wise kernels or explicit rejection.
 - Memory-pressure and data-locality analysis.
-- Candidate generation driven by graph structure rather than CLI flags.
+- Candidate generation driven by graph structure rather than hand-written
+  configuration flags.
 
 ### Phase D — Artificial capacity fabric
 
@@ -327,12 +334,12 @@ construction responsibilities.
 
 | Capability | Maturity | Evidence |
 | --- | --- | --- |
-| Host CPU/RAM discovery | Implemented and verified | `avant doctor`, tests |
-| CPU matmul execution | Implemented and verified | `avant run`, tests |
+| Host CPU/RAM discovery | Implemented and verified | capability tests |
+| CPU matmul execution | Implemented and verified | execution tests |
 | Architecture parsing and compilation | Implemented and verified | `avant.architecture/v1`, tests |
 | Host memory construction | Implemented and verified | `ConstructedMemory`, tests |
 | Software GPU composition | Implemented, CPU-backed | `software_emulation: true` |
-| Evolution candidate generation | Experimental | `avant evolve`, tests |
+| Evolution candidate generation | Experimental | evolution tests |
 | Measured evolution recommendation | Experimental | Real wall-time comparison |
 | Physical GPU backend | Unavailable | Rejected with reasons |
 | Distributed capacity | Planned | No implementation |

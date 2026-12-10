@@ -1,0 +1,24 @@
+{
+  "schema": "avant.ahr/v1",
+  "id": "ahr:overcommit",
+  "kind": "cpu",
+  "backend": "auto",
+  "overcommit": {"mode": "allow", "max_ratio": 1000000.0},
+  "cpu": {
+    "units": [
+      {
+        "id": "cpu:0",
+        "kind": "matrix",
+        "vcpus": 64,
+        "threads": 2,
+        "operations": ["matmul"],
+        "dtypes": ["uint64"]
+      }
+    ]
+  },
+  "memory": {
+    "spaces": [
+      {"id": "ram:0", "domain": "host_ram", "bytes": 1099511627776}
+    ]
+  }
+}

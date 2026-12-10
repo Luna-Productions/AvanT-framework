@@ -23,7 +23,7 @@ AvanT must:
 
 - run as an unprivileged process when executing workloads;
 - verify release checksums before installing native archives;
-- keep the npm launcher free of shell execution, runtime downloads and postinstall scripts;
+- keep distributed bindings free of shell execution, runtime downloads and postinstall scripts;
 - receive only the device and file access granted by the platform;
 - never receive platform credentials;
 - never execute untrusted workloads in its control process;
@@ -35,8 +35,9 @@ AvanT must:
 ## Current status
 
 The current release executes CPU workloads and exposes no network service. Distribution adds
-checksum-verified GitHub archives, manifest-backed installer verification and npm packages that
-contain the native binary. Checksums provide integrity, not independent authenticity; see
+checksum-verified native archives and Python wheels. The TypeScript, Rust and C# bindings are
+source packages and do not bundle the native library. There is no CLI, npm launcher or shell
+installer. Checksums provide integrity, not independent authenticity; see
 [docs/distribution.md](docs/distribution.md) for the trust model and limitations.
 
 ## Supported versions

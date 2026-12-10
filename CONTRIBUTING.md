@@ -13,7 +13,19 @@
 cmake --preset dev
 cmake --build --preset dev
 ctest --preset dev
-./tests/install/test_distribution.sh
+```
+
+CTest runs the C++ unit tests, the C ABI consumer and the Rust fixture when
+`cargo` is installed. Verify installed-package consumption with:
+
+```bash
+cmake --install build/dev --prefix build/stage
+cmake -S tests/consumer -B build/consumer -DCMAKE_PREFIX_PATH="$PWD/build/stage"
+cmake --build build/consumer
+./build/consumer/avant_consumer
+cmake -S tests/consumer-capi -B build/consumer-capi -DCMAKE_PREFIX_PATH="$PWD/build/stage"
+cmake --build build/consumer-capi
+LD_LIBRARY_PATH="$PWD/build/stage/lib" ./build/consumer-capi/avant_capi_consumer
 ```
 
 For warnings as errors:
@@ -31,7 +43,8 @@ cmake --build --preset dev
 - No vendor SDK headers in public AvanT headers.
 - Use `Status`/`Result<T>` for fallible public APIs.
 - Add tests for new behavior.
-- Distribution changes must keep the native CLI authoritative; do not add a second CLI or
+- Distribution changes must keep the native library and C ABI authoritative; Python,
+  TypeScript, Rust and C# packages are bindings, not separate engines. Do not add an
   install-time download.
 
 ## Documentation

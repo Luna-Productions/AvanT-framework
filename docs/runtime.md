@@ -60,7 +60,8 @@ remain. Consumers that ignore unknown fields keep working.
 - The timeout starts a timer thread that requests the same cooperative stop; it does not detach
   the workers or return while computation continues.
 - The runtime joins workers before returning a cancellation or timeout report.
-- A timeout returns exit code `3` from the CLI and still emits a valid execution report.
+- A timeout does not fail the call. It emits a valid execution report with
+  `timed_out: true`, `state: timed_out` and `termination_reason: timeout`.
 - Partial results do not receive a checksum.
 
 ## 5. Reservations
@@ -74,24 +75,34 @@ remain. Consumers that ignore unknown fields keep working.
 
 A future node daemon may provide an authoritative shared reservation service.
 
-## 6. CLI
+## 6. API
 
-```bash
-avant run
-avant run --matrix-size 256 --threads 2
-avant run --matrix-size 256 --threads 2 --ram-mb 64 --json
-avant run --matrix-size 2048 --threads 2 --timeout-ms 30000 --json
+C++:
+
+```cpp
+#include "avant/runtime/execution.hpp"
+
+avant::DeviceExecutionRequest request;
+request.matrix_size = 256;
+request.threads = 2;
+request.timeout_ms = 30000;
+auto report = avant::execute_device(device, request);
 ```
 
-Exit codes:
+Python:
 
-| Code | Meaning |
-| --- | --- |
-| `0` | Execution completed |
-| `2` | Request is infeasible or resource-limited |
-| `3` | Execution failed, was cancelled, or timed out |
-| `64` | Invalid CLI usage |
-| `70` | Internal initialization failure |
+```python
+import avant
+
+runtime = avant.Runtime(architecture)
+report = runtime.execute_benchmark(
+    operation="matmul", dtype="uint64", matrix_size=256,
+    threads=2, timeout_ms=30000,
+)
+```
+
+A timeout, cancellation or failure is reported through `StatusCode` and the
+execution report. The C ABI maps the same statuses to `avant_status` values.
 
 ## 7. Known limits
 

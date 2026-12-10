@@ -8,11 +8,12 @@
 
 PYBIND11_MODULE(_avant, module) {
   module.doc() =
-      "Native Python bindings for the AvanT artificial-hardware framework.";
+      "Native Python bindings for the AvanT AHNR artificial-hardware engine.";
   avant::python::register_exceptions(module);
   avant::python::bind_version(module);
   avant::python::bind_discovery(module);
   avant::python::bind_architecture(module);
+  avant::python::bind_ahr(module);
   avant::python::bind_compute(module);
   avant::python::bind_runtime(module);
   avant::python::bind_evolution(module);

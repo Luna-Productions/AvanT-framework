@@ -1,0 +1,14 @@
+{
+  "schema": "avant.ahr/v1",
+  "id": "ahr:invalid-unit",
+  "cpu": {
+    "units": [
+      {"id": "cpu:0", "kind": "quantum", "vcpus": 1, "threads": 1}
+    ]
+  },
+  "memory": {
+    "spaces": [
+      {"id": "ram:0", "domain": "host_ram", "bytes": 1048576}
+    ]
+  }
+}

@@ -48,7 +48,7 @@ const std::vector<WorkloadDescriptor>& workloads() {
           .backend = "cpu-matmul",
           .memory_domain = "host_ram",
           .operations = {"matmul"},
-          .framework_adapters = {std::string(kNativeCliFramework)},
+          .framework_adapters = {std::string(kNativeLibraryFramework)},
           .detail =
               "Deterministic CPU matrix multiplication with a measured "
               "checksum.",
@@ -63,7 +63,7 @@ const std::vector<WorkloadDescriptor>& workloads() {
                          "reduce_sum", "reduce_mean", "reduce_max",
                          "transpose", "reshape", "softmax", "layer_norm",
                          "attention"},
-          .framework_adapters = {std::string(kNativeCliFramework)},
+          .framework_adapters = {std::string(kNativeLibraryFramework)},
           .detail =
               "Tensor operation graph over real CPU kernels with allocated "
               "tensor storage and measured execution.",
@@ -75,10 +75,10 @@ const std::vector<WorkloadDescriptor>& workloads() {
 const std::vector<FrameworkAdapterDescriptor>& framework_adapters() {
   static const std::vector<FrameworkAdapterDescriptor> registry = {
       {
-          .id = std::string(kNativeCliFramework),
+          .id = std::string(kNativeLibraryFramework),
           .status = "implemented",
           .detail =
-              "Versioned AvanT CLI JSON contracts over a process boundary.",
+              "Versioned AvanT native-library JSON contracts.",
       },
       {
           .id = "pytorch",

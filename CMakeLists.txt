@@ -1,8 +1,8 @@
 cmake_minimum_required(VERSION 3.20...4.5)
 
 project(AvanT
-  VERSION 0.3.0
-  DESCRIPTION "An artificial computational architecture construction framework for AI workloads"
+  VERSION 0.4.0
+  DESCRIPTION "The AHNR artificial hardware engine of the Luna Productions ecosystem"
   HOMEPAGE_URL "https://github.com/Luna-Productions/AvanT-framework"
   LANGUAGES CXX
 )
@@ -11,12 +11,14 @@ include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
 find_package(Threads REQUIRED)
 
-option(AVANT_BUILD_TESTS "Build AvanT foundation tests" ON)
+option(AVANT_BUILD_TESTS "Build AvanT engine tests" ON)
 option(AVANT_BUILD_PYTHON "Build the optional pybind11 Python extension" OFF)
-option(AVANT_INSTALL_NATIVE "Install native libraries, headers and the CLI" ON)
+option(AVANT_BUILD_CAPI "Build the versioned C ABI shared library" ON)
+option(AVANT_BUILD_BENCHMARKS "Build the benchmark harness" OFF)
+option(AVANT_INSTALL_NATIVE "Install native libraries and headers" ON)
 option(AVANT_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 
-if(AVANT_BUILD_PYTHON)
+if(AVANT_BUILD_PYTHON OR AVANT_BUILD_CAPI)
   set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 endif()
 
@@ -130,6 +132,23 @@ set_target_properties(avant_evolution PROPERTIES EXPORT_NAME evolution)
 target_link_libraries(avant_evolution PUBLIC avant_construction)
 avant_set_warnings(avant_evolution)
 
+add_library(avant_ahr
+  src/ahr/machine.cpp
+  src/ahr/engine.cpp
+)
+add_library(AvanT::ahr ALIAS avant_ahr)
+set_target_properties(avant_ahr PROPERTIES EXPORT_NAME ahr)
+target_link_libraries(avant_ahr PUBLIC avant_construction avant_device
+  avant_fabric avant_runtime avant_compute avant_scheduler)
+avant_set_warnings(avant_ahr)
+
+if(AVANT_BUILD_BENCHMARKS)
+  add_executable(avant_bench benchmarks/bench_main.cpp)
+  target_link_libraries(avant_bench PRIVATE avant_ahr)
+  target_compile_features(avant_bench PRIVATE cxx_std_20)
+  avant_set_warnings(avant_bench)
+endif()
+
 if(AVANT_BUILD_PYTHON)
   find_package(pybind11 CONFIG REQUIRED)
   pybind11_add_module(avant_python MODULE
@@ -137,12 +156,13 @@ if(AVANT_BUILD_PYTHON)
     python/src/bind_version.cpp
     python/src/bind_discovery.cpp
     python/src/bind_architecture.cpp
+    python/src/bind_ahr.cpp
     python/src/bind_compute.cpp
     python/src/bind_runtime.cpp
     python/src/bind_evolution.cpp
   )
   set_target_properties(avant_python PROPERTIES OUTPUT_NAME "_avant")
-  target_link_libraries(avant_python PRIVATE avant_evolution)
+  target_link_libraries(avant_python PRIVATE avant_evolution avant_ahr)
   target_compile_features(avant_python PRIVATE cxx_std_20)
   avant_set_warnings(avant_python)
   install(TARGETS avant_python
@@ -151,18 +171,27 @@ if(AVANT_BUILD_PYTHON)
   )
 endif()
 
-add_library(avant_cli_logo STATIC tools/avant/logo.cpp)
-target_include_directories(avant_cli_logo
-  PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/tools/avant
-)
-target_link_libraries(avant_cli_logo PUBLIC avant_core)
-avant_set_warnings(avant_cli_logo)
-
-add_executable(avant tools/avant/main.cpp)
-set_target_properties(avant PROPERTIES EXPORT_NAME cli)
-target_link_libraries(avant PRIVATE avant_scheduler avant_runtime avant_fabric
-  avant_device avant_construction avant_evolution avant_cli_logo)
-avant_set_warnings(avant)
+if(AVANT_BUILD_CAPI)
+  add_library(avant_capi SHARED src/capi/avant_capi.cpp)
+  add_library(AvanT::capi ALIAS avant_capi)
+  set_target_properties(avant_capi PROPERTIES
+    EXPORT_NAME capi
+    OUTPUT_NAME avant
+    VERSION ${PROJECT_VERSION}
+    SOVERSION ${PROJECT_VERSION_MAJOR}
+  )
+  target_compile_definitions(avant_capi
+    PRIVATE AVANT_CAPI_BUILD AVANT_CAPI_SHARED
+    PUBLIC AVANT_CAPI_SHARED
+  )
+  target_link_libraries(avant_capi PRIVATE avant_ahr)
+  target_include_directories(avant_capi
+    PUBLIC
+      $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+      $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+  )
+  avant_set_warnings(avant_capi)
+endif()
 
 if(AVANT_BUILD_TESTS)
   enable_testing()
@@ -170,8 +199,13 @@ if(AVANT_BUILD_TESTS)
 endif()
 
 if(AVANT_INSTALL_NATIVE)
-  install(TARGETS avant_core avant_hardware avant_runtime avant_compute
-    avant_scheduler avant_fabric avant_device avant_construction avant_evolution avant
+  set(AVANT_INSTALL_TARGETS avant_core avant_hardware avant_runtime
+    avant_compute avant_scheduler avant_fabric avant_device avant_construction
+    avant_evolution avant_ahr)
+  if(AVANT_BUILD_CAPI)
+    list(APPEND AVANT_INSTALL_TARGETS avant_capi)
+  endif()
+  install(TARGETS ${AVANT_INSTALL_TARGETS}
     EXPORT AvanTTargets
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}

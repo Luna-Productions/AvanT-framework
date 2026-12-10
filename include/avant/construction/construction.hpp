@@ -180,6 +180,9 @@ struct CompiledDevice {
   bool software_emulation = false;
   DeviceState state = DeviceState::configured;
   unsigned worker_threads = 0;
+  unsigned logical_cores = 0;
+  double effective_cpu_cores = 0.0;
+  std::string cpu_limit_source;
   std::string scheduling_policy = "fifo";
   std::string isolation = "process-local";
   std::vector<CompiledProcessingUnit> processing_units;
@@ -195,6 +198,12 @@ struct CompiledDevice {
 // with executable=false is a rejection report, not an operational device.
 [[nodiscard]] Result<CompiledDevice> compile_architecture(
     const ArchitectureSpec& spec);
+
+// Compiles against an already measured host snapshot. Callers that validated
+// capacity against a discovery result should pass the same snapshot so a
+// second measurement cannot change the backing decision.
+[[nodiscard]] Result<CompiledDevice> compile_architecture(
+    const ArchitectureSpec& spec, const CpuInfo& cpu);
 
 [[nodiscard]] std::string to_json(const CompiledDevice& device);
 

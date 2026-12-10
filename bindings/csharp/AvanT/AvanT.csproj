@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AssemblyName>AvanT</AssemblyName>
+    <RootNamespace>AvanT</RootNamespace>
+    <PackageId>LunaProductions.AvanT</PackageId>
+    <Version>0.4.0</Version>
+    <Authors>Neko AI</Authors>
+    <Company>Luna Productions</Company>
+    <Description>P/Invoke bindings for the AvanT AHNR engine C ABI</Description>
+    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageTags>avant;ahr;artificial-hardware;native</PackageTags>
+    <RepositoryUrl>https://github.com/Luna-Productions/AvanT-framework</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="../README.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
+
+</Project>
