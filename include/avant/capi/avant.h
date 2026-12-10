@@ -86,6 +86,9 @@ typedef struct avant_capabilities {
   uint64_t memory_available_bytes;
   uint32_t backend_count;
   uint32_t flags;
+  /* Physical display controllers discovered on the host. A nonzero count does
+   * not imply a GPU execution backend or exposed VRAM. */
+  uint32_t physical_gpu_count;
 } avant_capabilities;
 
 AVANT_CAPI_EXPORT uint32_t avant_capi_abi_version(void);

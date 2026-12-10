@@ -6,6 +6,7 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "avant/compute/operations.hpp"
 #include "avant/core/json.hpp"
@@ -41,7 +42,26 @@ Result<CapabilityReport> discover_capabilities() {
   report.os = os_name();
   report.architecture = cpu.value().architecture;
   report.cpu = cpu.value();
+  auto gpus = discover_gpus();
+  if (gpus.ok()) {
+    report.gpus = std::move(gpus.value());
+  } else {
+    report.gpus.schema = std::string(kGpuReportSchema);
+    report.gpus.generated_at = report.generated_at;
+    report.gpus.os = report.os;
+    report.gpus.source = "unavailable";
+    report.gpus.limitations.push_back(
+        "Physical GPU discovery failed: " + gpus.status().to_string());
+  }
   const auto& catalog = compute::operation_catalog();
+  const std::string gpu_detail =
+      report.gpus.physical_gpus.empty()
+          ? "No physical display controller was discovered. No GPU execution "
+            "backend is compiled in this build."
+          : std::to_string(report.gpus.physical_gpus.size()) +
+                " physical display controller(s) discovered; no GPU execution "
+                "backend is compiled in this build, so no GPU work can be "
+                "scheduled.";
   report.backends = {
       {"cpu", true,
        "Host CPU discovery and the deterministic cpu-matmul runtime are "
@@ -51,9 +71,7 @@ Result<CapabilityReport> discover_capabilities() {
            std::to_string(catalog.size()) +
            " registered operations. Execution is software on a CPU, not GPU "
            "acceleration."},
-      {"gpu", false,
-       "No GPU discovery or GPU execution backend is compiled in this build. "
-       "No GPU capacity is reported."},
+      {"gpu", false, gpu_detail},
   };
   report.limitations = {
       "This report separates physical host capacity from effective "
@@ -61,8 +79,9 @@ Result<CapabilityReport> discover_capabilities() {
       "Host RAM is not device VRAM and is never reported as VRAM.",
       "Pinned, unified and peer memory domains are not implemented.",
       "No simulated or virtual capacity is included.",
-      "GPU, device memory, profiler and distributed execution are not "
-      "implemented in this milestone.",
+      "Physical GPUs may be discovered, but no GPU execution, device-memory "
+      "allocation, profiler or distributed execution backend is implemented in "
+      "this milestone.",
       "CPU tensor kernels are scalar C++ loops; no vendor math library or "
       "generated accelerator code is used.",
   };
@@ -91,6 +110,9 @@ std::string to_json(const CapabilityReport& report) {
       << json::quote(report.cpu.cpu_limit_source) << ",\n";
   out << "    \"affinity_source\": "
       << json::quote(report.cpu.affinity_source) << ",\n";
+  out << "    \"features\": " << json::array(report.cpu.features) << ",\n";
+  out << "    \"feature_source\": "
+      << json::quote(report.cpu.feature_source) << ",\n";
   out << "    \"host_memory\": {\n";
   out << "      \"total_bytes\": " << memory.total_bytes << ",\n";
   out << "      \"available_bytes\": " << memory.available_bytes << ",\n";
@@ -111,6 +133,7 @@ std::string to_json(const CapabilityReport& report) {
   out << "      \"limit_source\": " << json::quote(memory.limit_source) << "\n";
   out << "    }\n";
   out << "  },\n";
+  out << "  \"gpus\": " << to_json(report.gpus) << ",\n";
   out << "  \"backends\": [\n";
   for (std::size_t index = 0; index < report.backends.size(); ++index) {
     const auto& backend = report.backends[index];

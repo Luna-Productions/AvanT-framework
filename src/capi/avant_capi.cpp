@@ -271,7 +271,15 @@ avant_status avant_engine_capabilities(avant_engine* engine,
       flags |= AVANT_CAPABILITY_CPU;
       flags |= AVANT_CAPABILITY_SOFTWARE_GPU;
     }
+    if (!capabilities.gpus.physical_gpus.empty()) {
+      flags |= AVANT_CAPABILITY_PHYSICAL_GPU;
+    }
     AVANT_SET_CAP(flags, flags);
+    const auto gpu_count = capabilities.gpus.physical_gpus.size();
+    AVANT_SET_CAP(physical_gpu_count,
+                  gpu_count > UINT32_MAX
+                      ? UINT32_MAX
+                      : static_cast<std::uint32_t>(gpu_count));
 #undef AVANT_SET_CAP
     return AVANT_STATUS_OK;
   });

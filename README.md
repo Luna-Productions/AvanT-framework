@@ -94,7 +94,7 @@ Python, TypeScript, Rust and C# bindings, the C ABI and JSON contracts remain.
 | Area | Status | Evidence |
 | --- | --- | --- |
 | C++20 build, CMake presets, install rules | **Implemented** | `CMakeLists.txt`, `CMakePresets.json` |
-| Linux CPU/RAM, affinity and cgroup discovery | **Implemented** | `avant.capabilities/v1`, unit tests |
+| Linux CPU/RAM, affinity, cgroup and CPU-feature discovery | **Implemented** | `avant.capabilities/v1`, unit tests |
 | macOS and Windows discovery branches | **Implemented, CI-verified** | Platform CI jobs |
 | Host-memory engine with alignment and accounting | **Implemented** | `HostMemoryEngine`, unit tests |
 | CPU matrix runtime with timeout and cancellation | **Implemented** | `avant.execution/v1`, unit tests |
@@ -105,7 +105,8 @@ Python, TypeScript, Rust and C# bindings, the C ABI and JSON contracts remain.
 | Versioned C ABI for Angius | **Implemented** | `include/avant/capi/avant.h`, C and Rust fixtures |
 | Official Python bindings | **Implemented on Linux x86_64** | compiled pybind11 extension, `python/tests` |
 | TypeScript, Rust and C# bindings | **Implemented, tested on Linux x86_64** | C ABI wrappers in `bindings/`, language test suites |
-| Physical GPU discovery and execution | **Unavailable** | rejected with reasons |
+| Physical GPU discovery | **Implemented, read-only** | `avant.hardware-gpu/v1`, Linux sysfs |
+| GPU execution, CUDA/HIP/Vulkan/SYCL and passthrough | **Unavailable** | rejected with reasons |
 | Device memory, pinned memory and peer memory | **Unavailable by design** | reported with zero capacity |
 | Storage backing | **Unavailable** | declarative profiles only |
 | Distributed artificial capacity | **Research required** | no multi-node transport or scheduler |

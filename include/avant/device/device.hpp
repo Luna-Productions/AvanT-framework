@@ -11,6 +11,7 @@
 
 #include "avant/core/result.hpp"
 #include "avant/hardware/cpu.hpp"
+#include "avant/hardware/gpu.hpp"
 #include "avant/scheduler/registry.hpp"
 
 namespace avant {
@@ -110,6 +111,7 @@ struct DeviceReport {
   std::string os;
   std::string architecture;
   CpuInfo cpu;
+  GpuReport gpus;
   std::vector<ArtificialDevice> devices;
   std::vector<MemoryDomainDescriptor> memory_domains;
   std::vector<BackendDescriptor> backends;

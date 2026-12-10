@@ -117,9 +117,18 @@ def test_capabilities_discovery() -> None:
     assert capabilities.schema == "avant.capabilities/v1"
     assert capabilities.cpu.logical_cores > 0
     assert capabilities.backends
-    assert json.loads(capabilities.to_json())["schema"] == (
-        "avant.capabilities/v1"
-    )
+    assert capabilities.cpu.feature_source
+    assert capabilities.gpus.source
+    document = json.loads(capabilities.to_json())
+    assert document["schema"] == "avant.capabilities/v1"
+    assert document["gpus"]["schema"] == "avant.hardware-gpu/v1"
+    assert document["cpu"]["feature_source"] == capabilities.cpu.feature_source
+
+    gpus = avant.GpuReport.discover()
+    assert gpus.schema == "avant.hardware-gpu/v1"
+    assert gpus.source == capabilities.gpus.source
+    assert len(gpus.physical_gpus) == len(capabilities.gpus.physical_gpus)
+    assert "GPU" in " ".join(gpus.limitations)
 
 
 def test_architecture_round_trip(architecture: avant.Architecture) -> None:

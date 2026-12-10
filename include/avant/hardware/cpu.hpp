@@ -5,6 +5,8 @@
 
 #include <cstdint>
 #include <string>
+#include <string_view>
+#include <vector>
 
 #include "avant/core/result.hpp"
 
@@ -40,8 +42,20 @@ struct CpuInfo {
   std::uint64_t cpu_period_us = 0;
   std::string cpu_limit_source;
   std::string affinity_source;
+  std::vector<std::string> features;
+  std::string feature_source;
   HostMemory host_memory;
 };
+
+[[nodiscard]] inline bool has_cpu_feature(const CpuInfo& info,
+                                          std::string_view feature) {
+  for (const auto& candidate : info.features) {
+    if (candidate == feature) {
+      return true;
+    }
+  }
+  return false;
+}
 
 // Discovers host CPU, process CPU availability and effective host memory.
 // Accelerator discovery is a separate backend responsibility.

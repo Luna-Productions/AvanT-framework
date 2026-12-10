@@ -42,7 +42,11 @@ using var engine = AvantEngine.Create();
 var capabilities = engine.GetCapabilities();
 Check(capabilities.LogicalCores > 0, "measured logical cores");
 Check(capabilities.HasCpu, "CPU capability flag");
+Check(
+    capabilities.HasPhysicalGpu == (capabilities.PhysicalGpuCount > 0),
+    "physical GPU count and capability flag agree");
 Check(engine.GetCapabilitiesJson().Contains("avant.capabilities/v1"), "capability JSON");
+Check(engine.GetCapabilitiesJson().Contains("\"gpus\""), "capability GPU discovery");
 Check(engine.GetDevicesJson().Contains("avant.device/v1"), "device JSON");
 
 var validation = engine.ValidateAhr(machineDocument);

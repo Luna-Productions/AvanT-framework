@@ -18,6 +18,7 @@ enum AvantStatus {
 const AVANT_ERROR_MESSAGE_CAPACITY: usize = 512;
 const AVANT_CAPI_ABI_VERSION: u32 = 1;
 const AVANT_CAPABILITY_CPU: u32 = 1;
+const AVANT_CAPABILITY_PHYSICAL_GPU: u32 = 4;
 
 #[repr(C)]
 struct AvantError {
@@ -55,6 +56,7 @@ struct AvantCapabilities {
     memory_available_bytes: u64,
     backend_count: u32,
     flags: u32,
+    physical_gpu_count: u32,
 }
 
 impl AvantCapabilities {
@@ -69,6 +71,7 @@ impl AvantCapabilities {
             memory_available_bytes: 0,
             backend_count: 0,
             flags: 0,
+            physical_gpu_count: 0,
         }
     }
 }
@@ -185,6 +188,11 @@ fn main() -> Result<(), String> {
         {
             return Err("capability probe did not report CPU capacity".into());
         }
+        if (capabilities.physical_gpu_count > 0)
+            != (capabilities.flags & AVANT_CAPABILITY_PHYSICAL_GPU != 0)
+        {
+            return Err("physical GPU count and capability flag disagree".into());
+        }
 
         let mut json: *mut c_char = ptr::null_mut();
         if avant_engine_capabilities_json(engine, &mut json, &mut error)
@@ -193,8 +201,10 @@ fn main() -> Result<(), String> {
             return Err(format!("capability JSON failed: {}", error.message()));
         }
         let capability_json = take_string(json);
-        if !capability_json.contains("avant.capabilities/v1") {
-            return Err("capability JSON is not versioned".into());
+        if !capability_json.contains("avant.capabilities/v1")
+            || !capability_json.contains("\"gpus\"")
+        {
+            return Err("capability JSON is not versioned or lacks GPU discovery".into());
         }
 
         let document = CString::new(

@@ -58,6 +58,7 @@ avant_set_warnings(avant_core)
 add_library(avant_hardware
   src/hardware/cgroup.cpp
   src/hardware/cpu.cpp
+  src/hardware/gpu.cpp
   src/hardware/capabilities.cpp
 )
 add_library(AvanT::hardware ALIAS avant_hardware)

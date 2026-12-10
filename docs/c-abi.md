@@ -26,6 +26,9 @@ target_link_libraries(my_app PRIVATE AvanT::capi)
 - `avant_capi_version_string()` returns the engine version.
 - `avant_version_json()` returns `{"schema":"avant.version/v1","version":"..."}`.
 - Structures that may grow begin with `struct_size` and `abi_version`.
+- `avant_capabilities.physical_gpu_count` counts physical display controllers
+  discovered on the host. It does not expose VRAM and does not imply a GPU
+  execution backend.
 - The caller sets `struct_size = sizeof(struct)` and
   `abi_version = AVANT_CAPI_ABI_VERSION`.
 - The library writes only the fields that fit in `struct_size`.

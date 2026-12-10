@@ -7,6 +7,7 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "avant/core/json.hpp"
 #include "avant/core/time.hpp"
@@ -285,6 +286,17 @@ Result<DeviceReport> discover_devices(const FabricReport& source) {
   report.os = source.os;
   report.architecture = source.architecture;
   report.cpu = source.cpu;
+  auto gpus = discover_gpus();
+  if (gpus.ok()) {
+    report.gpus = std::move(gpus.value());
+  } else {
+    report.gpus.schema = std::string(kGpuReportSchema);
+    report.gpus.generated_at = report.generated_at;
+    report.gpus.os = report.os;
+    report.gpus.source = "unavailable";
+    report.gpus.limitations.push_back(
+        "Physical GPU discovery failed: " + gpus.status().to_string());
+  }
   report.operations = operations();
 
   const auto executable = executable_operations();
@@ -412,8 +424,9 @@ Result<DeviceReport> discover_devices(const FabricReport& source) {
        .operations = {},
        .memory_domains = {},
        .detail =
-           "No GPU discovery or execution backend is compiled in this build. "
-           "No GPU or VRAM capacity is reported."},
+           "Physical display controllers may be discovered, but no GPU "
+           "execution or device-memory allocation backend is compiled in this "
+           "build. No GPU work can be scheduled."},
       {.id = "remote",
        .status = "unavailable",
        .available = false,
@@ -430,8 +443,9 @@ Result<DeviceReport> discover_devices(const FabricReport& source) {
       "CPU tensor kernels implement matrix, element-wise, activation, "
       "reduction, normalization, transform and attention operations. No "
       "physical accelerator kernel is implemented.",
-      "The GPU device is present with zero capacity and executable=false until "
-      "a real backend can discover and execute work.",
+      "The artificial GPU device is present with zero capacity and "
+      "executable=false until a real backend can execute work. A discovered "
+      "physical GPU is reported separately and is not a software GPU.",
       "Simulated pools remain unavailable and cannot satisfy physical "
       "requests.",
       "Telemetry is execution-scoped; no live utilization feed is implemented.",
@@ -455,12 +469,16 @@ std::string to_json(const DeviceReport& report) {
       << ",\n";
   out << "    \"cpu_limit_source\": "
       << json::quote(report.cpu.cpu_limit_source) << ",\n";
+  out << "    \"features\": " << json::array(report.cpu.features) << ",\n";
+  out << "    \"feature_source\": "
+      << json::quote(report.cpu.feature_source) << ",\n";
   out << "    \"host_memory\": {\n";
   out << "      \"total_bytes\": " << memory.effective_total_bytes << ",\n";
   out << "      \"available_bytes\": " << memory.effective_available_bytes
       << "\n";
   out << "    }\n";
   out << "  },\n";
+  out << "  \"gpus\": " << to_json(report.gpus) << ",\n";
   out << "  \"devices\": [\n";
   for (std::size_t index = 0; index < report.devices.size(); ++index) {
     write_device(out, report.devices[index], "    ");

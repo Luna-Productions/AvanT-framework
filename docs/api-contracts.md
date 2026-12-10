@@ -39,6 +39,8 @@ is proposed and not implemented.
     "effective_cpu_cores": 4,
     "cpu_quota_limited": false,
     "cpu_limit_source": "sched_getaffinity",
+    "features": ["sse2", "fma", "avx", "aes", "avx2"],
+    "feature_source": "cpuid",
     "host_memory": {
       "total_bytes": 16773596160,
       "available_bytes": 14417248256,
@@ -49,6 +51,14 @@ is proposed and not implemented.
       "memory_limited": false,
       "limit_source": "host"
     }
+  },
+  "gpus": {
+    "schema": "avant.hardware-gpu/v1",
+    "generated_at": "2026-12-05T17:00:00Z",
+    "host": {"os": "linux", "architecture": "x86_64"},
+    "source": "linux-sysfs",
+    "physical_gpus": [],
+    "limitations": ["Physical GPU discovery does not provide an execution backend or expose VRAM."]
   },
   "backends": [
     {
@@ -64,7 +74,7 @@ is proposed and not implemented.
     {
       "id": "gpu",
       "available": false,
-      "detail": "No GPU discovery or GPU execution backend is compiled in this build. No GPU capacity is reported."
+      "detail": "No GPU execution backend is compiled in this build. Physical display controllers are discovered separately in gpus; no GPU capacity or VRAM is reported."
     }
   ],
   "limitations": [
@@ -72,7 +82,7 @@ is proposed and not implemented.
     "Host RAM is not device VRAM and is never reported as VRAM.",
     "Pinned, unified and peer memory domains are not implemented.",
     "No simulated or virtual capacity is included.",
-    "GPU, device memory, profiler and distributed execution are not implemented in this milestone.",
+    "GPU execution, device memory, profiler and distributed execution are not implemented in this milestone. Physical GPU discovery is read-only and does not claim VRAM.",
     "CPU tensor kernels are scalar C++ loops; no vendor math library or generated accelerator code is used."
   ]
 }
@@ -90,17 +100,20 @@ is proposed and not implemented.
 | `cpu.affinity_cores` | Yes | Cores this process may run on |
 | `cpu.effective_cpu_cores` | Yes | Fractional effective quota after affinity/cgroup |
 | `cpu.cpu_limit_source` | Yes | Provenance for the effective CPU limit |
+| `cpu.features` | Yes | Instruction-set features reported by the platform (may be empty) |
+| `cpu.feature_source` | Yes | `cpuid`, `getauxval`, or `unsupported` |
 | `cpu.host_memory.total_bytes` | Yes | Physical host RAM total |
 | `cpu.host_memory.available_bytes` | Yes | Host RAM available at probe time |
 | `cpu.host_memory.effective_total_bytes` | Yes | Effective memory ceiling |
 | `cpu.host_memory.effective_available_bytes` | Yes | Effective availability; unknown is not reported as available |
 | `cpu.host_memory.limit_source` | Yes | Provenance for the effective memory limit |
+| `gpus.physical_gpus` | Yes | Read-only physical display controllers; never a VRAM capacity claim |
 | `backends[].id` | Yes | Backend identifier |
 | `backends[].available` | Yes | True only if a real backend probe passed |
 | `backends[].detail` | Yes | Human-readable status |
 | `limitations` | Yes | Explicit boundaries; must not be omitted to look better |
 
-A report with `gpu.available = true` is invalid until a real GPU backend exists.
+A report with `gpu.available = true` is invalid until a real GPU execution backend exists. Physical GPU discovery is not a GPU execution backend.
 
 ## 3. `avant.fabric/v1`
 
