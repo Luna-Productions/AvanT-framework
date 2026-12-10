@@ -1,9 +1,9 @@
 # Compute engine
 
 `avant::compute` is the tensor and workload execution layer. It sits above the
-construction engine and below the public C++, C ABI and Python APIs. It owns
-typed tensor storage, CPU kernels,
-workload graph parsing, graph execution and the execution report.
+construction engine and below the public C++, C ABI and language-binding APIs.
+It owns typed tensor storage, CPU kernels, workload graph parsing, graph
+execution and the execution report.
 
 ## Layers
 

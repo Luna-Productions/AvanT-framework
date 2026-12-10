@@ -17,11 +17,11 @@ VRAM, storage profiles and interconnects, validates the configuration against
 measured backing capacity, and executes workloads through real backends where a
 backend exists.
 
-AvanT is a C++20 engine with a versioned C ABI, official Python bindings and
-versioned JSON contracts. It is not a Linux distribution, a virtual-machine
-manager, a desktop environment or a cloud control plane. **Angius**, a separate
-Rust project, owns the complete virtual-computer environment and consumes AvanT
-through its C ABI.
+AvanT is a C++20 engine with a versioned C ABI and official bindings for
+Python, TypeScript, Rust and C#. It is not a Linux distribution, a
+virtual-machine manager, a desktop environment or a cloud control plane.
+**Angius**, a separate Rust project, owns the complete virtual-computer
+environment and consumes AvanT through its C ABI.
 
 Maintained by **Neko AI**.
 
@@ -77,7 +77,7 @@ and software-defined composition. AvanT keeps that boundary explicit:
 | A measured CPU discovery and host-memory engine | A Linux kernel or boot loader |
 | A construction compiler for artificial CPU/GPU compositions | A desktop environment or VM user interface |
 | A tensor and operation graph executor over host memory | A cloud provider, IaaS control plane or hosting platform |
-| A versioned C ABI and Python package for external applications | A command-line product |
+| A versioned C ABI with Python, TypeScript, Rust and C# bindings | A command-line product |
 | A source of versioned, inspectable JSON evidence | A benchmark that guarantees portable performance |
 
 > **Capacity boundary:** AvanT does not create CPUs, GPUs, RAM or VRAM through
@@ -89,7 +89,7 @@ and software-defined composition. AvanT keeps that boundary explicit:
 
 The repository is at the **0.4.0 AHNR engine** milestone. The discontinued CLI
 and its npm/shell distribution surface have been removed. The native library,
-Python bindings, C ABI and JSON contracts remain.
+Python, TypeScript, Rust and C# bindings, the C ABI and JSON contracts remain.
 
 | Area | Status | Evidence |
 | --- | --- | --- |
@@ -104,6 +104,7 @@ Python bindings, C ABI and JSON contracts remain.
 | Software GPU with explicit emulation provenance | **Implemented, CPU-backed** | `software_emulation: true` |
 | Versioned C ABI for Angius | **Implemented** | `include/avant/capi/avant.h`, C and Rust fixtures |
 | Official Python bindings | **Implemented on Linux x86_64** | compiled pybind11 extension, `python/tests` |
+| TypeScript, Rust and C# bindings | **Implemented, tested on Linux x86_64** | C ABI wrappers in `bindings/`, language test suites |
 | Physical GPU discovery and execution | **Unavailable** | rejected with reasons |
 | Device memory, pinned memory and peer memory | **Unavailable by design** | reported with zero capacity |
 | Storage backing | **Unavailable** | declarative profiles only |
@@ -171,6 +172,60 @@ report = avant.execute_ahr_machine(build, "matmul", "uint64", 32, 1, 0)
 
 See [docs/python.md](docs/python.md).
 
+### TypeScript
+
+```bash
+# from a checkout; the package is not published to npm yet
+npm ci --prefix bindings/typescript
+npm install ./bindings/typescript
+```
+
+```ts
+import { AvantEngine } from '@luna-productions/avant';
+
+const engine = AvantEngine.create();
+const build = engine.buildAhr(document);
+if (build.machine) {
+  console.log(build.machine.execute('matmul', 'uint64', 8, 1, 0));
+}
+```
+
+The package uses Koffi FFI and calls the C ABI directly. See
+[bindings/typescript/README.md](bindings/typescript/README.md).
+
+### Rust
+
+```rust
+use avant::Engine;
+
+let engine = Engine::new()?;
+let build = engine.build_ahr(document)?;
+if let Some(machine) = build.machine {
+    println!("{}", machine.execute("matmul", "uint64", 8, 1, 0)?);
+}
+# Ok::<(), avant::Error>(())
+```
+
+See [bindings/rust/README.md](bindings/rust/README.md).
+
+### C#
+
+```csharp
+using AvanT;
+
+using var engine = AvantEngine.Create();
+var build = engine.BuildAhr(document);
+if (build.Machine is { } machine)
+{
+    using (machine)
+    {
+        Console.WriteLine(machine.Execute("matmul", "uint64", 8, 1, 0));
+    }
+}
+```
+
+See [bindings/csharp/README.md](bindings/csharp/README.md).
+
 ## AHNR at a glance
 
 ```text
@@ -198,6 +253,7 @@ See [docs/ahr-engine.md](docs/ahr-engine.md).
 | `include/avant/` | Public C++ headers, including `ahr/` and `capi/avant.h` |
 | `src/` | Engine implementation by module |
 | `python/` | pybind11 bindings and Python tests |
+| `bindings/` | TypeScript, Rust and C# bindings over the C ABI |
 | `tests/` | Unit tests, C ABI consumer, Rust fixture and JSON fixtures |
 | `docs/` | Architecture, contracts, decisions and guides |
 | `benchmarks/` | Reproducible CPU measurement harness |
@@ -210,6 +266,7 @@ See [docs/ahr-engine.md](docs/ahr-engine.md).
 - [API contracts](docs/api-contracts.md) — versioned JSON schemas.
 - [Compatibility](docs/compatibility.md) — API, schema, lifetime and thread-safety policy.
 - [1.0 readiness](docs/readiness-1.0.md) — release gates.
+- [Language bindings](bindings/README.md) — TypeScript, Rust and C# wrappers.
 - [Decisions](docs/decisions/) — architecture decision records.
 
 ## Build and test
@@ -221,7 +278,17 @@ ctest --preset dev --output-on-failure
 ```
 
 The C ABI Rust fixture runs as part of CTest when `cargo` is installed. The
-Python extension is built with:
+language binding suites run against the built native library:
+
+```bash
+AVANT_CAPI_LIB_DIR="$PWD/build/dev" cargo test --manifest-path bindings/rust/Cargo.toml
+npm ci --prefix bindings/typescript
+AVANT_CAPI_LIB_DIR="$PWD/build/dev" npm test --prefix bindings/typescript
+AVANT_CAPI_LIB_DIR="$PWD/build/dev" \
+  dotnet run --project bindings/csharp/AvanT.Tests/AvanT.Tests.csproj -c Release
+```
+
+The Python extension is built with:
 
 ```bash
 cmake --preset python -Dpybind11_DIR="$(python -m pybind11 --cmakedir)"

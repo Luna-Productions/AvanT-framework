@@ -188,7 +188,7 @@ Storage entries are declarative metadata. `backing: "none"` produces a warning
 and `unavailable.storage_bytes`. `required: true` or any non-`none` backing is
 rejected because no storage allocator is implemented.
 
-## 7. C++ and Python use
+## 7. Language use
 
 C++:
 
@@ -215,6 +215,43 @@ assert build.accepted
 report = avant.execute_ahr_machine(build, "matmul", "uint64", 32, 1, 0)
 print(report.wall_time_us)
 ```
+
+TypeScript:
+
+```ts
+const engine = AvantEngine.create();
+const build = engine.buildAhr(document);
+if (build.machine) {
+  console.log(build.machine.execute('matmul', 'uint64', 32, 1, 0));
+}
+```
+
+Rust:
+
+```rust
+let engine = avant::Engine::new()?;
+let build = engine.build_ahr(document)?;
+if let Some(machine) = build.machine {
+    println!("{}", machine.execute("matmul", "uint64", 32, 1, 0)?);
+}
+```
+
+C#:
+
+```csharp
+using var engine = AvantEngine.Create();
+var build = engine.BuildAhr(document);
+if (build.Machine is { } machine)
+{
+    using (machine)
+    {
+        Console.WriteLine(machine.Execute("matmul", "uint64", 32, 1, 0));
+    }
+}
+```
+
+See [bindings/README.md](../bindings/README.md) for library discovery and
+ownership rules.
 
 ## 8. Unsupported capabilities
 

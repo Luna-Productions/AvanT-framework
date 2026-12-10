@@ -3,7 +3,7 @@
 > **Historical note (0.4.0):** the `avant` command-line product was removed.
 > Command examples in this document describe the historical implementation and
 > are retained as a record. Current interfaces are the C++ library, the
-> versioned C ABI and the Python package.
+> versioned C ABI and the Python, TypeScript, Rust and C# bindings.
 
 
 **Status:** target architecture. The construction engine, the CPU tensor compute engine and
@@ -11,13 +11,13 @@ the operation-level `avant.workload/v1` graph are implemented for CPU-backed dev
 Architectural Evolution Engine is experimental. Distributed artificial capacity, physical
 accelerators and model-level training graphs are planned, not implemented.
 
-AvanT is not another hardware abstraction layer, resource manager, GPU simulator, cloud
-orchestrator, IaaS platform or control plane. It is an attempt to define an **artificial
-computing architecture for AI**: a system in which an AI workload can describe what it needs,
-AvanT can construct an executable artificial device or system around that need, measure the
-result, and evolve the architecture when the measurement says it should.
+AvanT is not a GPU simulator, cloud orchestrator, IaaS platform or control plane. It is an
+attempt to define an **artificial computing architecture**: a system in which a workload can
+describe what it needs, AvanT can construct an executable artificial device or system around
+that need, measure the result, and evolve the architecture when the measurement says it
+should. AI and tensor workloads are a supported class, not the only class.
 
-The existing 0.3.0 foundation remains valid. Discovery, planning, reservations, the host-memory
+The existing foundation remains valid. Discovery, planning, reservations, the host-memory
 engine, the CPU runtime and the construction engine are reused rather than replaced.
 
 ## 1. Design thesis

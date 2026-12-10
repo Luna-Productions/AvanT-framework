@@ -168,9 +168,36 @@ Build the Rust fixture with the library directory exported:
 AVANT_CAPI_LIB_DIR=build/dev cargo run --manifest-path tests/capi/rust/Cargo.toml
 ```
 
-## 7. Stability claim
+The safe crate in `bindings/rust` wraps the same functions with `Engine` and
+`Machine` types and `Drop` ownership:
 
-ABI v1 is exercised by a C consumer, a C++ unit test and a Rust fixture. The
-fixture is built and run by CTest when `cargo` is available. No ABI stability is
-claimed beyond the tested surface. Additive functions may be added; breaking
-changes require a new ABI version.
+```rust
+let engine = avant::Engine::new()?;
+let build = engine.build_ahr(document)?;
+```
+
+## 7. Language bindings
+
+The C ABI is the native contract used by the TypeScript, Rust and C# wrappers.
+Python uses pybind11 over the C++ API and is listed for completeness:
+
+| Binding | Path | Transport | Tested status |
+| --- | --- | --- | --- |
+| Python | `python/` | pybind11 extension | Linux x86_64 |
+| TypeScript | `bindings/typescript/` | Koffi FFI | Linux x86_64 |
+| Rust | `bindings/rust/` | `extern "C"` + RAII | Linux x86_64 |
+| C# | `bindings/csharp/` | P/Invoke + `SafeHandle` | Linux x86_64 |
+
+The TypeScript, Rust and C# wrappers check `avant_capi_abi_version()` before
+creating an engine, free native strings with `avant_string_free`, and preserve
+the build report when a machine is rejected. None of them starts a subprocess or
+introduces a second engine implementation. See
+[bindings/README.md](../bindings/README.md).
+
+## 8. Stability claim
+
+ABI v1 is exercised by a C consumer, a C++ unit test, the Rust fixture, the safe
+Rust crate, the TypeScript package and the C# library. The fixture and language
+suites are configured to run in CI on Linux x86_64. No ABI stability is claimed
+beyond the tested surface. Additive functions may be added; breaking changes
+require a new ABI version.

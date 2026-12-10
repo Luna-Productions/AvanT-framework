@@ -7,8 +7,8 @@
 `avant.workload-execution/v1`, `avant.operations/v1`, `avant.components/v1`,
 `avant.ahr/v1`, `avant.ahr-validation/v1`, `avant.ahr-build/v1`,
 `avant.ahr-capacity/v1` and `avant.version/v1` are implemented. The versioned
-C ABI and Python bindings are implemented. A daemon API is proposed and not
-implemented.
+C ABI and Python, TypeScript, Rust and C# bindings are implemented. A daemon API
+is proposed and not implemented.
 
 ## 1. Versioning rules
 

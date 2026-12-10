@@ -87,6 +87,9 @@ message. A skipped hardware test is not a passed hardware test.
 execution. `tests/capi/rust` is a Cargo fixture that links `libavant` and calls
 the same surface from Rust. CTest runs the Rust fixture when `cargo` is
 available and skips it otherwise. A skipped fixture is not a passed fixture.
+The safe Rust crate in `bindings/rust`, the TypeScript package in
+`bindings/typescript` and the C# library in `bindings/csharp` have separate
+suites; CI is configured to run all three on Linux x86_64.
 
 ### Packaging tests
 
@@ -111,6 +114,23 @@ The suite checks discovery, architecture round-trips, compilation, workload
 execution, tensor allocation and accounting, exception mapping, concurrent
 execution and GIL release. `python -m build` also builds the source distribution;
 install that in a second clean environment when packaging metadata changes.
+
+### Language binding tests
+
+The TypeScript, Rust and C# suites run against the built native library, not a
+mock:
+
+```bash
+AVANT_CAPI_LIB_DIR="$PWD/build/dev" cargo test --manifest-path bindings/rust/Cargo.toml
+npm ci --prefix bindings/typescript
+AVANT_CAPI_LIB_DIR="$PWD/build/dev" npm test --prefix bindings/typescript
+AVANT_CAPI_LIB_DIR="$PWD/build/dev" \
+  dotnet run --project bindings/csharp/AvanT.Tests/AvanT.Tests.csproj -c Release
+```
+
+They cover ABI negotiation, capability discovery, AHNR validation, accepted and
+rejected builds, capacity reports, execution, malformed documents and disposed
+handles. A binding test that only checks library loading is not sufficient.
 
 ### Contract tests
 
@@ -170,6 +190,8 @@ a real probe passes. Do not report host RAM as VRAM.
 - Pin versions and record the source.
 - Do not vendor large libraries without a review.
 - Keep optional backends optional; a CPU-only build must not require a GPU SDK.
+- Rust, Node.js and .NET are only needed for their binding suites. A native build
+  does not require them.
 - Do not add a dependency only for a test helper if a small local test harness is sufficient.
 
 ## 8. Packaging and distribution
@@ -186,7 +208,8 @@ a real probe passes. Do not report host RAM as VRAM.
 - `scripts/release-manifest.mjs` produces `avant.release/v1` metadata from the
   actual artifacts.
 - Python wheels and sdists are built with scikit-build-core.
-- There is no CLI, npm package or shell installer in the 0.4.0 distribution.
+- There is no CLI, CLI npm launcher or shell installer in the 0.4.0
+  distribution. The TypeScript package is a library binding.
 - See [distribution.md](distribution.md) for the support matrix and trust model.
 
 ## 9. Security

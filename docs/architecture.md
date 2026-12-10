@@ -25,6 +25,9 @@ cloud control plane.
 flowchart LR
     Angius["Angius (Rust)\nvirtual computer environment"] -->|C ABI| AvanT
     Python["Python applications"] -->|pybind11| AvanT
+    TypeScript["TypeScript applications"] -->|Koffi FFI| AvanT
+    Rust["Rust applications"] -->|safe crate| AvanT
+    CSharp["C# applications"] -->|P/Invoke| AvanT
     Native["C++ applications"] -->|C++ headers| AvanT
     subgraph AvanT["AvanT AHNR engine"]
       AHR["ahr\nmachine contract + capacity"]
@@ -152,7 +155,11 @@ The ABI exposes capability discovery, AHNR validation, machine build, capacity
 reporting and execution. Features that are not implemented are rejected rather
 than exposed as fake functions.
 
-See [c-abi.md](c-abi.md) for the full function list and Rust usage.
+The TypeScript, Rust and C# wrappers consume this ABI. The Python extension
+uses pybind11 over the C++ API. None of them spawns a subprocess or implements a
+second engine. See
+[bindings/README.md](../bindings/README.md) and
+[c-abi.md](c-abi.md) for the full function list and usage.
 
 ## 6. Angius boundary
 

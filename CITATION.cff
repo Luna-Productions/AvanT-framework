@@ -1,7 +1,11 @@
 cff-version: 1.2.0
 message: "If you use AvanT in research, cite the framework and the version you used."
 title: "AvanT: the AHNR artificial hardware engine"
-abstract: "AvanT models, validates, constructs, executes and measures artificial hardware (AHNR) over measured CPU and memory capacity, and exposes a versioned C ABI for the Angius virtual-computer environment."
+abstract: >-
+  AvanT models, validates, constructs, executes and measures artificial hardware
+  (AHNR) over measured CPU and memory capacity, exposes a versioned C ABI for the
+  Angius virtual-computer environment, and provides Python, TypeScript, Rust and
+  C# bindings.
 type: software
 authors:
   - name: "Neko AI"

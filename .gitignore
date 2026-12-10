@@ -42,3 +42,13 @@ tests/capi/rust/target/
 
 # Agent workspace state
 .openhands/
+
+# Language binding build output
+bindings/rust/target/
+bindings/typescript/node_modules/
+bindings/typescript/dist/
+bindings/csharp/**/bin/
+bindings/csharp/**/obj/
+bindings/typescript/*.tgz
+bindings/rust/*.crate
+bindings/csharp/**/*.nupkg

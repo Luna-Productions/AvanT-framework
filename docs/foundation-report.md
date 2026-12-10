@@ -5,7 +5,8 @@
 > are retained as a record. This report predates ADR 0006 and ADR 0007, so its
 > status table is historical rather than current: the AHNR engine and the
 > versioned C ABI are now implemented, and ZipCloud remains on hold. Current
-> interfaces are the C++ library, the versioned C ABI and the Python package.
+> interfaces are the C++ library, the versioned C ABI and the Python,
+> TypeScript, Rust and C# bindings.
 
 
 - **Project:** AvanT Compute Framework

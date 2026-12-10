@@ -43,8 +43,9 @@ cmake --build --preset dev
 - No vendor SDK headers in public AvanT headers.
 - Use `Status`/`Result<T>` for fallible public APIs.
 - Add tests for new behavior.
-- Distribution changes must keep the native library, C ABI and Python package authoritative;
-  do not add an install-time download.
+- Distribution changes must keep the native library and C ABI authoritative; Python,
+  TypeScript, Rust and C# packages are bindings, not separate engines. Do not add an
+  install-time download.
 
 ## Documentation
 

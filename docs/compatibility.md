@@ -4,12 +4,15 @@
 rules below describe the intended contract for the maturation work and the
 guarantees that already hold.
 
-AvanT has four compatibility surfaces:
+AvanT has seven compatibility surfaces:
 
 1. the C++20 library API under `include/avant/`;
 2. the versioned C ABI in `include/avant/capi/avant.h`;
-3. versioned JSON documents exchanged by the library, C ABI and Python package;
-4. the official Python package under `python/src/avant`.
+3. versioned JSON documents exchanged by the library, C ABI and language bindings;
+4. the official Python package under `python/src/avant`;
+5. the TypeScript package under `bindings/typescript/`;
+6. the Rust crate under `bindings/rust/`;
+7. the C# library under `bindings/csharp/`.
 
 They are versioned independently. A JSON schema major version does not imply a
 library major version, and a library version does not silently change a schema.
@@ -151,19 +154,26 @@ returns `AVANT_STATUS_OK` for a parsed document even when the report says
 
 ## 7. Platform support
 
-| Platform | Discovery | CPU execution | CI |
-| --- | --- | --- | --- |
-| Linux x86_64 | Implemented, cgroup-aware | Implemented | Yes |
-| macOS arm64 | Implemented | Implemented | Yes |
-| Windows x86_64 | Implemented | Implemented | Yes |
-| Linux arm64 | Build expected, no release artifact | Implemented | No |
-| GPU / accelerator | Not implemented | Not implemented | No |
-| Distributed / remote | Not implemented | Not implemented | No |
+| Platform | Discovery | CPU execution | Language bindings | CI |
+| --- | --- | --- | --- | --- |
+| Linux x86_64 | Implemented, cgroup-aware | Implemented | Python, TypeScript, Rust and C# verified locally | Yes for C++/Python; binding jobs configured |
+| macOS arm64 | Implemented | Implemented | Not runtime-verified | Yes |
+| Windows x86_64 | Implemented | Implemented | Not runtime-verified | Yes |
+| Linux arm64 | Build expected, no release artifact | Implemented | Compatibility target | No |
+| GPU / accelerator | Not implemented | Not implemented | Not applicable | No |
+| Distributed / remote | Not implemented | Not implemented | Not applicable | No |
 
 A platform is not "verified" because it compiles. It is verified when the CI job
 runs discovery, construction and execution tests on that platform.
 
-## 8. Python bindings
+## 8. Language bindings
+
+The TypeScript, Rust and C# bindings are wrappers over the C ABI; Python is a
+pybind11 extension over the C++ API. None is a separate engine implementation.
+The native library remains the source of truth for capability discovery, AHNR
+validation, capacity accounting and execution provenance.
+
+### Python
 
 The Python package is a compiled extension, not a separate implementation. Its
 public surface is the set of classes and functions exported by `import avant`
@@ -182,6 +192,40 @@ and documented in [python.md](python.md).
   stable across CPython releases.
 - Python API changes follow the same `CHANGELOG.md` rule as C++ API changes.
   Before `1.0.0`, a breaking Python change is allowed with a changelog entry.
+
+### TypeScript
+
+- The package uses Koffi FFI and loads `libavant` in-process. It does not spawn a
+  subprocess.
+- Handles are released with `dispose()`. A disposed engine or machine raises a
+  typed `AvantError`.
+- `buildAhr` returns a report for a rejected machine and throws only when no
+  native report exists.
+- The package is tested locally on Linux x86_64 with Node.js 24; the CI job
+  targets Node.js 22. macOS and Windows are not runtime-verified yet.
+- The TypeScript API follows the same `CHANGELOG.md` rule as the C ABI.
+
+### Rust
+
+- The crate links `libavant` through the system linker and owns handles with
+  `Drop`.
+- `Engine` and `Machine` do not add thread-safety guarantees beyond the C ABI.
+- `build_ahr` returns `AhrBuildResult`; a rejected machine is represented by
+  `machine: None` plus the report, not by an error.
+- The crate is tested on Linux x86_64. ABI compatibility is checked at runtime
+  before `Engine::new` creates a handle.
+- The Rust API follows the same `CHANGELOG.md` rule as the C ABI.
+
+### C#
+
+- The library uses P/Invoke and owns handles through `SafeHandle`.
+- `ConfigureLibraryPath` must run before the first P/Invoke call when the
+  native library is not on the loader path.
+- `BuildAhr` returns `AhrBuildResult`; a rejected machine is represented by
+  `Accepted == false` plus the report, not by an exception.
+- The library targets .NET 8 and is tested on Linux x86_64. macOS and Windows are
+  not runtime-verified yet.
+- The C# API follows the same `CHANGELOG.md` rule as the C ABI.
 
 ## 9. Deprecation
 

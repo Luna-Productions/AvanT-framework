@@ -7,9 +7,10 @@ records for AvanT. Start with the document that matches your task.
 
 | Document | Purpose |
 | --- | --- |
-| [Install](install.md) | Build, install and consume the C++ library, C ABI and Python package |
-| [Distribution](distribution.md) | Native archives, Python wheels and the platform matrix |
+| [Install](install.md) | Build, install and consume the C++ library, C ABI and language bindings |
+| [Distribution](distribution.md) | Native archives, Python wheels, language source packages and the platform matrix |
 | [Python API](python.md) | Official pybind11 bindings, installation and lifecycle |
+| [Language bindings](../bindings/README.md) | TypeScript, Rust and C# wrappers over the C ABI |
 | [C ABI](c-abi.md) | Versioned native integration contract for Angius |
 | [Examples](../examples/README.md) | C++, C ABI and Python examples |
 | [Benchmarks](../benchmarks/README.md) | Reproducible CPU measurement harness |
@@ -52,6 +53,7 @@ records for AvanT. Start with the document that matches your task.
 | Document | Purpose |
 | --- | --- |
 | [AHNR and Angius boundary](decisions/0007-ahrn-engine-and-c-abi.md) | Mission, C ABI and project boundary |
+| [Multi-language bindings](decisions/0008-multi-language-bindings.md) | TypeScript, Rust and C# wrappers over the C ABI |
 | [Artificial-hardware focus](decisions/0006-artificial-hardware-focus.md) | Mission, scope and external-platform boundary |
 | [Artificial computing architecture](artificial-computing-architecture.md) | Research direction and design constraints |
 | [Roadmap](roadmap.md) | Milestones and acceptance criteria |

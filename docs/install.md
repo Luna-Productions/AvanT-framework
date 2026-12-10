@@ -1,10 +1,13 @@
 # Install and consume AvanT
 
-AvanT is a C++20 engine with three supported consumption paths:
+AvanT is a C++20 engine with these supported consumption paths:
 
 1. CMake C++ package (`AvanT::core`, `AvanT::construction`, `AvanT::ahr`, ...).
 2. Versioned C ABI shared library (`AvanT::capi`, `libavant.so`).
 3. Python package (`import avant`).
+4. TypeScript package (`@luna-productions/avant`, source-distributed).
+5. Rust crate (`avant`, source-distributed).
+6. C# library (`LunaProductions.AvanT`, source-distributed).
 
 The discontinued `avant` command-line binary and its npm/shell installer are not
 part of the 0.4.0 distribution.
@@ -102,7 +105,36 @@ python -m pip install dist/*.whl
 The wheel contains the pybind11 extension and the `avant` Python package. It
 does not install the C++ headers or the C ABI shared library.
 
-## 6. Verify an installation
+## 6. TypeScript, Rust and C# bindings
+
+The language bindings are thin wrappers over the C ABI. They require the native
+shared library and do not bundle a second engine.
+
+TypeScript:
+
+```bash
+npm ci --prefix bindings/typescript
+AVANT_CAPI_LIB_DIR=/usr/local/lib npm test --prefix bindings/typescript
+```
+
+Rust:
+
+```bash
+AVANT_CAPI_LIB_DIR=/usr/local/lib \
+  cargo test --manifest-path bindings/rust/Cargo.toml
+```
+
+C#:
+
+```bash
+AVANT_CAPI_LIB_DIR=/usr/local/lib \
+  dotnet run --project bindings/csharp/AvanT.Tests/AvanT.Tests.csproj -c Release
+```
+
+See [bindings/README.md](../bindings/README.md) for library discovery,
+ownership and the full API examples.
+
+## 7. Verify an installation
 
 C++ consumer:
 
@@ -128,14 +160,23 @@ Python:
 python -c "import avant; print(avant.__version__)"
 ```
 
-## 7. Platform support
+TypeScript, Rust and C#:
 
-| Platform | Native library | C ABI | Python |
-| --- | --- | --- | --- |
-| Linux x86_64 (glibc) | Verified locally and in CI | Verified locally and in CI | Verified in CI |
-| Linux ARM64 (glibc) | Compatibility target | Compatibility target | Compatibility target |
-| macOS x86_64 / ARM64 | CI build and test | CI build | Not yet built |
-| Windows x86_64 | CI build and test | CI build | Not yet built |
+```bash
+AVANT_CAPI_LIB_DIR=/usr/local/lib cargo test --manifest-path bindings/rust/Cargo.toml
+AVANT_CAPI_LIB_DIR=/usr/local/lib npm test --prefix bindings/typescript
+AVANT_CAPI_LIB_DIR=/usr/local/lib \
+  dotnet run --project bindings/csharp/AvanT.Tests/AvanT.Tests.csproj -c Release
+```
+
+## 8. Platform support
+
+| Platform | Native library | C ABI | Python | TypeScript / Rust / C# |
+| --- | --- | --- | --- | --- |
+| Linux x86_64 (glibc) | Verified locally and in CI | Verified locally and in CI | Verified in CI | Verified locally; CI job configured |
+| Linux ARM64 (glibc) | Compatibility target | Compatibility target | Compatibility target | Compatibility target |
+| macOS x86_64 / ARM64 | CI build and test | CI build | Not yet built | Not yet runtime-verified |
+| Windows x86_64 | CI build and test | CI build | Not yet built | Not yet runtime-verified |
 
 Unsupported platforms are not claimed. musl/Alpine, Windows ARM64 and
 Android/Termux are not currently supported.

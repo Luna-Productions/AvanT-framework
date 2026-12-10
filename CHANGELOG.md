@@ -18,6 +18,15 @@ project uses semantic versioning.
 - C consumer `tests/capi/consumer.c`, Rust fixture `tests/capi/rust` and an
   installed-package C ABI consumer.
 - Python bindings for AHNR machine parsing, validation, build and execution.
+- TypeScript package `@luna-productions/avant` in `bindings/typescript/`,
+  using Koffi FFI over the C ABI with typed errors, RAII-style disposal and a
+  six-test Node.js suite.
+- Safe Rust crate `avant` in `bindings/rust/`, with opaque engine/machine
+  handles, `Drop` ownership, typed status mapping and a five-test suite.
+- C# library `LunaProductions.AvanT` in `bindings/csharp/`, with P/Invoke,
+  `SafeHandle` ownership, an explicit native-library resolver and a runnable
+  test program.
+- CI jobs for the Rust, TypeScript and C# bindings on Linux x86_64.
 - `AVANT_BUILD_BENCHMARKS` and `avant_bench`, an AHNR-based benchmark harness.
 - `compile_architecture(spec, cpu)` overload for compiling against an existing
   measured host snapshot. The AHNR engine uses it so validation and compilation
@@ -36,7 +45,8 @@ project uses semantic versioning.
 ### Changed
 
 - README and documentation now describe AvanT as the AHNR artificial hardware
-  engine of the Luna Productions ecosystem, with Angius as a separate consumer.
+  engine of the Luna Productions ecosystem, with Angius as a separate consumer,
+  and document the Python, TypeScript, Rust and C# consumption paths.
 - Benchmark harness now drives `avant_bench` instead of the removed CLI.
 - Release workflow publishes native archives, checksums and the release
   manifest without npm artifacts.

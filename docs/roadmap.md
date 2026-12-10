@@ -3,12 +3,13 @@
 **Status:** `0.4.0` is implemented. Effective discovery, execution lifecycle,
 process-local reservations, the host-memory engine, the construction engine, the
 tensor compute engine and the experimental Architectural Evolution Engine are
-available. The 0.4.0 milestone adds the AHNR machine engine and the versioned C
-ABI for Angius. The active mission is artificial computational architecture
-construction. Planning contracts are implemented; external-platform integration
-is on hold and is not part of AvanT 1.0. GPU, distributed artificial capacity and later
-phases are proposed and require explicit architecture decisions. The path to a
-stable CPU reference artificial-hardware implementation is tracked in
+available. The 0.4.0 milestone adds the AHNR machine engine, the versioned C
+ABI for Angius and TypeScript, Rust and C# bindings. The active mission is
+artificial computational architecture construction. Planning contracts are
+implemented; external-platform integration is on hold and is not part of
+AvanT 1.0. GPU, distributed artificial capacity and later phases are proposed
+and require explicit architecture decisions. The path to a stable CPU reference
+artificial-hardware implementation is tracked in
 [readiness-1.0.md](readiness-1.0.md).
 
 ## 1. Sequencing principles
@@ -57,6 +58,8 @@ repository.
 - [x] Versioned C ABI shared library and `AvanT::capi` target.
 - [x] Native release archives with checksums and `avant.release/v1` manifest.
 - [x] Python wheel and sdist built with scikit-build-core.
+- [x] TypeScript, Rust and C# bindings over the C ABI, with CI jobs configured
+  for Linux x86_64.
 - [x] Release workflow with tests before packaging.
 - [x] CLI, npm launcher and shell installer removed in 0.4.0.
 
@@ -65,6 +68,7 @@ repository.
 - [ ] Linux ARM64 release artifacts.
 - [ ] Windows ARM64, Android and Termux.
 - [ ] Native archive signatures/SBOM.
+- [ ] Published TypeScript, Rust and C# packages with bundled native assets.
 - [ ] Homebrew, apt, vcpkg or Conan packages after measured demand.
 
 ## 3. Phase 1 — CPU execution runtime (implemented for CPU)

@@ -124,6 +124,76 @@ jobs:
           "${RUNNER_TEMP}/avant-sdist/bin/pip" install dist/*.tar.gz pytest
           "${RUNNER_TEMP}/avant-sdist/bin/python" -c "import avant; print(avant.__version__)"
 
+  rust-binding:
+    name: Rust / Linux
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build tools
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Build native library
+        run: |
+          cmake --preset dev -DAVANT_BUILD_TESTS=OFF
+          cmake --build --preset dev
+      - name: Check formatting
+        run: cargo fmt --manifest-path bindings/rust/Cargo.toml -- --check
+      - name: Lint
+        env:
+          AVANT_CAPI_LIB_DIR: ${{ github.workspace }}/build/dev
+        run: cargo clippy --manifest-path bindings/rust/Cargo.toml --all-targets -- -D warnings
+      - name: Test
+        env:
+          AVANT_CAPI_LIB_DIR: ${{ github.workspace }}/build/dev
+        run: cargo test --manifest-path bindings/rust/Cargo.toml
+
+  typescript-binding:
+    name: TypeScript / Linux
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build tools
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build native library
+        run: |
+          cmake --preset dev -DAVANT_BUILD_TESTS=OFF
+          cmake --build --preset dev
+      - name: Install package dependencies
+        run: npm ci --prefix bindings/typescript
+      - name: Test
+        env:
+          AVANT_CAPI_LIB_DIR: ${{ github.workspace }}/build/dev
+        run: npm test --prefix bindings/typescript
+
+  csharp-binding:
+    name: C# / Linux
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build tools
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Build native library
+        run: |
+          cmake --preset dev -DAVANT_BUILD_TESTS=OFF
+          cmake --build --preset dev
+      - name: Build managed library
+        run: dotnet build bindings/csharp/AvanT/AvanT.csproj -c Release
+      - name: Test
+        env:
+          AVANT_CAPI_LIB_DIR: ${{ github.workspace }}/build/dev
+        run: >-
+          dotnet run --project bindings/csharp/AvanT.Tests/AvanT.Tests.csproj
+          -c Release
+
   macos:
     name: macOS / Apple Clang
     runs-on: macos-latest

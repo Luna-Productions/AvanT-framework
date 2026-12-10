@@ -258,14 +258,14 @@ not merge the two devices' capacities into one pool unless the backend explicitl
 
 ### Artificial computing architecture
 
-A composed computational design for an AI workload: processing units, memory hierarchy,
+A composed computational design for a workload: processing units, memory hierarchy,
 interconnects, queues, scheduling policy, execution backend and provenance. It is not a claim
 of new physical capacity and it is executable only when every required component maps to a
 real backend or is explicitly rejected.
 
 ### Workload intent
 
-A description of what an AI workload needs, such as operation, dtype, tensor shape, training
+A description of what a workload needs, such as operation, dtype, tensor shape, training
 stage, latency target or data-locality hint. Intent is not a measurement. In the current
 evolution prototype it is limited to a workload label and a matrix workload.
 

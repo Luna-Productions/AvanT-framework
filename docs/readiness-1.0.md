@@ -36,12 +36,12 @@ post-`1.0` backends, not reasons to hide the CPU path behind a placeholder.
 | Software GPU | Pass as labelled emulation | `software_emulation: true`, CI tests | Never present as physical acceleration |
 | Evolution engine | Experimental | `avant.evolution/v1`, measured candidates, approval flag | Cost model and cross-run history |
 | AHNR machine engine | Pass for CPU-backed machines | `avant.ahr/v1`, `avant.ahr-validation/v1`, `avant.ahr-build/v1`, overcommit tests | Physical accelerator backends |
-| C ABI for Angius | Pass on Linux x86_64 | C consumer, Rust fixture, ownership and version tests | macOS/Windows runtime fixture |
+| C ABI for Angius | Pass on Linux x86_64 | C consumer, Rust fixture, safe Rust crate, TypeScript and C# suites | macOS/Windows runtime fixtures |
 | JSON contracts | Pass for current `v1` | Contract tests, round-trip tests, schema rejection | Freeze policy and fuzz corpus |
 | Public C++ API stability | Incomplete | [compatibility.md](compatibility.md) drafted | Freeze signatures, add deprecation window, audit every header |
 | Thread safety and lifetime | Partially audited | Registry snapshot, RAII ownership, atomic runtime state | Race tests and stress tests |
 | Resource limits | Pass | Matrix, alignment, timeout and allocation limits | Fuzz malformed documents at scale |
-| Distribution | Partial | Native archives, Python wheel, release manifest, CI | Signatures, SBOM, ARM64 artifacts, installed C ABI test on macOS/Windows |
+| Distribution | Partial | Native archives, Python wheel, release manifest, language source packages, configured binding CI jobs | Signatures, SBOM, ARM64 artifacts, installed C ABI test on macOS/Windows, published language packages |
 | Performance evidence | Partial | `benchmarks/run.sh`, raw per-sample JSON, median summary and report fields | Variance study and published baseline per platform |
 | Security posture | Incomplete | Fail-closed parsing, no secrets in reports | Threat model, untrusted-input limits, fuzzing |
 | Documentation truthfulness | Pass for 0.4.0 | Status tables, limitations, readiness gate | Re-audit every release |
@@ -80,7 +80,7 @@ post-`1.0` backends, not reasons to hide the CPU path behind a placeholder.
 | Release | Purpose | Exit criteria |
 | --- | --- | --- |
 | `0.3.x` | Artificial compute fabric | CI green; compute, construction and evolution tests pass |
-| `0.4.0` | AHNR engine and C ABI | AHNR contract, capacity accounting, C ABI, C/Rust fixtures, CLI removed |
+| `0.4.0` | AHNR engine, C ABI and language bindings | AHNR contract, capacity accounting, C ABI, C/Rust fixtures, TypeScript/Rust/C# wrappers, CLI removed |
 | `0.5.0` | Hardening | Fuzz corpus, input limits, concurrency stress tests, sanitizer CI |
 | `0.9.0` | Release candidate | Benchmarks reproducible; packaging signed; docs audited; no open blocker |
 | `1.0.0` | Stable CPU reference artificial hardware | All blocking gates above pass; release notes state scope and non-goals |
@@ -90,8 +90,8 @@ met keeps the project below `1.0.0`.
 
 ## 5. What changed in the 0.4.0 AHNR increment
 
-- Removed the discontinued `avant` CLI, `tools/`, `packaging/`, npm packages,
-  shell installer, completions and CLI-only CI/distribution steps.
+- Removed the discontinued `avant` CLI, `tools/`, `packaging/`, CLI npm
+  packages, shell installer, completions and CLI-only CI/distribution steps.
 - Added `avant::ahr` with `avant.ahr/v1`, `avant.ahr-validation/v1`,
   `avant.ahr-build/v1` and `avant.ahr-capacity/v1`.
 - Added separate physical, artificial, backed and unavailable capacity
@@ -100,6 +100,8 @@ met keeps the project below `1.0.0`.
   negotiation, status mapping and ownership rules.
 - Added C and Rust consumers, plus installed-package C ABI verification.
 - Added Python bindings for AHNR machines.
+- Added TypeScript, Rust and C# bindings over the C ABI, with binding test suites
+  and configured Linux x86_64 CI jobs.
 - Added software-GPU VRAM provenance and physical-GPU rejection tests.
 - Kept C++20, pybind11 and the existing compute, construction, fabric, device,
   runtime and evolution modules.
