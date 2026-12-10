@@ -9,6 +9,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <exception>
+#include <limits>
+#include <memory>
 #include <new>
 #include <string>
 #include <string_view>
@@ -88,6 +90,11 @@ avant_status copy_string(const std::string& value, char** out,
   if (out == nullptr) {
     return fail(error, AVANT_STATUS_INVALID_ARGUMENT,
                 "output string pointer must not be NULL");
+  }
+  *out = nullptr;
+  if (value.size() == std::numeric_limits<std::size_t>::max()) {
+    return fail(error, AVANT_STATUS_RESOURCE_EXHAUSTED,
+                "output string is too large to copy");
   }
   char* buffer = static_cast<char*>(std::malloc(value.size() + 1));
   if (buffer == nullptr) {
@@ -400,10 +407,10 @@ avant_status avant_engine_build_ahr_json(avant_engine* engine,
       set_error(error, status, message);
       return status;
     }
-    auto* machine = new avant_machine();
+    auto machine = std::make_unique<avant_machine>();
     machine->result = std::move(build.value());
     machine->report = report;
-    *out_machine = machine;
+    *out_machine = machine.release();
     return AVANT_STATUS_OK;
   });
 }

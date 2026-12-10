@@ -722,7 +722,11 @@ ArchitectureSpec derive_architecture(const MachineSpec& spec,
     unit.output_types = {"tensor"};
     unit.execution = "auto";
     unit.parallelism = "data";
-    unit.memory_bytes = source.memory_bytes * source.logical_units;
+    std::uint64_t unit_memory = 0;
+    if (!checked_mul(source.memory_bytes, source.logical_units, &unit_memory)) {
+      unit_memory = std::numeric_limits<std::uint64_t>::max();
+    }
+    unit.memory_bytes = unit_memory;
     unit.provenance = "physical";
     unit.measurement = "unmeasured";
     architecture.processing_units.push_back(std::move(unit));
