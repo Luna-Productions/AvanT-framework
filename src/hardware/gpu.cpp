@@ -23,7 +23,9 @@ namespace {
 namespace fs = std::filesystem;
 
 std::string os_name() {
-#if defined(__linux__)
+#if defined(__ANDROID__)
+  return "android";
+#elif defined(__linux__)
   return "linux";
 #elif defined(_WIN32)
   return "windows";

@@ -66,7 +66,9 @@ repository.
 **Still open**
 
 - [ ] Linux ARM64 release artifacts.
-- [ ] Windows ARM64, Android and Termux.
+- [ ] Windows ARM64, Android and Termux. The Android arm64-v8a library has a
+  cross-build preset and cross-build evidence only; it is not a supported or
+  runtime-verified platform. See [android-portability.md](android-portability.md).
 - [ ] Native archive signatures/SBOM.
 - [ ] Published TypeScript, Rust and C# packages with bundled native assets.
 - [ ] Homebrew, apt, vcpkg or Conan packages after measured demand.
@@ -334,6 +336,11 @@ fixtures, signed distribution artifacts and a reproducible performance study.
 ## 5. Phase 3 — First GPU backend (CUDA proposed)
 
 **Goal:** discover a real NVIDIA GPU and execute a tested kernel through the backend contract.
+
+This GPU phase is separate from the 2026-12-11 Android host feasibility study.
+The Android cross-build evidence and unverified runtime items are recorded in
+[android-portability.md](android-portability.md); Android is not a supported
+platform and no GPU backend is claimed there.
 
 **Deliverables**
 

@@ -28,9 +28,12 @@ release surface. The TypeScript package is a library binding, not a CLI.
 | macOS x86_64 | Yes | Yes | No | Source packages, not runtime-verified | CI build and test |
 | macOS ARM64 | Yes | Yes | No | Source packages, not runtime-verified | CI build and test |
 | Windows x86_64 | Yes | Yes | No | Source packages, not runtime-verified | CI build and test |
+| Android arm64-v8a | No | Cross-build only | No | Not built | Feasibility cross-build only |
 
 Linux ARM64 remains in the compatibility plan. musl/Alpine, Windows ARM64,
-Android and Termux are not supported.
+Android and Termux are not supported. See
+[android-portability.md](android-portability.md) for the cross-build evidence
+and the unverified runtime items.
 
 ## 3. Native archive layout
 

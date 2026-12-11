@@ -160,6 +160,7 @@ returns `AVANT_STATUS_OK` for a parsed document even when the report says
 | macOS arm64 | Implemented | Implemented | Not runtime-verified | Yes |
 | Windows x86_64 | Implemented | Implemented | Not runtime-verified | Yes |
 | Linux arm64 | Build expected, no release artifact | Implemented | Compatibility target | No |
+| Android arm64-v8a | Cross-build only, not executed | Not verified | Not built | No |
 | GPU / accelerator | Not implemented | Not implemented | Not applicable | No |
 | Distributed / remote | Not implemented | Not implemented | Not applicable | No |
 
