@@ -1,7 +1,7 @@
 # Examples
 
 AvanT is consumed as a library. The discontinued `avant` command-line product is
-not part of the 0.4.0 repository, so these examples use the C++, C ABI and
+not part of the 0.5.0 repository, so these examples use the C++, C ABI and
 Python APIs directly.
 
 ## 1. C++: discover, validate and build an AHNR machine

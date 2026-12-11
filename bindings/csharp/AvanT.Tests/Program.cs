@@ -34,7 +34,7 @@ if (!string.IsNullOrWhiteSpace(libraryDirectory))
 }
 
 Check(AvantNative.RuntimeAbiVersion == AvantNative.AbiVersion, "C ABI version matches");
-Check(AvantNative.VersionString == "0.4.0", "engine version is 0.4.0");
+Check(AvantNative.VersionString == "0.5.0", "engine version is 0.5.0");
 Check(AvantNative.VersionJson().Contains("avant.version/v1"), "version JSON schema");
 Check(AvantNative.StatusName(AvantStatus.Unsupported) == "unsupported", "status name");
 

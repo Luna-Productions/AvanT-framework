@@ -7,7 +7,7 @@
 - Ninja recommended.
 - Linux, macOS and Windows have CPU and memory discovery branches in CI. Peak-RSS
   reporting is Linux-only; other platforms report `0` rather than inventing a value.
-- The current release line is `0.4.0`. Public API and schema stability rules are in
+- The current release line is `0.5.0`. Public API and schema stability rules are in
   [compatibility.md](compatibility.md).
 
 ```bash
@@ -208,7 +208,7 @@ a real probe passes. Do not report host RAM as VRAM.
 - `scripts/release-manifest.mjs` produces `avant.release/v1` metadata from the
   actual artifacts.
 - Python wheels and sdists are built with scikit-build-core.
-- There is no CLI, CLI npm launcher or shell installer in the 0.4.0
+- There is no CLI, CLI npm launcher or shell installer in the 0.5.0
   distribution. The TypeScript package is a library binding.
 - See [distribution.md](distribution.md) for the support matrix and trust model.
 

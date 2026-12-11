@@ -10,7 +10,7 @@ AvanT is a C++20 engine with these supported consumption paths:
 6. C# library (`LunaProductions.AvanT`, source-distributed).
 
 The discontinued `avant` command-line binary and its npm/shell installer are not
-part of the 0.4.0 distribution.
+part of the 0.5.0 distribution.
 
 ## 1. Build from source
 

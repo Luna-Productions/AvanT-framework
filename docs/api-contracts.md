@@ -18,7 +18,7 @@ is proposed and not implemented.
 - Receivers fail closed when a required field is missing or invalid.
 - A capability negotiation happens before a request that needs optional features.
 - `avant.version/v1` is the small version response:
-  `{"schema":"avant.version/v1","version":"0.4.0"}`.
+  `{"schema":"avant.version/v1","version":"0.5.0"}`.
 - `v1alpha1` contracts may change without a major bump until promoted to `v1`.
 
 ## 2. `avant.capabilities/v1`
@@ -1035,10 +1035,10 @@ metadata, not a command output. Consumers must verify each artifact's `sha256` b
 ```json
 {
   "schema": "avant.release/v1",
-  "version": "0.4.0",
-  "tag": "v0.4.0",
+  "version": "0.5.0",
+  "tag": "v0.5.0",
   "commit": "0123456789abcdef",
-  "generated_at": "2026-12-06T00:00:00.000Z",
+  "generated_at": "2026-12-11T00:00:00.000Z",
   "artifacts": [
     {
       "name": "avant-linux-x86_64.tar.gz",

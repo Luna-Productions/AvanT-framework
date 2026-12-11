@@ -1,7 +1,7 @@
 # 1.0 readiness assessment
 
-**Assessment date:** 2026-12-10
-**Current release:** `0.4.0`
+**Assessment date:** 2026-12-11
+**Current release:** `0.5.0`
 **Verdict:** not ready for `1.0.0`. The CPU reference fabric is coherent and
 tested, but the stable-interface, hardening and evidence gates below are still
 open. This document is the release gate, not a marketing claim.
@@ -44,7 +44,7 @@ post-`1.0` backends, not reasons to hide the CPU path behind a placeholder.
 | Distribution | Partial | Native archives, Python wheel, release manifest, language source packages, configured binding CI jobs | Signatures, SBOM, ARM64 artifacts, installed C ABI test on macOS/Windows, published language packages |
 | Performance evidence | Partial | `benchmarks/run.sh`, raw per-sample JSON, median summary and report fields; published Linux x86_64 baseline with 3 runs and 15 samples per case | macOS/Windows/ARM64 baselines and variance across named hosts |
 | Security posture | Incomplete | Fail-closed parsing, no secrets in reports | Threat model, untrusted-input limits, fuzzing |
-| Documentation truthfulness | Pass for 0.4.0 | Status tables, limitations, readiness gate | Re-audit every release |
+| Documentation truthfulness | Pass for 0.5.0 | Status tables, limitations, readiness gate, Android cross-build distinction, performance baseline | Re-audit every release |
 
 ## 3. Blocking work for 1.0.0
 
@@ -83,14 +83,31 @@ post-`1.0` backends, not reasons to hide the CPU path behind a placeholder.
 | --- | --- | --- |
 | `0.3.x` | Artificial compute fabric | CI green; compute, construction and evolution tests pass |
 | `0.4.0` | AHNR engine, C ABI and language bindings | AHNR contract, capacity accounting, C ABI, C/Rust fixtures, TypeScript/Rust/C# wrappers, CLI removed |
-| `0.5.0` | Hardening | Fuzz corpus, input limits, concurrency stress tests, sanitizer CI |
+| `0.5.0` | Hardening and measurement (released 2026-12-11) | Effective CPU quota, C ABI handle registry, host feature discovery, Android cross-build evidence, reproducible CPU reference baseline. Fuzz corpus and cross-platform binding runtime fixtures remain open 0.9 gates. |
 | `0.9.0` | Release candidate | Benchmarks reproducible; packaging signed; docs audited; no open blocker |
 | `1.0.0` | Stable CPU reference artificial hardware | All blocking gates above pass; release notes state scope and non-goals |
 
 Version numbers are earned by gates, not by elapsed time. A gate that is not
 met keeps the project below `1.0.0`.
 
-## 5. What changed in the 0.4.0 AHNR increment
+## 5. What changed in the 0.5.0 hardening increment
+
+- Added host CPU-feature and read-only physical GPU discovery.
+- Made effective CPU capacity consistent and reject an exhausted cgroup quota
+  instead of falling back to logical cores.
+- Added a deterministic `validate_machine_spec(spec, CpuInfo)` overload.
+- Added measured peak RSS, thread utilization, memory domain and explicit
+  advisory reservation state to execution reports.
+- Reworked C ABI handles into a live registry; stale handles are rejected
+  without dereferencing caller memory. `SOVERSION` is the C ABI version (`1`).
+- Added Android arm64-v8a cross-build evidence and an unexecuted C ABI probe.
+  Android is not a supported platform.
+- Added warm-up support and a published Linux x86_64 CPU reference baseline
+  with raw samples and named host/build identity.
+- Remaining 0.9 gates: fuzz corpus, cross-platform binding runtime fixtures,
+  macOS/Windows/ARM64 performance baselines and signed distribution artifacts.
+
+## 6. What changed in the 0.4.0 AHNR increment
 
 - Removed the discontinued `avant` CLI, `tools/`, `packaging/`, CLI npm
   packages, shell installer, completions and CLI-only CI/distribution steps.
@@ -108,7 +125,7 @@ met keeps the project below `1.0.0`.
 - Kept C++20, pybind11 and the existing compute, construction, fabric, device,
   runtime and evolution modules.
 
-## 6. What changed in the 0.3.0 maturation increment
+## 7. What changed in the 0.3.0 maturation increment
 
 - Added the `avant::compute` tensor and operation graph layer with 20 operations.
 - Added `avant.workload/v1` and `avant.workload-execution/v1`.
@@ -126,7 +143,7 @@ met keeps the project below `1.0.0`.
 - Added this readiness assessment and the compatibility policy.
 - Recorded the artificial-hardware focus and placed external-platform integration on hold.
 
-## 7. Verification commands
+## 8. Verification commands
 
 ```bash
 cmake --preset dev
@@ -144,7 +161,7 @@ Run the reproducible benchmark harness after a release build:
 ./benchmarks/run.sh
 ```
 
-## 8. Non-goals for 1.0
+## 9. Non-goals for 1.0
 
 - Creating physical CPUs, GPUs, RAM or VRAM.
 - Reporting host RAM as device memory.

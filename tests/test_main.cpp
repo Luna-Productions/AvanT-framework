@@ -2817,7 +2817,7 @@ void test_ahr_engine() {
 void test_capi() {
   expect(avant_capi_abi_version() == AVANT_CAPI_ABI_VERSION,
          "C ABI version is exposed");
-  expect(std::string(avant_capi_version_string()) == "0.4.0",
+  expect(std::string(avant_capi_version_string()) == "0.5.0",
          "C ABI exposes the engine version");
 
   avant_error version_error{};

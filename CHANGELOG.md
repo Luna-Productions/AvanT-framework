@@ -3,6 +3,42 @@
 All notable changes to AvanT are documented here. The format follows Keep a Changelog and the
 project uses semantic versioning.
 
+## [0.5.0] - 2026-12-11
+
+### Added
+
+- Host CPU-feature discovery and read-only physical GPU discovery through
+  `avant.hardware-gpu/v1`; GPU execution remains unavailable.
+- Deterministic `validate_machine_spec(spec, CpuInfo)` overload for callers that
+  already measured the host.
+- Measured `peak_rss_bytes`, `thread_utilization_percent` and `memory_domain` in
+  execution reports, plus explicit advisory reservation state for the tensor
+  graph path.
+- Android arm64-v8a cross-build preset and an unexecuted C ABI probe. Android is
+  not a supported platform; see `docs/android-portability.md`.
+- Benchmark warm-up control, host/build identity capture, raw per-sample JSON
+  and a published Linux x86_64 reference baseline in `benchmarks/reference/`.
+- C ABI tests for destroyed engine and machine handles.
+
+### Changed
+
+- Effective CPU capacity is computed consistently. An exhausted cgroup quota is
+  rejected with `host.cpu_unknown` instead of falling back to logical cores.
+- C ABI handles are registry tokens rather than caller-dereferenced pointers.
+  Destroyed or foreign handles return `AVANT_STATUS_INVALID_ARGUMENT`.
+- The shared-library `SOVERSION` is the C ABI version (`1`), independent of the
+  project release version. The C ABI contract remains version 1.
+- Graph execution no longer treats a machine memory capacity limit as the
+  workload reservation demand.
+- Documentation now separates Android cross-build evidence from runtime support
+  and records the performance methodology and limitations.
+
+### Known gaps
+
+- Fuzzing, cross-platform binding runtime fixtures, macOS/Windows/ARM64
+  performance baselines and signed distribution artifacts remain open gates for
+  `0.9.0` and `1.0.0`; see `docs/readiness-1.0.md`.
+
 ## [0.4.0] - 2026-12-10
 
 ### Added

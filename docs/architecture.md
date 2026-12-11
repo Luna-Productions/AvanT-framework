@@ -1,11 +1,14 @@
 # AvanT architecture
 
-**Status:** `0.4.0` introduces the AHNR engine, the `avant.ahr/v1` machine
-contract and the versioned C ABI for Angius. The measured host discovery,
-host-memory engine, construction compiler, tensor compute engine and
-experimental evolution engine are preserved. Physical GPU discovery is
-implemented as a read-only report on Linux; GPU execution, storage backing,
-distributed capacity and a local daemon remain unavailable or proposed.
+**Status:** `0.5.0` is the current release. The 0.4.0 baseline introduced the
+AHNR engine, the `avant.ahr/v1` machine contract and the versioned C ABI for
+Angius. `0.5.0` adds effective CPU-quota handling, deterministic validation,
+measured peak-RSS/thread-utilization evidence, C ABI handle-registry hardening,
+Android arm64 cross-build evidence and a published CPU reference baseline. The
+measured host discovery, host-memory engine, construction compiler, tensor
+compute engine and experimental evolution engine are preserved. Physical GPU
+discovery is implemented as a read-only report on Linux; GPU execution, storage
+backing, distributed capacity and a local daemon remain unavailable or proposed.
 
 ## 1. Identity
 
@@ -45,7 +48,7 @@ flowchart LR
 
 ## 2. Module map
 
-| Module | Responsibility | Depends on | 0.4.0 status |
+| Module | Responsibility | Depends on | 0.5.0 status |
 | --- | --- | --- | --- |
 | `core` | Status, `Result<T>`, JSON, time and version primitives | Nothing | Implemented |
 | `hardware` | Measured physical CPU, CPU features, affinity, cgroup, host-memory and physical GPU discovery | `core` | Implemented on Linux/macOS/Windows; GPU discovery is Linux-only and read-only |

@@ -6,7 +6,7 @@
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![C++](https://img.shields.io/badge/C%2B%2B-20-00599C.svg)](CMakeLists.txt)
 [![Python](https://img.shields.io/badge/python-3.9%2B-3776AB.svg)](pyproject.toml)
-[![Version](https://img.shields.io/badge/version-0.4.0-informational.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.5.0-informational.svg)](CHANGELOG.md)
 
 **The AHNR artificial-hardware engine of the Luna Productions ecosystem.**
 
@@ -87,7 +87,7 @@ and software-defined composition. AvanT keeps that boundary explicit:
 
 ## Current status
 
-The repository is at the **0.4.0 AHNR engine** milestone. The discontinued CLI
+The repository is at the **0.5.0 hardening and measurement** milestone. The discontinued CLI
 and its npm/shell distribution surface have been removed. The native library,
 Python, TypeScript, Rust and C# bindings, the C ABI and JSON contracts remain.
 
@@ -106,6 +106,8 @@ Python, TypeScript, Rust and C# bindings, the C ABI and JSON contracts remain.
 | Official Python bindings | **Implemented on Linux x86_64** | compiled pybind11 extension, `python/tests` |
 | TypeScript, Rust and C# bindings | **Implemented, tested on Linux x86_64** | C ABI wrappers in `bindings/`, language test suites |
 | Physical GPU discovery | **Implemented, read-only** | `avant.hardware-gpu/v1`, Linux sysfs |
+| Reproducible CPU performance baseline | **Implemented, measured on Linux x86_64** | `benchmarks/reference/`, `docs/performance.md` |
+| Android arm64 host support | **Cross-build only, not supported** | `docs/android-portability.md` |
 | GPU execution, CUDA/HIP/Vulkan/SYCL and passthrough | **Unavailable** | rejected with reasons |
 | Device memory, pinned memory and peer memory | **Unavailable by design** | reported with zero capacity |
 | Storage backing | **Unavailable** | declarative profiles only |

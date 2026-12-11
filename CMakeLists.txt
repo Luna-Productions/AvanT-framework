@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.20...4.5)
 
 project(AvanT
-  VERSION 0.4.0
+  VERSION 0.5.0
   DESCRIPTION "The AHNR artificial hardware engine of the Luna Productions ecosystem"
   HOMEPAGE_URL "https://github.com/Luna-Productions/AvanT-framework"
   LANGUAGES CXX
