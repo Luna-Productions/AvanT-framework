@@ -21,6 +21,7 @@ struct Options {
   std::string dtype = "uint64";
   unsigned matrix_size = 64;
   unsigned threads = 1;
+  unsigned warmup = 0;
   unsigned samples = 5;
   bool capabilities_only = false;
 };
@@ -117,18 +118,32 @@ int run(const Options& options) {
             << ",\"matrix_size\":" << options.matrix_size
             << ",\"requested_threads\":" << options.threads
             << ",\"threads\":" << threads
+            << ",\"warmup\":" << options.warmup
             << ",\"memory_bytes\":" << memory_bytes
             << ",\"samples\":[";
 
-  bool first = true;
-  for (unsigned sample = 0; sample < options.samples; ++sample) {
+  auto execute = [&]() {
     avant::DeviceExecutionRequest request;
     request.operation = options.operation;
     request.dtype = options.dtype;
     request.matrix_size = options.matrix_size;
     request.threads = threads;
     request.timeout_ms = 0;
-    auto report = avant::ahr::execute_machine(build.value(), request);
+    return avant::ahr::execute_machine(build.value(), request);
+  };
+
+  for (unsigned warmup = 0; warmup < options.warmup; ++warmup) {
+    auto report = execute();
+    if (!report.ok()) {
+      std::cerr << "benchmark: warm-up execution failed: "
+                << report.status().to_string() << "\n";
+      return 4;
+    }
+  }
+
+  bool first = true;
+  for (unsigned sample = 0; sample < options.samples; ++sample) {
+    auto report = execute();
     if (!report.ok()) {
       std::cerr << "benchmark: execution failed: "
                 << report.status().to_string() << "\n";
@@ -166,6 +181,8 @@ int main(int argc, char** argv) {
           static_cast<unsigned>(std::stoul(next("--matrix-size")));
     } else if (arg == "--threads") {
       options.threads = static_cast<unsigned>(std::stoul(next("--threads")));
+    } else if (arg == "--warmup") {
+      options.warmup = static_cast<unsigned>(std::stoul(next("--warmup")));
     } else if (arg == "--samples") {
       options.samples = static_cast<unsigned>(std::stoul(next("--samples")));
     } else if (arg == "--capabilities") {
@@ -173,8 +190,8 @@ int main(int argc, char** argv) {
     } else if (arg == "--help" || arg == "-h") {
       std::cout
           << "usage: avant_bench [--operation NAME] [--dtype NAME]\n"
-             "                   [--matrix-size N] [--threads N] [--samples N]\n"
-             "                   [--capabilities]\n";
+             "                   [--matrix-size N] [--threads N]\n"
+             "                   [--warmup N] [--samples N] [--capabilities]\n";
       return 0;
     } else {
       std::cerr << "benchmark: unknown option " << arg << "\n";

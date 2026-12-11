@@ -42,7 +42,7 @@ post-`1.0` backends, not reasons to hide the CPU path behind a placeholder.
 | Thread safety and lifetime | Partially audited | Registry snapshot, RAII ownership, atomic runtime state | Race tests and stress tests |
 | Resource limits | Pass | Matrix, alignment, timeout and allocation limits | Fuzz malformed documents at scale |
 | Distribution | Partial | Native archives, Python wheel, release manifest, language source packages, configured binding CI jobs | Signatures, SBOM, ARM64 artifacts, installed C ABI test on macOS/Windows, published language packages |
-| Performance evidence | Partial | `benchmarks/run.sh`, raw per-sample JSON, median summary and report fields | Variance study and published baseline per platform |
+| Performance evidence | Partial | `benchmarks/run.sh`, raw per-sample JSON, median summary and report fields; published Linux x86_64 baseline with 3 runs and 15 samples per case | macOS/Windows/ARM64 baselines and variance across named hosts |
 | Security posture | Incomplete | Fail-closed parsing, no secrets in reports | Threat model, untrusted-input limits, fuzzing |
 | Documentation truthfulness | Pass for 0.4.0 | Status tables, limitations, readiness gate | Re-audit every release |
 
@@ -64,10 +64,12 @@ post-`1.0` backends, not reasons to hide the CPU path behind a placeholder.
 4. **Freeze `v1` contract meaning.** Add golden fixtures for every report and a
    compatibility test that rejects a removed required field while accepting an
    unknown additive field.
-5. **Establish performance evidence.** Run `benchmarks/run.sh` on each supported
-   platform, study variance, and publish baselines with compiler, build type,
-   CPU, memory, thread count, warm-up and sample count. Do not publish a
-   single-run number as a guarantee.
+5. **Establish performance evidence.** A Linux x86_64 baseline now exists with
+   raw samples and a defined reference suite. Run the same suite on each
+   supported platform, study variance across hosts, and publish baselines with
+   compiler, build type, CPU, memory, thread count, warm-up and sample count.
+   Do not publish a single-run number as a guarantee and do not propose a
+   target ratio from one host.
 6. **Complete distribution trust.** Produce Linux/macOS/Windows archives,
    checksums, SBOM and signatures. Verify install, update, downgrade and removal
    on each supported platform.

@@ -1,0 +1,62 @@
+{
+  "schema": "avant.capabilities/v1",
+  "generated_at": "2026-12-11T00:29:41Z",
+  "host": {
+    "os": "linux",
+    "architecture": "x86_64"
+  },
+  "cpu": {
+    "logical_cores": 4,
+    "affinity_cores": 4,
+    "effective_cpu_cores": 4,
+    "cpu_quota_limited": false,
+    "cpu_quota_us": 0,
+    "cpu_period_us": 0,
+    "cpu_limit_source": "sched_getaffinity",
+    "affinity_source": "sched_getaffinity",
+    "features": ["sse2", "fma", "avx", "aes", "avx2", "avx512f", "bmi2", "sha_ni"],
+    "feature_source": "cpuid",
+    "host_memory": {
+      "total_bytes": 16767217664,
+      "available_bytes": 14369701888,
+      "total_known": true,
+      "available_known": true,
+      "effective_total_bytes": 16767217664,
+      "effective_available_bytes": 14369701888,
+      "memory_limited": false,
+      "current_usage_bytes": 0,
+      "usage_known": false,
+      "limit_source": "host"
+    }
+  },
+  "gpus": {
+  "schema": "avant.hardware-gpu/v1",
+  "generated_at": "2026-12-11T00:29:41Z",
+  "os": "linux",
+  "source": "linux-sysfs-none",
+  "count": 0,
+  "physical_gpus": [
+  ],
+  "limitations": ["No physical display controller was discovered in the supplied sysfs tree.", "VRAM is reported only when the kernel driver exposes it; an unknown VRAM size is never replaced with host RAM.", "Physical GPU discovery does not imply GPU execution. AvanT has no CUDA, HIP, Vulkan, SYCL or passthrough backend in this milestone."]
+}
+,
+  "backends": [
+    {
+      "id": "cpu",
+      "available": true,
+      "detail": "Host CPU discovery and the deterministic cpu-matmul runtime are available."
+    },
+    {
+      "id": "cpu-kernel",
+      "available": true,
+      "detail": "Host CPU tensor kernels are available for 20 registered operations. Execution is software on a CPU, not GPU acceleration."
+    },
+    {
+      "id": "gpu",
+      "available": false,
+      "detail": "No physical display controller was discovered. No GPU execution backend is compiled in this build."
+    }
+  ],
+  "limitations": ["This report separates physical host capacity from effective process/container capacity.", "Host RAM is not device VRAM and is never reported as VRAM.", "Pinned, unified and peer memory domains are not implemented.", "No simulated or virtual capacity is included.", "Physical GPUs may be discovered, but no GPU execution, device-memory allocation, profiler or distributed execution backend is implemented in this milestone.", "CPU tensor kernels are scalar C++ loops; no vendor math library or generated accelerator code is used."]
+}
+

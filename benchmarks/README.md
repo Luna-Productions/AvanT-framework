@@ -29,18 +29,20 @@ cmake --build build/release --target avant_bench
 ./benchmarks/run.sh
 ```
 
-Override the binary, sample count, thread count or matrix sizes:
+Override the binary, sample count, warm-up count, thread count or matrix sizes:
 
 ```bash
 AVANT_BENCH_BIN=./build/dev/avant_bench \
 AVANT_BENCH_SAMPLES=3 \
+AVANT_BENCH_WARMUP=1 \
 AVANT_BENCH_THREADS=2 \
 AVANT_BENCH_SIZES="64 128" \
 ./benchmarks/run.sh benchmarks/results/local-dev
 ```
 
-Results are written under `benchmarks/results/`, which is ignored by git. Commit
-only the harness, not machine-specific results.
+Exploratory results are written under `benchmarks/results/`, which is ignored
+by git. Published reference results live under `benchmarks/reference/` and are
+committed with their environment and raw samples.
 
 ## Cases
 
@@ -53,9 +55,16 @@ only the harness, not machine-specific results.
 | `reduce_sum` / `f64` | AHNR CPU machine | Reduction unit path |
 | `transpose` / `f64` | AHNR CPU machine | Transform unit path |
 
-Each case runs at the configured sizes (default `64`, `128`, `256`). The first
-sample is not discarded automatically; use a separate warm-up run or increase
-`AVANT_BENCH_SAMPLES` when comparing changes.
+Each case runs at the configured sizes (default `64`, `128`, `256`).
+`AVANT_BENCH_WARMUP` executes that many unrecorded warm-up samples before the
+measured samples; the default is `0`. Use a non-zero warm-up when comparing
+changes.
+
+The first published reference baseline is in
+[reference/README.md](reference/README.md), with committed raw per-sample JSON
+and per-run summaries. It defines a fixed 128-element workload suite, a named
+host, warm-up, sample count and run count. No target ratio is proposed from one
+host.
 
 ## Interpretation rules
 
