@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <future>
 #include <iostream>
@@ -33,6 +34,7 @@
 #include "avant/hardware/capabilities.hpp"
 #include "avant/hardware/cgroup.hpp"
 #include "avant/hardware/cpu.hpp"
+#include "avant/hardware/gpu.hpp"
 #include "avant/memory/host_memory.hpp"
 #include "avant/runtime/execution.hpp"
 #include "avant/runtime/reservation.hpp"
@@ -177,6 +179,12 @@ void test_cpu_and_capabilities() {
          "effective CPU is positive and bounded by logical CPU");
   expect(!info.architecture.empty() && !info.cpu_limit_source.empty(),
          "CPU reports architecture and limit provenance");
+  expect(!info.feature_source.empty(),
+         "CPU feature discovery records its provenance");
+#if defined(__x86_64__) || defined(__i386__)
+  expect(avant::has_cpu_feature(info, "sse2"),
+         "x86 CPU discovery reports SSE2");
+#endif
   expect(info.host_memory.total_known &&
              info.host_memory.total_bytes > 0,
          "host memory total is known");
@@ -202,10 +210,68 @@ void test_cpu_and_capabilities() {
          "capability JSON exposes effective CPU");
   expect(json.find("\"effective_available_bytes\"") != std::string::npos,
          "capability JSON exposes effective memory");
+  expect(json.find("\"features\"") != std::string::npos &&
+             json.find("\"feature_source\"") != std::string::npos,
+         "capability JSON exposes CPU features and provenance");
   expect(json.find("\"available\": false") != std::string::npos,
          "capability JSON does not claim an unavailable backend");
   expect(json.find("VRAM") != std::string::npos,
          "capability JSON explains the VRAM boundary");
+  expect(json.find("\"gpus\"") != std::string::npos &&
+             json.find("avant.hardware-gpu/v1") != std::string::npos,
+         "capability JSON includes the physical GPU report");
+  expect(avant::json::parse(json).ok(),
+         "capability JSON with the GPU report parses");
+}
+
+void test_physical_gpu_discovery() {
+#if defined(__linux__)
+  namespace fs = std::filesystem;
+  const fs::path root =
+      fs::temp_directory_path() / "avant-gpu-discovery-test";
+  std::error_code error;
+  fs::remove_all(root, error);
+  const fs::path device = root / "bus" / "pci" / "devices" / "0000:01:00.0";
+  fs::create_directories(device, error);
+  expect(!error, "temporary sysfs device directory is created");
+  auto write = [&](const fs::path& path, std::string_view text) {
+    std::ofstream file(path);
+    file << text;
+  };
+  write(device / "vendor", "0x10de\n");
+  write(device / "device", "0x2684\n");
+  write(device / "class", "0x030000\n");
+  write(device / "mem_info_vram_total", "8589934592\n");
+
+  auto report = avant::discover_gpus_at(root.string());
+  expect(report.ok(), "physical GPU discovery parses a sysfs tree");
+  if (report.ok()) {
+    expect(report.value().physical_gpus.size() == 1,
+           "one physical display controller is discovered");
+    const auto& gpu = report.value().physical_gpus.front();
+    expect(gpu.id == "gpu:pci:0000:01:00.0",
+           "GPU id uses the PCI address");
+    expect(gpu.vendor_id == "0x10de" && gpu.device_id == "0x2684",
+           "GPU vendor and device identifiers are preserved");
+    expect(gpu.vram_known && gpu.vram_bytes == 8589934592ull,
+           "driver-exposed VRAM is reported separately");
+    expect(gpu.provenance == "physical",
+           "discovered GPU keeps physical provenance");
+    const std::string json = avant::to_json(report.value());
+    expect(avant::json::parse(json).ok(), "GPU report JSON parses");
+    expect(json.find("\"executable\": false") != std::string::npos,
+           "GPU discovery never claims an execution backend");
+  }
+
+  fs::remove_all(root, error);
+  auto empty = avant::discover_gpus_at(root.string());
+  expect(!empty.ok() || empty.value().physical_gpus.empty(),
+         "a missing sysfs tree is not turned into a fake GPU");
+#else
+  auto report = avant::discover_gpus();
+  expect(report.ok() && report.value().physical_gpus.empty(),
+         "non-Linux GPU discovery reports no synthetic device");
+#endif
 }
 
 void test_fabric() {
@@ -747,6 +813,12 @@ void test_artificial_devices() {
   const auto& value = report.value();
   expect(value.schema == avant::kDeviceSchema,
          "device report uses avant.device/v1");
+  const std::string device_json = avant::to_json(value);
+  expect(avant::json::parse(device_json).ok(),
+         "device report JSON parses");
+  expect(device_json.find("\"gpus\"") != std::string::npos &&
+             device_json.find("avant.hardware-gpu/v1") != std::string::npos,
+         "device report includes physical GPU discovery");
   const avant::ArtificialDevice* cpu = nullptr;
   const avant::ArtificialDevice* gpu = nullptr;
   for (const auto& device : value.devices) {
@@ -2376,6 +2448,38 @@ void test_ahr_engine() {
   expect(spec_json.find("avant.ahr/v1") != std::string::npos,
          "AHNR spec serializes its schema");
 
+  avant::CpuInfo zero_quota;
+  zero_quota.architecture = "test";
+  zero_quota.logical_cores = 4;
+  zero_quota.affinity_cores = 4;
+  zero_quota.effective_cores = 0.0;
+  zero_quota.cpu_quota_limited = true;
+  zero_quota.cpu_limit_source = "test-cgroup";
+  zero_quota.host_memory.total_known = true;
+  zero_quota.host_memory.available_known = true;
+  zero_quota.host_memory.total_bytes = 1024ULL * 1024ULL * 1024ULL;
+  zero_quota.host_memory.available_bytes = 1024ULL * 1024ULL * 1024ULL;
+  zero_quota.host_memory.effective_total_bytes = 1024ULL * 1024ULL * 1024ULL;
+  zero_quota.host_memory.effective_available_bytes =
+      1024ULL * 1024ULL * 1024ULL;
+  avant::ahr::MachineSpec zero_quota_spec;
+  zero_quota_spec.id = "ahr:zero-quota";
+  zero_quota_spec.cpu_units.push_back(avant::ahr::CpuUnitSpec{});
+  zero_quota_spec.memory_spaces.push_back(avant::ahr::MemorySpaceSpec{});
+  zero_quota_spec.memory_spaces.front().bytes = 1024ULL * 1024ULL;
+  auto zero_quota_report =
+      avant::ahr::validate_machine_spec(zero_quota_spec, zero_quota);
+  expect(zero_quota_report.ok() && !zero_quota_report.value().valid,
+         "AHNR rejects a zero effective CPU quota");
+  if (zero_quota_report.ok()) {
+    bool quota_error = false;
+    for (const auto& error : zero_quota_report.value().errors) {
+      quota_error = quota_error || error.code == "host.cpu_unknown";
+    }
+    expect(quota_error,
+           "AHNR zero-quota rejection names the measured CPU capacity");
+  }
+
   std::string measured_text = machine_text;
   const std::string declared = "\"provenance\": \"declared\"";
   measured_text.replace(measured_text.find(declared), declared.size(),
@@ -2562,6 +2666,24 @@ void test_ahr_engine() {
           avant::ahr::execute_machine(overcommit_build.value(), request);
       expect(execution.ok() && execution.value().succeeded,
              "overcommitted machine executes within backed limits");
+      if (execution.ok()) {
+#if defined(__linux__)
+        expect(execution.value().peak_rss_bytes > 0,
+               "AHNR execution reports measured peak RSS");
+#endif
+        expect(execution.value().memory_domain == "host_ram",
+               "AHNR execution reports its host memory domain");
+        expect(!execution.value().reservation_acquired,
+               "AHNR graph execution does not claim a reservation it did not "
+               "acquire");
+        bool advisory = false;
+        for (const auto& warning : execution.value().warnings) {
+          advisory =
+              advisory || warning.find("advisory") != std::string::npos;
+        }
+        expect(advisory,
+               "AHNR execution explains the advisory reservation state");
+      }
     }
   }
 
@@ -2695,7 +2817,7 @@ void test_ahr_engine() {
 void test_capi() {
   expect(avant_capi_abi_version() == AVANT_CAPI_ABI_VERSION,
          "C ABI version is exposed");
-  expect(std::string(avant_capi_version_string()) == "0.4.0",
+  expect(std::string(avant_capi_version_string()) == "0.5.0",
          "C ABI exposes the engine version");
 
   avant_error version_error{};
@@ -2736,6 +2858,9 @@ void test_capi() {
          "C ABI reports measured available memory");
   expect((capabilities.flags & AVANT_CAPABILITY_CPU) != 0,
          "C ABI reports the CPU capability");
+  expect((capabilities.physical_gpu_count > 0) ==
+             ((capabilities.flags & AVANT_CAPABILITY_PHYSICAL_GPU) != 0),
+         "C ABI GPU count and capability flag agree");
 
   avant_capabilities mismatched{};
   mismatched.struct_size = sizeof(mismatched);
@@ -2885,6 +3010,18 @@ void test_capi() {
   }
   avant_engine_destroy(engine);
 
+  char* stale_json = nullptr;
+  expect(avant_engine_capabilities_json(engine, &stale_json, &error) ==
+             AVANT_STATUS_INVALID_ARGUMENT,
+         "C ABI rejects a destroyed engine handle without dereferencing it");
+  expect(stale_json == nullptr,
+         "C ABI leaves no JSON for a destroyed engine handle");
+  expect(avant_machine_report_json(machine, &stale_json, &error) ==
+             AVANT_STATUS_INVALID_ARGUMENT,
+         "C ABI rejects a destroyed machine handle without dereferencing it");
+  expect(stale_json == nullptr,
+         "C ABI leaves no JSON for a destroyed machine handle");
+
   avant_error null_error{};
   null_error.struct_size = sizeof(null_error);
   null_error.abi_version = AVANT_CAPI_ABI_VERSION;
@@ -2907,6 +3044,7 @@ int main() {
   test_json();
   test_cgroup_parsing();
   test_cpu_and_capabilities();
+  test_physical_gpu_discovery();
   test_fabric();
   test_artificial_hardware();
   test_artificial_devices();

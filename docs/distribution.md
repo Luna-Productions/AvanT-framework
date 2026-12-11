@@ -16,7 +16,7 @@ consume the native archive; they are not published release artifacts yet.
 | `SHA256SUMS` | SHA-256 of every release artifact | Generated at publish time |
 | `release-manifest.json` | `avant.release/v1` machine-readable manifest | Generated at publish time |
 
-There is no `avant` executable, CLI launcher or `install.sh` in the 0.4.0
+There is no `avant` executable, CLI launcher or `install.sh` in the 0.5.0
 release surface. The TypeScript package is a library binding, not a CLI.
 
 ## 2. Platform matrix
@@ -28,9 +28,12 @@ release surface. The TypeScript package is a library binding, not a CLI.
 | macOS x86_64 | Yes | Yes | No | Source packages, not runtime-verified | CI build and test |
 | macOS ARM64 | Yes | Yes | No | Source packages, not runtime-verified | CI build and test |
 | Windows x86_64 | Yes | Yes | No | Source packages, not runtime-verified | CI build and test |
+| Android arm64-v8a | No | Cross-build only | No | Not built | Feasibility cross-build only |
 
 Linux ARM64 remains in the compatibility plan. musl/Alpine, Windows ARM64,
-Android and Termux are not supported.
+Android and Termux are not supported. See
+[android-portability.md](android-portability.md) for the cross-build evidence
+and the unverified runtime items.
 
 ## 3. Native archive layout
 

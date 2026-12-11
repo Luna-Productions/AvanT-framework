@@ -43,12 +43,6 @@ std::string supported_frameworks() {
   return result;
 }
 
-double effective_cpu_cores(const CpuInfo& cpu) {
-  return cpu.effective_cores > 0.0 || cpu.cpu_quota_limited
-             ? cpu.effective_cores
-             : static_cast<double>(cpu.logical_cores);
-}
-
 }  // namespace
 
 Result<PlanDecision> plan(const ResourceRequest& request, const CpuInfo& cpu) {

@@ -1,10 +1,14 @@
 # AvanT architecture
 
-**Status:** `0.4.0` introduces the AHNR engine, the `avant.ahr/v1` machine
-contract and the versioned C ABI for Angius. The measured host discovery,
-host-memory engine, construction compiler, tensor compute engine and
-experimental evolution engine are preserved. Physical GPU, storage backing,
-distributed capacity and a local daemon remain unavailable or proposed.
+**Status:** `0.5.0` is the current release. The 0.4.0 baseline introduced the
+AHNR engine, the `avant.ahr/v1` machine contract and the versioned C ABI for
+Angius. `0.5.0` adds effective CPU-quota handling, deterministic validation,
+measured peak-RSS/thread-utilization evidence, C ABI handle-registry hardening,
+Android arm64 cross-build evidence and a published CPU reference baseline. The
+measured host discovery, host-memory engine, construction compiler, tensor
+compute engine and experimental evolution engine are preserved. Physical GPU
+discovery is implemented as a read-only report on Linux; GPU execution, storage
+backing, distributed capacity and a local daemon remain unavailable or proposed.
 
 ## 1. Identity
 
@@ -44,10 +48,10 @@ flowchart LR
 
 ## 2. Module map
 
-| Module | Responsibility | Depends on | 0.4.0 status |
+| Module | Responsibility | Depends on | 0.5.0 status |
 | --- | --- | --- | --- |
 | `core` | Status, `Result<T>`, JSON, time and version primitives | Nothing | Implemented |
-| `hardware` | Measured physical CPU, affinity, cgroup and host-memory discovery | `core` | Implemented on Linux/macOS/Windows; peak RSS is Linux-only |
+| `hardware` | Measured physical CPU, CPU features, affinity, cgroup, host-memory and physical GPU discovery | `core` | Implemented on Linux/macOS/Windows; GPU discovery is Linux-only and read-only |
 | `memory` | Host allocation, alignment, current/peak accounting | `core` | Host domain implemented; other domains unavailable |
 | `scheduler` | Operation registry, request documents and advisory feasibility | `core`, `hardware` | Implemented as advisory planning |
 | `fabric` | Logical capacity pools and memory domains over measured capacity | `core`, `hardware` | Implemented as a measured report |
@@ -178,7 +182,8 @@ invoke an AvanT subprocess or parse CLI output; the CLI has been discontinued.
 
 | Contract | Status | Purpose |
 | --- | --- | --- |
-| `avant.capabilities/v1` | Implemented | Measured host capabilities |
+| `avant.capabilities/v1` | Implemented | Measured host capabilities, including CPU features and physical GPU summary |
+| `avant.hardware-gpu/v1` | Implemented on Linux | Read-only physical GPU inventory; never a VRAM or execution claim |
 | `avant.fabric/v1` | Implemented | Logical pools over measured capacity |
 | `avant.device/v1` | Implemented | Artificial device model |
 | `avant.profile/v1` | Implemented | Hardware profiles |

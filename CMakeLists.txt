@@ -1,11 +1,13 @@
 cmake_minimum_required(VERSION 3.20...4.5)
 
 project(AvanT
-  VERSION 0.4.0
+  VERSION 0.5.0
   DESCRIPTION "The AHNR artificial hardware engine of the Luna Productions ecosystem"
   HOMEPAGE_URL "https://github.com/Luna-Productions/AvanT-framework"
   LANGUAGES CXX
 )
+
+set(AVANT_CAPI_ABI_VERSION 1)
 
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
@@ -58,6 +60,7 @@ avant_set_warnings(avant_core)
 add_library(avant_hardware
   src/hardware/cgroup.cpp
   src/hardware/cpu.cpp
+  src/hardware/gpu.cpp
   src/hardware/capabilities.cpp
 )
 add_library(AvanT::hardware ALIAS avant_hardware)
@@ -178,7 +181,7 @@ if(AVANT_BUILD_CAPI)
     EXPORT_NAME capi
     OUTPUT_NAME avant
     VERSION ${PROJECT_VERSION}
-    SOVERSION ${PROJECT_VERSION_MAJOR}
+    SOVERSION ${AVANT_CAPI_ABI_VERSION}
   )
   target_compile_definitions(avant_capi
     PRIVATE AVANT_CAPI_BUILD AVANT_CAPI_SHARED

@@ -73,6 +73,10 @@ remain. Consumers that ignore unknown fields keep working.
 - `ReservationLease` releases on success, failure, cancellation and timeout;
 - it is **not** a machine-wide lease and must not be advertised as one.
 
+The legacy `Runtime::execute` path acquires this lease. The tensor-graph path
+does not; its report says `reservation.acquired: false` and emits an advisory
+warning instead of claiming a reservation.
+
 A future node daemon may provide an authoritative shared reservation service.
 
 ## 6. API

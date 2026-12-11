@@ -37,6 +37,24 @@
         "AVANT_BUILD_PYTHON": "ON",
         "AVANT_INSTALL_NATIVE": "OFF"
       }
+    },
+    {
+      "name": "android-arm64",
+      "displayName": "Android arm64-v8a (cross-build only)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/android-arm64",
+      "toolchainFile": "$env{ANDROID_NDK_HOME}/build/cmake/android.toolchain.cmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "ANDROID_ABI": "arm64-v8a",
+        "ANDROID_PLATFORM": "android-29",
+        "ANDROID_STL": "c++_shared",
+        "AVANT_BUILD_CAPI": "ON",
+        "AVANT_BUILD_TESTS": "OFF",
+        "AVANT_BUILD_PYTHON": "OFF",
+        "AVANT_BUILD_BENCHMARKS": "OFF",
+        "AVANT_INSTALL_NATIVE": "OFF"
+      }
     }
   ],
   "buildPresets": [
@@ -51,6 +69,10 @@
     {
       "name": "python",
       "configurePreset": "python"
+    },
+    {
+      "name": "android-arm64",
+      "configurePreset": "android-arm64"
     }
   ],
   "testPresets": [

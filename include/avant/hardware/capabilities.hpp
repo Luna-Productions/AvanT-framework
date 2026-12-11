@@ -8,6 +8,7 @@
 
 #include "avant/core/result.hpp"
 #include "avant/hardware/cpu.hpp"
+#include "avant/hardware/gpu.hpp"
 
 namespace avant {
 
@@ -23,6 +24,7 @@ struct CapabilityReport {
   std::string os;
   std::string architecture;
   CpuInfo cpu;
+  GpuReport gpus;
   std::vector<BackendCapability> backends;
   std::vector<std::string> limitations;
 };

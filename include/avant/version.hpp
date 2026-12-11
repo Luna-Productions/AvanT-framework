@@ -8,9 +8,9 @@
 namespace avant {
 
 inline constexpr int kVersionMajor = 0;
-inline constexpr int kVersionMinor = 4;
+inline constexpr int kVersionMinor = 5;
 inline constexpr int kVersionPatch = 0;
-inline constexpr std::string_view kVersion = "0.4.0";
+inline constexpr std::string_view kVersion = "0.5.0";
 
 // External contract identifiers. Bump the major part only for breaking changes.
 inline constexpr std::string_view kVersionSchema = "avant.version/v1";

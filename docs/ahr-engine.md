@@ -151,6 +151,18 @@ The validation report keeps capacity, execution and overcommit sections separate
 - `unavailable` is configured minus backed.
 - `execution` names the real backend and whether it is software emulation.
 
+Execution reports `avant.workload-execution/v1` or `avant.execution/v1` with
+measured `working_set_bytes`, `peak_rss_bytes` (Linux; `0` when unmeasurable),
+`thread_utilization_percent`, `memory_domain`, and the reservation state. The
+tensor-graph path does not acquire a host reservation, so it reports
+`reservation.acquired: false` and an advisory warning. It never reports an
+unmeasured allocation as a reservation.
+
+The engine uses the effective CPU capacity, not the host's logical core count,
+to bound worker threads. A zero or unknown effective CPU quota is rejected with
+`host.cpu_unknown`; a fractional quota below one core permits one worker thread
+and reports the fraction separately.
+
 ## 4. Validation rules
 
 The engine rejects a machine when:
@@ -166,7 +178,8 @@ The engine rejects a machine when:
 - an interconnect mechanism, synchronization mode or endpoint is unsupported;
 - a queue policy is not `fifo`;
 - scheduling or isolation is not implemented;
-- the measured host cannot back the requested worker threads.
+- the measured host cannot back the requested worker threads;
+- the measured effective CPU capacity is zero or unknown.
 
 A rejected build still returns a full report with error codes and capacity
 accounting.

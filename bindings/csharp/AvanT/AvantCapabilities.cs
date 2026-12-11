@@ -17,6 +17,7 @@ public struct AvantCapabilities
     public ulong MemoryAvailableBytes;
     public uint BackendCount;
     public uint Flags;
+    public uint PhysicalGpuCount;
 
     public readonly bool HasCpu => (Flags & 1) != 0;
     public readonly bool HasSoftwareGpu => (Flags & 2) != 0;

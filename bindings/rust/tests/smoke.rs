@@ -32,10 +32,13 @@ fn engine_reports_measured_capabilities() {
     let capabilities = engine.capabilities().expect("capabilities");
     assert!(capabilities.logical_cores > 0);
     assert!(capabilities.has_cpu());
-    assert!(engine
-        .capabilities_json()
-        .unwrap()
-        .contains("avant.capabilities/v1"));
+    assert_eq!(
+        capabilities.has_physical_gpu(),
+        capabilities.physical_gpu_count > 0
+    );
+    let capabilities_json = engine.capabilities_json().unwrap();
+    assert!(capabilities_json.contains("avant.capabilities/v1"));
+    assert!(capabilities_json.contains("\"gpus\""));
     assert!(engine.devices_json().unwrap().contains("avant.device/v1"));
     assert!(version_json().unwrap().contains("avant.version/v1"));
 }

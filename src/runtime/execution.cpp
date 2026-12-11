@@ -38,16 +38,6 @@ std::uint64_t estimate_working_set(std::uint64_t matrix_size) {
   return kMatrixCount * matrix_size * matrix_size * kElementBytes;
 }
 
-std::uint64_t peak_rss_bytes() {
-#if defined(__linux__)
-  struct rusage usage {};
-  if (getrusage(RUSAGE_SELF, &usage) == 0) {
-    return static_cast<std::uint64_t>(usage.ru_maxrss) * 1024;
-  }
-#endif
-  return 0;
-}
-
 std::uint64_t cpu_time_us(std::clock_t start, std::clock_t finish) {
   if (start == static_cast<std::clock_t>(-1) ||
       finish == static_cast<std::clock_t>(-1) || finish < start) {
@@ -64,13 +54,6 @@ std::uint64_t checksum(const std::uint64_t* matrix, std::uint64_t count) {
     sum += matrix[index];
   }
   return sum;
-}
-
-double effective_cpu_cores(const CpuInfo& cpu) {
-  if (cpu.effective_cores > 0.0 || cpu.cpu_quota_limited) {
-    return cpu.effective_cores;
-  }
-  return static_cast<double>(cpu.logical_cores);
 }
 
 std::uint64_t effective_memory_bytes(const HostMemory& memory) {
@@ -95,6 +78,29 @@ const char* execution_state_name(ExecutionState state) noexcept {
       return "timed_out";
   }
   return "unknown";
+}
+
+std::uint64_t process_peak_rss_bytes() noexcept {
+#if defined(__linux__)
+  struct rusage usage {};
+  if (getrusage(RUSAGE_SELF, &usage) == 0) {
+    return static_cast<std::uint64_t>(usage.ru_maxrss) * 1024;
+  }
+#endif
+  return 0;
+}
+
+double execution_thread_utilization_percent(std::uint64_t cpu_time_us,
+                                            std::uint64_t wall_time_us,
+                                            unsigned threads) noexcept {
+  if (wall_time_us == 0 || threads == 0) {
+    return 0.0;
+  }
+  return std::min(
+      100.0,
+      (static_cast<double>(cpu_time_us) /
+       (static_cast<double>(wall_time_us) * static_cast<double>(threads))) *
+          100.0);
 }
 
 Result<Runtime> Runtime::create() {
@@ -353,13 +359,8 @@ Result<ExecutionReport> Runtime::execute(
                                                             wall_start)
           .count());
   const std::uint64_t cpu_us = cpu_time_us(cpu_start, cpu_finish);
-  const double utilization =
-      wall_us == 0
-          ? 0.0
-          : std::min(100.0, (static_cast<double>(cpu_us) /
-                             (static_cast<double>(wall_us) *
-                              static_cast<double>(request.threads))) *
-                                100.0);
+  const double utilization = execution_thread_utilization_percent(
+      cpu_us, wall_us, request.threads);
 
   const MemoryStats stats = memory_.stats();
   report.memory_current_bytes = stats.current_bytes;
@@ -367,7 +368,7 @@ Result<ExecutionReport> Runtime::execute(
   report.wall_time_us = wall_us;
   report.cpu_time_us = cpu_us;
   report.thread_utilization_percent = utilization;
-  report.peak_rss_bytes = peak_rss_bytes();
+  report.peak_rss_bytes = process_peak_rss_bytes();
   report.finished_at = utc_now_iso8601();
 
   if (internal.stop_requested()) {

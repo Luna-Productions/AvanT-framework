@@ -45,7 +45,12 @@ test('engine reports measured capabilities', () => {
     const capabilities = engine.capabilities();
     assert.ok(capabilities.logicalCores > 0);
     assert.equal(capabilities.hasCpu, true);
+    assert.equal(
+      capabilities.hasPhysicalGpu,
+      capabilities.physicalGpuCount > 0,
+    );
     assert.match(engine.capabilitiesJson(), /avant\.capabilities\/v1/);
+    assert.match(engine.capabilitiesJson(), /"gpus"/);
     assert.match(engine.devicesJson(), /avant\.device\/v1/);
   } finally {
     engine.dispose();

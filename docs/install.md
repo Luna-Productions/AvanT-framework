@@ -10,7 +10,7 @@ AvanT is a C++20 engine with these supported consumption paths:
 6. C# library (`LunaProductions.AvanT`, source-distributed).
 
 The discontinued `avant` command-line binary and its npm/shell installer are not
-part of the 0.4.0 distribution.
+part of the 0.5.0 distribution.
 
 ## 1. Build from source
 
@@ -177,6 +177,9 @@ AVANT_CAPI_LIB_DIR=/usr/local/lib \
 | Linux ARM64 (glibc) | Compatibility target | Compatibility target | Compatibility target | Compatibility target |
 | macOS x86_64 / ARM64 | CI build and test | CI build | Not yet built | Not yet runtime-verified |
 | Windows x86_64 | CI build and test | CI build | Not yet built | Not yet runtime-verified |
+| Android arm64-v8a | Cross-build only | Cross-build only | Not built | Not built |
 
 Unsupported platforms are not claimed. musl/Alpine, Windows ARM64 and
-Android/Termux are not currently supported.
+Android/Termux are not currently supported. The Android cross-build is recorded
+in [android-portability.md](android-portability.md); it is not a runtime
+support claim.

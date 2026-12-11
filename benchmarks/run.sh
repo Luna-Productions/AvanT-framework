@@ -11,6 +11,7 @@ set -eu
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 BENCH="${AVANT_BENCH_BIN:-$ROOT/build/release/avant_bench}"
 SAMPLES="${AVANT_BENCH_SAMPLES:-5}"
+WARMUP="${AVANT_BENCH_WARMUP:-0}"
 THREADS="${AVANT_BENCH_THREADS:-1}"
 SIZES="${AVANT_BENCH_SIZES:-64 128 256}"
 OUT="${1:-$ROOT/benchmarks/results/$(date -u +%Y%m%dT%H%M%SZ)}"
@@ -33,9 +34,12 @@ mkdir -p "$OUT/raw"
   printf 'git_commit=%s\n' "$(git -C "$ROOT" rev-parse HEAD 2>/dev/null || printf unknown)"
   printf 'git_dirty=%s\n' "$(git -C "$ROOT" status --porcelain 2>/dev/null | wc -l | tr -d ' ')"
   printf 'uname=%s\n' "$(uname -a 2>/dev/null || printf unknown)"
+  printf 'os_release=%s\n' "$(tr '\n' ' ' < /etc/os-release 2>/dev/null || printf unknown)"
+  printf 'cpu_model=%s\n' "$(awk -F: '/^model name/{gsub(/^[ \t]+/, "", $2); print $2; exit}' /proc/cpuinfo 2>/dev/null || printf unknown)"
   printf 'compiler=%s\n' "$(c++ --version 2>/dev/null | head -n 1 || printf unknown)"
   printf 'build=%s\n' "$BENCH"
   printf 'samples=%s\n' "$SAMPLES"
+  printf 'warmup=%s\n' "$WARMUP"
   printf 'requested_threads=%s\n' "$THREADS"
   printf 'sizes=%s\n' "$SIZES"
 } > "$OUT/environment.txt"
@@ -50,8 +54,8 @@ run_case() {
   raw="$OUT/raw/${label}.json"
 
   "$BENCH" --operation "$operation" --dtype "$dtype" \
-    --matrix-size "$size" --threads "$THREADS" --samples "$SAMPLES" \
-    > "$raw" || fail "case $label failed"
+    --matrix-size "$size" --threads "$THREADS" --warmup "$WARMUP" \
+    --samples "$SAMPLES" > "$raw" || fail "case $label failed"
 
   python3 - "$raw" "$OUT/samples.csv" <<'PY'
 import csv

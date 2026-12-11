@@ -14,6 +14,18 @@
 
 #include "avant/hardware/cgroup.hpp"
 
+#if (defined(__GNUC__) || defined(__clang__)) && \
+    (defined(__x86_64__) || defined(__i386__))
+#include <cpuid.h>
+#endif
+#if defined(__linux__) && defined(__aarch64__)
+#include <asm/hwcap.h>
+#include <sys/auxv.h>
+#endif
+#if defined(_MSC_VER) && (defined(_M_X64) || defined(_M_IX86))
+#include <intrin.h>
+#endif
+
 #if defined(__linux__)
 #include <sched.h>
 #include <sys/resource.h>
@@ -44,6 +56,139 @@ std::string architecture_name() {
   return "x86";
 #else
   return "unknown";
+#endif
+}
+
+void add_feature(CpuInfo& info, const char* name) {
+  info.features.emplace_back(name);
+}
+
+#if defined(__APPLE__)
+bool sysctl_flag(const char* name) {
+  int value = 0;
+  std::size_t size = sizeof(value);
+  return sysctlbyname(name, &value, &size, nullptr, 0) == 0 && value != 0;
+}
+#endif
+
+// Reports instruction-set features as exposed by the host. This is discovery
+// evidence, not a promise that every feature has an optimized AvanT kernel.
+void apply_cpu_features(CpuInfo& info) {
+#if (defined(__GNUC__) || defined(__clang__)) && \
+    (defined(__x86_64__) || defined(__i386__))
+  unsigned eax = 0;
+  unsigned ebx = 0;
+  unsigned ecx = 0;
+  unsigned edx = 0;
+  if (__get_cpuid(1, &eax, &ebx, &ecx, &edx) != 0) {
+    if ((edx & bit_SSE2) != 0) {
+      add_feature(info, "sse2");
+    }
+    if ((ecx & bit_FMA) != 0) {
+      add_feature(info, "fma");
+    }
+    if ((ecx & bit_AVX) != 0) {
+      add_feature(info, "avx");
+    }
+    if ((ecx & bit_AES) != 0) {
+      add_feature(info, "aes");
+    }
+  }
+  if (__get_cpuid_max(0, nullptr) >= 7 &&
+      __get_cpuid_count(7, 0, &eax, &ebx, &ecx, &edx) != 0) {
+    if ((ebx & bit_AVX2) != 0) {
+      add_feature(info, "avx2");
+    }
+    if ((ebx & bit_AVX512F) != 0) {
+      add_feature(info, "avx512f");
+    }
+    if ((ebx & bit_BMI2) != 0) {
+      add_feature(info, "bmi2");
+    }
+    if ((ebx & bit_SHA) != 0) {
+      add_feature(info, "sha_ni");
+    }
+  }
+  info.feature_source = "cpuid";
+#elif defined(_MSC_VER) && (defined(_M_X64) || defined(_M_IX86))
+  int registers[4] = {0, 0, 0, 0};
+  __cpuid(registers, 1);
+  if ((registers[3] & (1 << 26)) != 0) {
+    add_feature(info, "sse2");
+  }
+  if ((registers[2] & (1 << 12)) != 0) {
+    add_feature(info, "fma");
+  }
+  if ((registers[2] & (1 << 28)) != 0) {
+    add_feature(info, "avx");
+  }
+  if ((registers[2] & (1 << 25)) != 0) {
+    add_feature(info, "aes");
+  }
+  __cpuidex(registers, 7, 0);
+  if ((registers[1] & (1 << 5)) != 0) {
+    add_feature(info, "avx2");
+  }
+  if ((registers[1] & (1 << 16)) != 0) {
+    add_feature(info, "avx512f");
+  }
+  if ((registers[1] & (1 << 8)) != 0) {
+    add_feature(info, "bmi2");
+  }
+  if ((registers[1] & (1 << 29)) != 0) {
+    add_feature(info, "sha_ni");
+  }
+  info.feature_source = "cpuid";
+#elif defined(__linux__) && defined(__aarch64__)
+  const unsigned long capabilities = getauxval(AT_HWCAP);
+#ifdef HWCAP_ASIMD
+  if ((capabilities & HWCAP_ASIMD) != 0) {
+    add_feature(info, "asimd");
+  }
+#endif
+#ifdef HWCAP_NEON
+  if ((capabilities & HWCAP_NEON) != 0) {
+    add_feature(info, "neon");
+  }
+#endif
+#ifdef HWCAP_AES
+  if ((capabilities & HWCAP_AES) != 0) {
+    add_feature(info, "aes");
+  }
+#endif
+#ifdef HWCAP_SHA2
+  if ((capabilities & HWCAP_SHA2) != 0) {
+    add_feature(info, "sha2");
+  }
+#endif
+#ifdef HWCAP_SVE
+  if ((capabilities & HWCAP_SVE) != 0) {
+    add_feature(info, "sve");
+  }
+#endif
+  info.feature_source = "getauxval";
+#elif defined(__APPLE__) && defined(__aarch64__)
+  if (sysctl_flag("hw.optional.neon")) {
+    add_feature(info, "neon");
+  }
+  if (sysctl_flag("hw.optional.arm.FEAT_AES")) {
+    add_feature(info, "aes");
+  }
+  if (sysctl_flag("hw.optional.arm.FEAT_SHA2")) {
+    add_feature(info, "sha2");
+  }
+  if (sysctl_flag("hw.optional.arm.FEAT_SHA3")) {
+    add_feature(info, "sha3");
+  }
+  if (sysctl_flag("hw.optional.arm.FEAT_CRC32")) {
+    add_feature(info, "crc32");
+  }
+  if (sysctl_flag("hw.optional.arm.FEAT_DotProd")) {
+    add_feature(info, "dotprod");
+  }
+  info.feature_source = "sysctl";
+#else
+  info.feature_source = "unsupported";
 #endif
 }
 
@@ -315,6 +460,7 @@ Result<CpuInfo> discover_linux() {
   info.host_memory = *memory;
   info.host_memory.effective_total_bytes = info.host_memory.total_bytes;
   info.host_memory.effective_available_bytes = info.host_memory.available_bytes;
+  apply_cpu_features(info);
   info.affinity_cores = linux_affinity_cores(info.affinity_source);
   apply_cgroup_cpu(info);
   apply_cgroup_memory(info.host_memory);
@@ -354,6 +500,7 @@ Result<CpuInfo> discover_macos() {
   CpuInfo info;
   info.architecture = architecture_name();
   info.logical_cores = static_cast<unsigned>(*cores);
+  apply_cpu_features(info);
   info.affinity_cores = info.logical_cores;
   info.affinity_source = "host";
   info.host_memory.total_bytes = *total;
@@ -408,6 +555,7 @@ Result<CpuInfo> discover_windows() {
   CpuInfo info;
   info.architecture = architecture_name();
   info.logical_cores = static_cast<unsigned>(system_info.dwNumberOfProcessors);
+  apply_cpu_features(info);
   info.affinity_cores = info.logical_cores;
   info.affinity_source = "GetSystemInfo";
   info.host_memory.total_bytes = status.ullTotalPhys;

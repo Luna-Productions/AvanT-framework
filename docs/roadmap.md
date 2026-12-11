@@ -1,14 +1,17 @@
 # AvanT roadmap
 
-**Status:** `0.4.0` is implemented. Effective discovery, execution lifecycle,
-process-local reservations, the host-memory engine, the construction engine, the
-tensor compute engine and the experimental Architectural Evolution Engine are
-available. The 0.4.0 milestone adds the AHNR machine engine, the versioned C
-ABI for Angius and TypeScript, Rust and C# bindings. The active mission is
-artificial computational architecture construction. Planning contracts are
-implemented; external-platform integration is on hold and is not part of
-AvanT 1.0. GPU, distributed artificial capacity and later phases are proposed
-and require explicit architecture decisions. The path to a stable CPU reference
+**Status:** `0.5.0` is the current release. Effective discovery, execution
+lifecycle, process-local reservations, the host-memory engine, the construction
+engine, the tensor compute engine and the experimental Architectural Evolution
+Engine are available. The 0.4.0 baseline added the AHNR machine engine, the
+versioned C ABI for Angius and TypeScript, Rust and C# bindings. The 0.5.0
+increment adds effective CPU-quota handling, deterministic validation, measured
+execution evidence, C ABI handle hardening, Android cross-build evidence and a
+reproducible CPU reference baseline. The active mission is artificial
+computational architecture construction. Planning contracts are implemented;
+external-platform integration is on hold and is not part of AvanT 1.0. GPU,
+distributed artificial capacity and later phases are proposed and require
+explicit architecture decisions. The path to a stable CPU reference
 artificial-hardware implementation is tracked in
 [readiness-1.0.md](readiness-1.0.md).
 
@@ -66,7 +69,9 @@ repository.
 **Still open**
 
 - [ ] Linux ARM64 release artifacts.
-- [ ] Windows ARM64, Android and Termux.
+- [ ] Windows ARM64, Android and Termux. The Android arm64-v8a library has a
+  cross-build preset and cross-build evidence only; it is not a supported or
+  runtime-verified platform. See [android-portability.md](android-portability.md).
 - [ ] Native archive signatures/SBOM.
 - [ ] Published TypeScript, Rust and C# packages with bundled native assets.
 - [ ] Homebrew, apt, vcpkg or Conan packages after measured demand.
@@ -334,6 +339,11 @@ fixtures, signed distribution artifacts and a reproducible performance study.
 ## 5. Phase 3 — First GPU backend (CUDA proposed)
 
 **Goal:** discover a real NVIDIA GPU and execute a tested kernel through the backend contract.
+
+This GPU phase is separate from the 2026-12-11 Android host feasibility study.
+The Android cross-build evidence and unverified runtime items are recorded in
+[android-portability.md](android-portability.md); Android is not a supported
+platform and no GPU backend is claimed there.
 
 **Deliverables**
 

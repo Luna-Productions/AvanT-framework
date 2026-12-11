@@ -103,6 +103,7 @@ pub struct Capabilities {
     pub memory_available_bytes: u64,
     pub backend_count: u32,
     pub flags: u32,
+    pub physical_gpu_count: u32,
 }
 
 impl Capabilities {
@@ -175,6 +176,7 @@ mod ffi {
         pub memory_available_bytes: u64,
         pub backend_count: u32,
         pub flags: u32,
+        pub physical_gpu_count: u32,
     }
 
     impl AvantCapabilities {
@@ -189,6 +191,7 @@ mod ffi {
                 memory_available_bytes: 0,
                 backend_count: 0,
                 flags: 0,
+                physical_gpu_count: 0,
             }
         }
     }
@@ -377,6 +380,7 @@ impl Engine {
             memory_available_bytes: capabilities.memory_available_bytes,
             backend_count: capabilities.backend_count,
             flags: capabilities.flags,
+            physical_gpu_count: capabilities.physical_gpu_count,
         })
     }
 

@@ -207,6 +207,11 @@ struct ValidationReport {
 [[nodiscard]] Result<ValidationReport> validate_machine_spec(
     const MachineSpec& spec);
 
+// Deterministic host-snapshot variant used by tests and by callers that
+// already measured the host. Production callers should use the overload above.
+[[nodiscard]] Result<ValidationReport> validate_machine_spec(
+    const MachineSpec& spec, const CpuInfo& cpu);
+
 struct MachineBuildResult {
   std::string schema;
   std::string generated_at;

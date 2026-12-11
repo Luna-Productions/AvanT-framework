@@ -14,6 +14,8 @@ records for AvanT. Start with the document that matches your task.
 | [C ABI](c-abi.md) | Versioned native integration contract for Angius |
 | [Examples](../examples/README.md) | C++, C ABI and Python examples |
 | [Benchmarks](../benchmarks/README.md) | Reproducible CPU measurement harness |
+| [Performance evidence](performance.md) | Published baseline, methodology and target-ratio policy |
+| [Android portability](android-portability.md) | arm64-v8a cross-build evidence and unverified Android runtime items |
 
 ## AHNR engine
 

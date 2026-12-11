@@ -8,7 +8,7 @@
     <AssemblyName>AvanT</AssemblyName>
     <RootNamespace>AvanT</RootNamespace>
     <PackageId>LunaProductions.AvanT</PackageId>
-    <Version>0.4.0</Version>
+    <Version>0.5.0</Version>
     <Authors>Neko AI</Authors>
     <Company>Luna Productions</Company>
     <Description>P/Invoke bindings for the AvanT AHNR engine C ABI</Description>

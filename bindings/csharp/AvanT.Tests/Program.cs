@@ -34,7 +34,7 @@ if (!string.IsNullOrWhiteSpace(libraryDirectory))
 }
 
 Check(AvantNative.RuntimeAbiVersion == AvantNative.AbiVersion, "C ABI version matches");
-Check(AvantNative.VersionString == "0.4.0", "engine version is 0.4.0");
+Check(AvantNative.VersionString == "0.5.0", "engine version is 0.5.0");
 Check(AvantNative.VersionJson().Contains("avant.version/v1"), "version JSON schema");
 Check(AvantNative.StatusName(AvantStatus.Unsupported) == "unsupported", "status name");
 
@@ -42,7 +42,11 @@ using var engine = AvantEngine.Create();
 var capabilities = engine.GetCapabilities();
 Check(capabilities.LogicalCores > 0, "measured logical cores");
 Check(capabilities.HasCpu, "CPU capability flag");
+Check(
+    capabilities.HasPhysicalGpu == (capabilities.PhysicalGpuCount > 0),
+    "physical GPU count and capability flag agree");
 Check(engine.GetCapabilitiesJson().Contains("avant.capabilities/v1"), "capability JSON");
+Check(engine.GetCapabilitiesJson().Contains("\"gpus\""), "capability GPU discovery");
 Check(engine.GetDevicesJson().Contains("avant.device/v1"), "device JSON");
 
 var validation = engine.ValidateAhr(machineDocument);

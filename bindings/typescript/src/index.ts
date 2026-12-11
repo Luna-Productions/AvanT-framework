@@ -54,6 +54,7 @@ export interface AvantCapabilities {
   memoryTotalBytes: bigint;
   memoryAvailableBytes: bigint;
   backendCount: number;
+  physicalGpuCount: number;
   flags: number;
   hasCpu: boolean;
   hasSoftwareGpu: boolean;
@@ -93,6 +94,7 @@ const NativeCapabilities = koffi.struct('avant_capabilities', {
   memory_available_bytes: 'uint64_t',
   backend_count: 'uint32_t',
   flags: 'uint32_t',
+  physical_gpu_count: 'uint32_t',
 });
 
 const EngineHandle = koffi.opaque('avant_engine');
@@ -115,6 +117,7 @@ interface NativeCapabilitiesValue {
   memory_available_bytes: number | bigint;
   backend_count: number;
   flags: number;
+  physical_gpu_count: number;
 }
 
 interface NativeLibrary {
@@ -361,6 +364,7 @@ export class AvantEngine {
       memory_available_bytes: 0,
       backend_count: 0,
       flags: 0,
+      physical_gpu_count: 0,
     };
     const status = native().engineCapabilities(this.openHandle(), output, error);
     check(status, error, 'capabilities');
@@ -371,6 +375,7 @@ export class AvantEngine {
       memoryTotalBytes: takeBigInt(output.memory_total_bytes),
       memoryAvailableBytes: takeBigInt(output.memory_available_bytes),
       backendCount: output.backend_count,
+      physicalGpuCount: output.physical_gpu_count,
       flags: output.flags,
       hasCpu: (output.flags & 1) !== 0,
       hasSoftwareGpu: (output.flags & 2) !== 0,

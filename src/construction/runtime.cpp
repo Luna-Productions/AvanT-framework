@@ -288,11 +288,29 @@ ExecutionReport graph_execution_report(const DeviceExecutionRequest& request,
   report.memory_peak_bytes = graph.memory_peak_bytes;
   report.wall_time_us = graph.wall_time_us;
   report.cpu_time_us = graph.cpu_time_us;
+  report.thread_utilization_percent = execution_thread_utilization_percent(
+      graph.cpu_time_us, graph.wall_time_us, graph.threads);
+  report.peak_rss_bytes = process_peak_rss_bytes();
+  for (const auto& space : device.memory_spaces) {
+    if (space.id == graph.memory_space) {
+      report.memory_domain = space.domain;
+      break;
+    }
+  }
+  report.reasons = graph.reasons;
+  report.warnings = graph.warnings;
+  if (report.memory_domain.empty()) {
+    report.warnings.push_back(
+        "Graph execution did not expose a memory-space domain; the memory "
+        "domain is reported as unknown rather than guessed.");
+  }
+  report.warnings.push_back(
+      "Graph execution is advisory: it does not acquire a process-local "
+      "reservation. The compiled memory limit bounds allocations, but the "
+      "reservation fields remain false.");
   report.timeout_ms = graph.timeout_ms;
   report.timed_out = graph.state == ExecutionState::timed_out;
   report.cancelled = graph.state == ExecutionState::cancelled;
-  report.reasons = graph.reasons;
-  report.warnings = graph.warnings;
   for (const auto& output : graph.outputs) {
     report.checksum += output.checksum;
   }
@@ -389,7 +407,11 @@ Result<ExecutionReport> execute_device(
   backend_request.matrix_size = request.matrix_size;
   backend_request.threads = threads;
   backend_request.timeout_ms = request.timeout_ms;
-  backend_request.ram_bytes = memory->bytes;
+  // `memory->bytes` is a capacity limit, not the workload demand. Passing it
+  // as a backend reservation makes a machine backed to the full snapshot fail
+  // as soon as normal host memory use changes. Zero asks the backend to use
+  // its measured working-set estimate and current availability.
+  backend_request.ram_bytes = 0;
 
   auto report = backend.value()->execute(backend_request);
   if (!report.ok()) {

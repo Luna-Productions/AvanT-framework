@@ -36,6 +36,8 @@ void bind_discovery(py::module_& module) {
       .def_readonly("cpu_period_us", &CpuInfo::cpu_period_us)
       .def_readonly("cpu_limit_source", &CpuInfo::cpu_limit_source)
       .def_readonly("affinity_source", &CpuInfo::affinity_source)
+      .def_readonly("features", &CpuInfo::features)
+      .def_readonly("feature_source", &CpuInfo::feature_source)
       .def_property_readonly(
           "host_memory",
           [](const CpuInfo& info) { return info.host_memory; })
@@ -45,6 +47,37 @@ void bind_discovery(py::module_& module) {
                ", effective_cores=" + std::to_string(info.effective_cores) +
                ")";
       });
+
+  py::class_<PhysicalGpu>(module, "PhysicalGpu",
+                          "A physical display controller discovered on the "
+                          "host, without an execution backend claim.")
+      .def_readonly("id", &PhysicalGpu::id)
+      .def_readonly("pci_address", &PhysicalGpu::pci_address)
+      .def_readonly("vendor_id", &PhysicalGpu::vendor_id)
+      .def_readonly("device_id", &PhysicalGpu::device_id)
+      .def_readonly("class_code", &PhysicalGpu::class_code)
+      .def_readonly("driver", &PhysicalGpu::driver)
+      .def_readonly("render_node", &PhysicalGpu::render_node)
+      .def_readonly("vram_bytes", &PhysicalGpu::vram_bytes)
+      .def_readonly("vram_known", &PhysicalGpu::vram_known)
+      .def_readonly("provenance", &PhysicalGpu::provenance)
+      .def_readonly("detail", &PhysicalGpu::detail);
+
+  py::class_<GpuReport>(module, "GpuReport",
+                        "Measured physical GPU discovery report.")
+      .def_static(
+          "discover",
+          [] { return take(discover_gpus()); },
+          py::call_guard<py::gil_scoped_release>(),
+          "Discover physical display controllers without claiming a GPU "
+          "execution backend.")
+      .def_readonly("schema", &GpuReport::schema)
+      .def_readonly("generated_at", &GpuReport::generated_at)
+      .def_readonly("os", &GpuReport::os)
+      .def_readonly("source", &GpuReport::source)
+      .def_readonly("physical_gpus", &GpuReport::physical_gpus)
+      .def_readonly("limitations", &GpuReport::limitations)
+      .def("to_json", [](const GpuReport& report) { return to_json(report); });
 
   py::class_<BackendCapability>(module, "BackendCapability",
                                 "One measured execution backend.")
@@ -65,6 +98,7 @@ void bind_discovery(py::module_& module) {
       .def_readonly("architecture", &CapabilityReport::architecture)
       .def_property_readonly(
           "cpu", [](const CapabilityReport& report) { return report.cpu; })
+      .def_readonly("gpus", &CapabilityReport::gpus)
       .def_readonly("backends", &CapabilityReport::backends)
       .def_readonly("limitations", &CapabilityReport::limitations)
       .def("to_json", [](const CapabilityReport& report) {

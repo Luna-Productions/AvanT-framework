@@ -26,6 +26,9 @@ target_link_libraries(my_app PRIVATE AvanT::capi)
 - `avant_capi_version_string()` returns the engine version.
 - `avant_version_json()` returns `{"schema":"avant.version/v1","version":"..."}`.
 - Structures that may grow begin with `struct_size` and `abi_version`.
+- `avant_capabilities.physical_gpu_count` counts physical display controllers
+  discovered on the host. It does not expose VRAM and does not imply a GPU
+  execution backend.
 - The caller sets `struct_size = sizeof(struct)` and
   `abi_version = AVANT_CAPI_ABI_VERSION`.
 - The library writes only the fields that fit in `struct_size`.
@@ -40,8 +43,19 @@ target_link_libraries(my_app PRIVATE AvanT::capi)
 | `char*` returned through an out parameter | `avant_string_free()` |
 | `const char*` such as the version string | Do not free; static storage |
 
-Handles are opaque. A handle from another library instance or a destroyed handle
-is rejected by a magic-value check.
+Handles are opaque registry identifiers. The library never dereferences a
+caller-provided handle pointer. A destroyed or foreign handle is not found in
+the live-handle registry and returns `AVANT_STATUS_INVALID_ARGUMENT`. Handles
+are scoped to one loaded library instance; do not pass a handle to another
+process or another copy of `libavant`.
+
+The shared-library `SOVERSION` is the C ABI version (`1`), independent of the
+project release version. A consumer should verify `avant_capi_abi_version()`
+before using any other symbol.
+
+Handle destruction is not synchronized with concurrent calls on the same handle.
+Serialize `avant_engine_destroy()` and `avant_machine_destroy()` with any other
+operation that uses that handle. Distinct handles may be used concurrently.
 
 ## 4. Errors
 

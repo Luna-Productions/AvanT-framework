@@ -1,0 +1,7 @@
+label,operation,dtype,matrix_size,threads,samples,min_us,median_us,max_us
+attention-f64-128,attention,f64,128,4,15,1146,1165,1645
+layer_norm-f64-128,layer_norm,f64,128,4,15,413,436,475
+matmul-f64-128,matmul,f64,128,4,15,574,614,1216
+matmul-uint64-128,matmul,uint64,128,4,15,992,1006,1031
+reduce_sum-f64-128,reduce_sum,f64,128,4,15,371,392,481
+transpose-f64-128,transpose,f64,128,4,15,284,298,321
