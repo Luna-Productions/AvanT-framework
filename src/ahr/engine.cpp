@@ -425,10 +425,7 @@ Analysis analyze(const MachineSpec& spec, const CpuInfo& cpu) {
     add_error(analysis, "capacity.threads_overflow", "cpu.units",
               "Requested worker threads exceed the supported range.");
   }
-  double effective_cores = cpu.effective_cores;
-  if (!std::isfinite(effective_cores) || effective_cores <= 0.0) {
-    effective_cores = static_cast<double>(cpu.logical_cores);
-  }
+  const double effective_cores = avant::effective_cpu_cores(cpu);
   const unsigned physical_thread_limit =
       effective_cores <= 0.0
           ? 0
@@ -957,7 +954,12 @@ Result<ValidationReport> validate_machine_spec(const MachineSpec& spec) {
   if (!cpu.ok()) {
     return cpu.status();
   }
-  MachineBuildResult result = evaluate(spec, cpu.value());
+  return validate_machine_spec(spec, cpu.value());
+}
+
+Result<ValidationReport> validate_machine_spec(const MachineSpec& spec,
+                                                const CpuInfo& cpu) {
+  MachineBuildResult result = evaluate(spec, cpu);
   return result.validation;
 }
 

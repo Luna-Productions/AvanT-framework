@@ -2448,6 +2448,38 @@ void test_ahr_engine() {
   expect(spec_json.find("avant.ahr/v1") != std::string::npos,
          "AHNR spec serializes its schema");
 
+  avant::CpuInfo zero_quota;
+  zero_quota.architecture = "test";
+  zero_quota.logical_cores = 4;
+  zero_quota.affinity_cores = 4;
+  zero_quota.effective_cores = 0.0;
+  zero_quota.cpu_quota_limited = true;
+  zero_quota.cpu_limit_source = "test-cgroup";
+  zero_quota.host_memory.total_known = true;
+  zero_quota.host_memory.available_known = true;
+  zero_quota.host_memory.total_bytes = 1024ULL * 1024ULL * 1024ULL;
+  zero_quota.host_memory.available_bytes = 1024ULL * 1024ULL * 1024ULL;
+  zero_quota.host_memory.effective_total_bytes = 1024ULL * 1024ULL * 1024ULL;
+  zero_quota.host_memory.effective_available_bytes =
+      1024ULL * 1024ULL * 1024ULL;
+  avant::ahr::MachineSpec zero_quota_spec;
+  zero_quota_spec.id = "ahr:zero-quota";
+  zero_quota_spec.cpu_units.push_back(avant::ahr::CpuUnitSpec{});
+  zero_quota_spec.memory_spaces.push_back(avant::ahr::MemorySpaceSpec{});
+  zero_quota_spec.memory_spaces.front().bytes = 1024ULL * 1024ULL;
+  auto zero_quota_report =
+      avant::ahr::validate_machine_spec(zero_quota_spec, zero_quota);
+  expect(zero_quota_report.ok() && !zero_quota_report.value().valid,
+         "AHNR rejects a zero effective CPU quota");
+  if (zero_quota_report.ok()) {
+    bool quota_error = false;
+    for (const auto& error : zero_quota_report.value().errors) {
+      quota_error = quota_error || error.code == "host.cpu_unknown";
+    }
+    expect(quota_error,
+           "AHNR zero-quota rejection names the measured CPU capacity");
+  }
+
   std::string measured_text = machine_text;
   const std::string declared = "\"provenance\": \"declared\"";
   measured_text.replace(measured_text.find(declared), declared.size(),
@@ -2634,6 +2666,24 @@ void test_ahr_engine() {
           avant::ahr::execute_machine(overcommit_build.value(), request);
       expect(execution.ok() && execution.value().succeeded,
              "overcommitted machine executes within backed limits");
+      if (execution.ok()) {
+#if defined(__linux__)
+        expect(execution.value().peak_rss_bytes > 0,
+               "AHNR execution reports measured peak RSS");
+#endif
+        expect(execution.value().memory_domain == "host_ram",
+               "AHNR execution reports its host memory domain");
+        expect(!execution.value().reservation_acquired,
+               "AHNR graph execution does not claim a reservation it did not "
+               "acquire");
+        bool advisory = false;
+        for (const auto& warning : execution.value().warnings) {
+          advisory =
+              advisory || warning.find("advisory") != std::string::npos;
+        }
+        expect(advisory,
+               "AHNR execution explains the advisory reservation state");
+      }
     }
   }
 
@@ -2959,6 +3009,18 @@ void test_capi() {
     avant_machine_destroy(machine);
   }
   avant_engine_destroy(engine);
+
+  char* stale_json = nullptr;
+  expect(avant_engine_capabilities_json(engine, &stale_json, &error) ==
+             AVANT_STATUS_INVALID_ARGUMENT,
+         "C ABI rejects a destroyed engine handle without dereferencing it");
+  expect(stale_json == nullptr,
+         "C ABI leaves no JSON for a destroyed engine handle");
+  expect(avant_machine_report_json(machine, &stale_json, &error) ==
+             AVANT_STATUS_INVALID_ARGUMENT,
+         "C ABI rejects a destroyed machine handle without dereferencing it");
+  expect(stale_json == nullptr,
+         "C ABI leaves no JSON for a destroyed machine handle");
 
   avant_error null_error{};
   null_error.struct_size = sizeof(null_error);

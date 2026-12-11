@@ -194,11 +194,19 @@ class CpuMatmulBackend final : public ExecutionBackend {
     report.memory_peak_bytes = source.memory_peak_bytes;
     report.wall_time_us = source.wall_time_us;
     report.cpu_time_us = source.cpu_time_us;
+    report.thread_utilization_percent = execution_thread_utilization_percent(
+        source.cpu_time_us, source.wall_time_us, source.threads);
+    report.peak_rss_bytes = process_peak_rss_bytes();
+    report.memory_domain = "host_ram";
     report.timeout_ms = source.timeout_ms;
     report.timed_out = source.state == ExecutionState::timed_out;
     report.cancelled = source.state == ExecutionState::cancelled;
     report.reasons = source.reasons;
     report.warnings = source.warnings;
+    report.warnings.push_back(
+        "Tensor graph execution is CPU-hosted and advisory: it does not "
+        "acquire a process-local reservation. The reservation fields remain "
+        "false.");
     for (const auto& output : source.outputs) {
       report.checksum += output.checksum;
     }

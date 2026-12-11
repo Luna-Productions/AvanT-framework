@@ -43,8 +43,19 @@ target_link_libraries(my_app PRIVATE AvanT::capi)
 | `char*` returned through an out parameter | `avant_string_free()` |
 | `const char*` such as the version string | Do not free; static storage |
 
-Handles are opaque. A handle from another library instance or a destroyed handle
-is rejected by a magic-value check.
+Handles are opaque registry identifiers. The library never dereferences a
+caller-provided handle pointer. A destroyed or foreign handle is not found in
+the live-handle registry and returns `AVANT_STATUS_INVALID_ARGUMENT`. Handles
+are scoped to one loaded library instance; do not pass a handle to another
+process or another copy of `libavant`.
+
+The shared-library `SOVERSION` is the C ABI version (`1`), independent of the
+project release version. A consumer should verify `avant_capi_abi_version()`
+before using any other symbol.
+
+Handle destruction is not synchronized with concurrent calls on the same handle.
+Serialize `avant_engine_destroy()` and `avant_machine_destroy()` with any other
+operation that uses that handle. Distinct handles may be used concurrently.
 
 ## 4. Errors
 

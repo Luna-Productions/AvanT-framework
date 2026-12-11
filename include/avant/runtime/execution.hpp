@@ -31,6 +31,15 @@ enum class ExecutionState {
 
 [[nodiscard]] const char* execution_state_name(ExecutionState state) noexcept;
 
+// Process-wide peak RSS in bytes; zero when the platform cannot measure it.
+[[nodiscard]] std::uint64_t process_peak_rss_bytes() noexcept;
+
+// Normalized CPU utilization for one execution, bounded to 0..100. Returns zero
+// when the timing data is unavailable rather than inventing a measurement.
+[[nodiscard]] double execution_thread_utilization_percent(
+    std::uint64_t cpu_time_us, std::uint64_t wall_time_us,
+    unsigned threads) noexcept;
+
 struct CpuExecutionRequest {
   std::string workload = "cpu-matmul";
   unsigned matrix_size = 128;

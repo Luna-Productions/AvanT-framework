@@ -7,6 +7,8 @@ project(AvanT
   LANGUAGES CXX
 )
 
+set(AVANT_CAPI_ABI_VERSION 1)
+
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
 find_package(Threads REQUIRED)
@@ -179,7 +181,7 @@ if(AVANT_BUILD_CAPI)
     EXPORT_NAME capi
     OUTPUT_NAME avant
     VERSION ${PROJECT_VERSION}
-    SOVERSION ${PROJECT_VERSION_MAJOR}
+    SOVERSION ${AVANT_CAPI_ABI_VERSION}
   )
   target_compile_definitions(avant_capi
     PRIVATE AVANT_CAPI_BUILD AVANT_CAPI_SHARED

@@ -11,9 +11,12 @@
 #include <exception>
 #include <limits>
 #include <memory>
+#include <mutex>
 #include <new>
 #include <string>
 #include <string_view>
+#include <unordered_map>
+#include <unordered_set>
 #include <utility>
 
 #include "avant/ahr/machine.hpp"
@@ -24,8 +27,18 @@
 
 namespace {
 
-constexpr std::uint32_t kEngineMagic = 0x41564E54u;   // "AVNT"
-constexpr std::uint32_t kMachineMagic = 0x41484E52u;  // "AHNR"
+// Handles are heap tokens, not pointers to engine state. Caller-provided
+// pointers are only used as registry keys and are never dereferenced.
+std::mutex handle_mutex;
+std::unordered_set<avant_engine*> live_engines;
+
+struct MachineRecord {
+  avant::ahr::MachineBuildResult result;
+  std::string report;
+};
+
+std::unordered_map<avant_machine*, std::unique_ptr<MachineRecord>>
+    live_machines;
 
 avant_status map_status(avant::StatusCode code) {
   switch (code) {
@@ -125,22 +138,30 @@ avant_status guarded(avant_error* error, Function&& function) {
 }  // namespace
 
 struct avant_engine {
-  std::uint32_t magic = kEngineMagic;
+  std::uint64_t reserved = 0;
 };
 
 struct avant_machine {
-  std::uint32_t magic = kMachineMagic;
-  avant::ahr::MachineBuildResult result;
-  std::string report;
+  std::uint64_t reserved = 0;
 };
 
 namespace {
 
-avant::ahr::MachineBuildResult* machine_result(avant_machine* machine) {
-  if (machine == nullptr || machine->magic != kMachineMagic) {
+bool engine_is_live(avant_engine* engine) {
+  if (engine == nullptr) {
+    return false;
+  }
+  std::lock_guard lock(handle_mutex);
+  return live_engines.find(engine) != live_engines.end();
+}
+
+MachineRecord* machine_record(avant_machine* machine) {
+  if (machine == nullptr) {
     return nullptr;
   }
-  return &machine->result;
+  std::lock_guard lock(handle_mutex);
+  const auto iterator = live_machines.find(machine);
+  return iterator == live_machines.end() ? nullptr : iterator->second.get();
 }
 
 }  // namespace
@@ -196,24 +217,37 @@ avant_status avant_engine_create(avant_engine** out_engine,
                   "out_engine must not be NULL");
     }
     *out_engine = nullptr;
-    *out_engine = new avant_engine();
+    auto engine = std::make_unique<avant_engine>();
+    {
+      std::lock_guard lock(handle_mutex);
+      live_engines.insert(engine.get());
+    }
+    *out_engine = engine.release();
     return AVANT_STATUS_OK;
   });
 }
 
 void avant_engine_destroy(avant_engine* engine) {
-  if (engine == nullptr || engine->magic != kEngineMagic) {
+  if (engine == nullptr) {
     return;
   }
-  engine->magic = 0;
-  delete engine;
+  std::unique_ptr<avant_engine> owned;
+  {
+    std::lock_guard lock(handle_mutex);
+    const auto iterator = live_engines.find(engine);
+    if (iterator == live_engines.end()) {
+      return;
+    }
+    live_engines.erase(iterator);
+    owned.reset(engine);
+  }
 }
 
 avant_status avant_engine_capabilities(avant_engine* engine,
                                        avant_capabilities* out_capabilities,
                                        avant_error* error) {
   return guarded(error, [&]() -> avant_status {
-    if (engine == nullptr || engine->magic != kEngineMagic) {
+    if (!engine_is_live(engine)) {
       return fail(error, AVANT_STATUS_INVALID_ARGUMENT,
                   "engine handle is NULL or invalid");
     }
@@ -294,7 +328,7 @@ avant_status avant_engine_capabilities_json(avant_engine* engine,
                   "output string pointer must not be NULL");
     }
     *out_json = nullptr;
-    if (engine == nullptr || engine->magic != kEngineMagic) {
+    if (!engine_is_live(engine)) {
       return fail(error, AVANT_STATUS_INVALID_ARGUMENT,
                   "engine handle is NULL or invalid");
     }
@@ -314,7 +348,7 @@ avant_status avant_engine_devices_json(avant_engine* engine, char** out_json,
                   "output string pointer must not be NULL");
     }
     *out_json = nullptr;
-    if (engine == nullptr || engine->magic != kEngineMagic) {
+    if (!engine_is_live(engine)) {
       return fail(error, AVANT_STATUS_INVALID_ARGUMENT,
                   "engine handle is NULL or invalid");
     }
@@ -336,7 +370,7 @@ avant_status avant_engine_validate_ahr_json(avant_engine* engine,
                   "output string pointer must not be NULL");
     }
     *out_json = nullptr;
-    if (engine == nullptr || engine->magic != kEngineMagic) {
+    if (!engine_is_live(engine)) {
       return fail(error, AVANT_STATUS_INVALID_ARGUMENT,
                   "engine handle is NULL or invalid");
     }
@@ -369,7 +403,7 @@ avant_status avant_engine_build_ahr_json(avant_engine* engine,
     if (out_json != nullptr) {
       *out_json = nullptr;
     }
-    if (engine == nullptr || engine->magic != kEngineMagic) {
+    if (!engine_is_live(engine)) {
       return fail(error, AVANT_STATUS_INVALID_ARGUMENT,
                   "engine handle is NULL or invalid");
     }
@@ -415,10 +449,15 @@ avant_status avant_engine_build_ahr_json(avant_engine* engine,
       set_error(error, status, message);
       return status;
     }
-    auto machine = std::make_unique<avant_machine>();
+    auto machine = std::make_unique<MachineRecord>();
     machine->result = std::move(build.value());
     machine->report = report;
-    *out_machine = machine.release();
+    auto handle = std::make_unique<avant_machine>();
+    {
+      std::lock_guard lock(handle_mutex);
+      live_machines.emplace(handle.get(), std::move(machine));
+    }
+    *out_machine = handle.release();
     return AVANT_STATUS_OK;
   });
 }
@@ -431,11 +470,12 @@ avant_status avant_machine_report_json(avant_machine* machine, char** out_json,
                   "output string pointer must not be NULL");
     }
     *out_json = nullptr;
-    if (machine_result(machine) == nullptr) {
+    MachineRecord* record = machine_record(machine);
+    if (record == nullptr) {
       return fail(error, AVANT_STATUS_INVALID_ARGUMENT,
                   "machine handle is NULL or invalid");
     }
-    return copy_string(machine->report, out_json, error);
+    return copy_string(record->report, out_json, error);
   });
 }
 
@@ -448,12 +488,13 @@ avant_status avant_machine_capacity_json(avant_machine* machine,
                   "output string pointer must not be NULL");
     }
     *out_json = nullptr;
-    if (machine_result(machine) == nullptr) {
+    MachineRecord* record = machine_record(machine);
+    if (record == nullptr) {
       return fail(error, AVANT_STATUS_INVALID_ARGUMENT,
                   "machine handle is NULL or invalid");
     }
     return copy_string(
-        avant::ahr::to_json(machine->result.validation.capacity), out_json,
+        avant::ahr::to_json(record->result.validation.capacity), out_json,
         error);
   });
 }
@@ -469,7 +510,8 @@ avant_status avant_machine_execute(avant_machine* machine,
                   "output string pointer must not be NULL");
     }
     *out_json = nullptr;
-    if (machine_result(machine) == nullptr) {
+    MachineRecord* record = machine_record(machine);
+    if (record == nullptr) {
       return fail(error, AVANT_STATUS_INVALID_ARGUMENT,
                   "machine handle is NULL or invalid");
     }
@@ -483,7 +525,7 @@ avant_status avant_machine_execute(avant_machine* machine,
     request.matrix_size = matrix_size;
     request.threads = threads;
     request.timeout_ms = timeout_ms;
-    auto report = avant::ahr::execute_machine(machine->result, request);
+    auto report = avant::ahr::execute_machine(record->result, request);
     if (!report.ok()) {
       return fail_status(error, report.status());
     }
@@ -500,7 +542,8 @@ avant_status avant_machine_execute_json(avant_machine* machine,
                   "output string pointer must not be NULL");
     }
     *out_json = nullptr;
-    if (machine_result(machine) == nullptr) {
+    MachineRecord* record = machine_record(machine);
+    if (record == nullptr) {
       return fail(error, AVANT_STATUS_INVALID_ARGUMENT,
                   "machine handle is NULL or invalid");
     }
@@ -513,7 +556,7 @@ avant_status avant_machine_execute_json(avant_machine* machine,
     if (!request.ok()) {
       return fail_status(error, request.status());
     }
-    auto report = avant::ahr::execute_machine(machine->result, request.value());
+    auto report = avant::ahr::execute_machine(record->result, request.value());
     if (!report.ok()) {
       return fail_status(error, report.status());
     }
@@ -522,11 +565,21 @@ avant_status avant_machine_execute_json(avant_machine* machine,
 }
 
 void avant_machine_destroy(avant_machine* machine) {
-  if (machine == nullptr || machine->magic != kMachineMagic) {
+  if (machine == nullptr) {
     return;
   }
-  machine->magic = 0;
-  delete machine;
+  std::unique_ptr<MachineRecord> record;
+  std::unique_ptr<avant_machine> owned;
+  {
+    std::lock_guard lock(handle_mutex);
+    const auto iterator = live_machines.find(machine);
+    if (iterator == live_machines.end()) {
+      return;
+    }
+    record = std::move(iterator->second);
+    live_machines.erase(iterator);
+    owned.reset(machine);
+  }
 }
 
 void avant_string_free(char* string) { std::free(string); }
